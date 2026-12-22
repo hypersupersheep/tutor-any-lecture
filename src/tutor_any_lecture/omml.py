@@ -80,9 +80,10 @@ _ACCENTS = {
     }.items()},
 }
 _NEGATION_SLASH = "\u0338"
+_NOT = r"\not"
 # KaTeX refuses these signs inside \text{...}, and every combining mark of the block U+0300 to U+036F
 # but the ones of _TEXT_ACCENTS.
-_NOT_IN_TEXT = frozenset("·≠≔∉⟂⟦⟧") | frozenset(_OPERATORS)
+_NOT_IN_TEXT = frozenset("·≠≔∉⟂⟦⟧‼∌∷∹≕≘≙≚≛≝≞≟⌜⌝⌞⌟⦃⦄⦵⩴") | frozenset(_OPERATORS)
 _TEXT_ACCENTS = frozenset("\u0300\u0301\u0302\u0303\u0304\u0306\u0307\u0308\u030a\u030b\u030c\u0327")
 
 # ---- structures ----
@@ -233,8 +234,9 @@ def _content(container, depth: int, aligned: bool = False) -> str:
 def _runs(runs: list, aligned: bool = False) -> str:
     """Neighbouring runs; those with the same nor, sty and scr are one run."""
     merged: list[list] = []  # [properties, text]
-    for el in runs:
-        properties, text = _run_properties(el), _text(el)
+    texts = _settled([_text(el) for el in runs], aligned)
+    for el, text in zip(runs, texts, strict=True):
+        properties = _run_properties(el)
         if merged and merged[-1][0] == properties:
             merged[-1][1] += text
         elif text:
@@ -257,15 +259,57 @@ def _runs(runs: list, aligned: bool = False) -> str:
     return "&".join(map(_print_runs, cells))
 
 
+def _settled(texts: list[str], aligned: bool = False) -> list[str]:
+    """The texts of neighbouring runs without format characters, each negation slash right after its character.
+
+    A slash belongs to the last visible character before it, over white space, combining marks, the
+    alignment mark ``&`` and the end of a run. One with no such character before it goes.
+    """
+    settled: list[list[str]] = [[] for _ in texts]
+    slashed = None  # where the last visible character stands: (its list, its index)
+    for out, text in zip(settled, texts, strict=True):
+        for ch in _without_format(text):
+            if ch == _NEGATION_SLASH:
+                if slashed is not None and not slashed[0][slashed[1]].endswith(ch):
+                    slashed[0][slashed[1]] += ch
+                continue
+            out.append(ch)
+            if not (ch.isspace() or unicodedata.category(ch) == "Mn" or (aligned and ch == "&")):
+                slashed = (out, len(out) - 1)
+    return ["".join(out) for out in settled]
+
+
 def _print_runs(runs: list) -> str:
     """Neighbouring ``[properties, text]`` runs: text runs one by one, the runs between them together."""
     pieces: list[str] = []
-    for is_text, group in itertools.groupby(runs, key=lambda run: run[0][0]):
+    for is_text, group in itertools.groupby(_cut_text_runs(runs), key=lambda run: run[0][0]):
         if is_text:
-            pieces += [_text_run(text) for _, text in group]
+            pieces.append(_join(_text_run(text) for _, text in group))
         else:
-            pieces.append(_math_runs([(text, sty, scr) for (_, sty, scr), text in group]))
+            after_text = bool(pieces and pieces[-1])
+            pieces.append(_math_runs([(text, sty, scr) for (_, sty, scr), text in group], after_text))
     return _join(pieces)
+
+
+_NO_PROPERTIES = (False, "", "")
+
+
+def _cut_text_runs(runs: list) -> list:
+    r"""The runs, each ``m:nor`` one cut at the characters that cannot stand in ``\text{...}``.
+
+    Those are the signs that KaTeX refuses in there and every character with the negation slash. They
+    become runs without properties, so they print as in any other run.
+    """
+    cut: list[tuple] = []
+    for properties, text in runs:
+        if not properties[0]:
+            cut.append((properties, text))
+            continue
+        for outside, group in itertools.groupby(
+            _with_marks([text]), key=lambda found: _NEGATION_SLASH in found[2] or _plain(found[1]) in _NOT_IN_TEXT
+        ):
+            cut.append((_NO_PROPERTIES if outside else properties, "".join(ch + marks for _, ch, marks in group)))
+    return cut
 
 
 def _run_properties(run) -> tuple[bool, str, str]:
@@ -294,43 +338,40 @@ def _without_format(text: str) -> str:
 
 
 def _text_run(text: str) -> str:
-    r"""One ``m:nor`` run as ``\text{...}``, interrupted by each sign that KaTeX refuses in there.
+    r"""The characters of an ``m:nor`` run as ``\text{...}``, none of them one that KaTeX refuses in there.
 
     A combining mark is kept where KaTeX reads it: right after a character that prints as itself.
     """
-    pieces: list[str] = []
     words, takes_mark = "", False
-    for ch in re.sub(r"\s+", " ", "".join(map(_plain, _without_format(text)))):
-        if ch in _NOT_IN_TEXT:
-            pieces += [rf"\text{{{words}}}" if words else "", _SIGNS.get(ch, ch)]
-            words, takes_mark = "", False
-        elif unicodedata.category(ch) == "Mn":
+    for ch in re.sub(r"\s+", " ", "".join(map(_plain, text))):
+        if unicodedata.category(ch) == "Mn":
             if takes_mark and (ch in _TEXT_ACCENTS or not "\u0300" <= ch <= "\u036f"):
                 words += ch
         else:
             words += _TEXT_ESCAPES.get(ch, ch)
             takes_mark = ch != " " and ch not in _TEXT_ESCAPES
-    return _join([*pieces, rf"\text{{{words}}}" if words else ""])
+    return rf"\text{{{words}}}" if words else ""
 
 
 def _run(text: str) -> str:
     """Characters without run properties, as letters and signs."""
-    return _math_runs([(text, "", "")])
+    return _print_runs([(_NO_PROPERTIES, *_settled([text]))])
 
 
-def _math_runs(runs: list[tuple[str, str, str]]) -> str:
-    """Neighbouring runs (text, sty, scr) of letters and signs, none of them ``m:nor``.
+def _math_runs(runs: list[tuple[str, str, str]], after_text: bool) -> str:
+    r"""Neighbouring runs (text, sty, scr) of letters and signs, none of them ``m:nor``.
 
-    White space, combining marks, primes and superscript characters are read across the runs; a style
-    command ends with its run.
+    White space, combining marks, primes and raised or lowered characters are read across the runs; a
+    style command ends with its run. ``after_text``: a ``\text{...}`` stands right before them.
     """
     groups: list[tuple[int, str, list[str]]] = []  # (run, style command, pieces): neighbours of one style together
     after_letter = space = False
-    # Whether the base before has a superscript: KaTeX refuses a prime there (a "double superscript"), and a
-    # superscript character would take its place. None at the start, where a structure may stand before these runs.
-    raised: bool | None = None
+    # Whether the base before has a superscript, a subscript. KaTeX refuses a prime after a superscript, and a
+    # raised or lowered character takes the place of an earlier one without an error: "{}" is a new base for it.
+    # At the start a structure with scripts of its own may stand before these runs.
+    raised = lowered = not after_text
     kind_before = ""
-    for k, ch, marks in _with_marks([_without_format(text) for text, _, _ in runs]):
+    for k, ch, marks in _with_marks([text for text, _, _ in runs]):
         if ch.isspace():
             space = True
             continue
@@ -338,26 +379,32 @@ def _math_runs(runs: list[tuple[str, str, str]]) -> str:
         if is_letter and after_letter and space:
             groups.append((k, "", [r"\ "]))
         after_letter, space = is_letter, False
-        style = ""
+        style = kind = ""
         if is_letter:
             _, sty, scr = runs[k]
             run_style = _style_words(scr.upper(), "BOLD" if sty in ("b", "bi") else "")
             style, printed = _letter(ch, run_style, upright=sty == "p")
-            accents = [_ACCENTS[mark][0] for mark in marks if mark in _ACCENTS]
-            if accents and _is_latin_or_greek(ch):
+            accents = [_ACCENTS[mark][0] for mark in marks if mark in _ACCENTS] if _is_latin_or_greek(ch) else []
+            if accents or _NEGATION_SLASH in marks:
                 style, printed = "", _styled(style, [printed])
                 for accent in accents:
                     printed = f"{accent}{{{printed}}}"
+            if _NEGATION_SLASH in marks:
+                printed = _join([_NOT, printed])
         else:
-            printed = _sign(ch, marks)
-        kind = _script_kind(ch, printed)
-        # Neighbours of one kind are one superscript: x'', x²³.
+            printed, kind = _sign(ch, marks)
+        # Neighbours of one kind are one script: x'', x²³. A degree sign brings its own "{}".
         if kind != kind_before and (
-            (kind == "prime" and raised is not False) or (kind == "<super>" and raised and not is_letter)
+            (kind in ("prime", "<super>") and raised) or (kind == "<sub>" and lowered)
         ):
             printed = "{}" + printed
-        if kind != "<sub>":  # a subscript character leaves the superscript before it in place
-            raised = bool(kind)
+            raised = lowered = False
+        if kind == "<sub>":
+            lowered = True
+        elif kind in ("prime", "<super>"):
+            raised = True
+        else:
+            raised, lowered = kind == "degree", False
         kind_before = kind
         if style and groups and groups[-1][:2] == (k, style):
             groups[-1][2].append(printed)
@@ -366,11 +413,11 @@ def _math_runs(runs: list[tuple[str, str, str]]) -> str:
     return _join(_styled(style, pieces) for _, style, pieces in groups)
 
 
-def _script_kind(ch: str, printed: str) -> str:
-    """How a character is raised or lowered: ``prime``, ``degree``, ``<super>``, ``<sub>``, or ``""`` for neither."""
-    if printed.startswith("'"):
+def _script_kind(ch: str) -> str:
+    """How a sign is raised or lowered: ``prime``, ``degree``, ``<super>``, ``<sub>``, or ``""`` for neither."""
+    if ch in _PRIMES:
         return "prime"
-    if printed == _DEGREE:
+    if _SIGNS.get(ch) == _DEGREE:
         return "degree"
     tag = unicodedata.decomposition(ch).partition(" ")[0]
     return tag if tag in ("<super>", "<sub>") else ""
@@ -392,13 +439,19 @@ def _with_marks(texts: list[str]) -> list[tuple[int, str, str]]:
     return found
 
 
-def _sign(ch: str, marks: str) -> str:
-    """A character that is no letter or digit; one with the negation slash is its negated sign (= is ≠)."""
+def _sign(ch: str, marks: str) -> tuple[str, str]:
+    r"""(LaTeX, script kind) of a character that is no letter or digit.
+
+    With the negation slash it is its negated sign (= is ≠), or ``\not`` before it when there is none.
+    """
     ch = _plain(ch)  # 𝜕 and 𝛻 are styled signs
-    if _NEGATION_SLASH in marks:
+    slashed = _NEGATION_SLASH in marks
+    if slashed:
         composed = unicodedata.normalize("NFC", ch + _NEGATION_SLASH)
-        ch = composed if len(composed) == 1 else ch
-    return "'" * _PRIMES[ch] if ch in _PRIMES else _SIGNS.get(ch, ch)
+        if len(composed) == 1:
+            ch, slashed = composed, False
+    printed = "'" * _PRIMES[ch] if ch in _PRIMES else _SIGNS.get(ch, ch)
+    return _join([_NOT if slashed else "", printed]), _script_kind(ch)
 
 
 def _is_letter_or_digit(ch: str) -> bool:
@@ -458,7 +511,7 @@ def _styled(style: str, pieces: list[str]) -> str:
 
 def _only_primes(container) -> int:
     """How many ``\\prime`` a superscript prints that holds primes and nothing else; 0 for any other."""
-    if any(local_name(el.tag) not in ("r", "t") for el in _parts(container)):
+    if any(local_name(el.tag) not in ("r", "t") for el in _parts(container)) or _NEGATION_SLASH in _text(container):
         return 0
     marks = [_PRIMES.get(c, 0) for c in _visible(container)]
     return sum(marks) if all(marks) else 0
@@ -493,8 +546,9 @@ def _base(container, depth: int) -> str:
         return printed
     if _COMMAND_RE.fullmatch(printed):
         return printed
-    # "{}" begins a lone degree sign or prime: a superscript already, so KaTeX refuses another after it.
-    if len(_visible(container)) == 1 and not printed.startswith("{}"):
+    # "{}" begins a lone degree sign, prime or raised or lowered character: a script already, so KaTeX refuses
+    # another after it or drops the first.
+    if len(_visible(container)) == 1 and not printed.startswith(("{}", _NOT + "{}")):
         if not any(local_name(el.tag) in _NEEDS_BRACES for el in _inside(container)):
             return printed
     return f"{{{printed}}}"
