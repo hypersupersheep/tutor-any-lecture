@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from pathlib import Path
 
 import pdfplumber
 import pytest
@@ -361,3 +362,16 @@ def test_labels_of_a_handout(tmp_path):
     for streams, labels in (([a, b], [None, None]), ([a, b, b], [None, "9", "9"])):
         pdf = make_pdf_from_streams(tmp_path, streams, size=LETTER)
         assert labels_of(extract_pdf(pdf, tmp_path / "unit")) == labels
+
+
+# ---- the documents ---------------------------------------------------------------
+
+
+def test_documents_say_how_a_handout_is_read():
+    references = Path(__file__).resolve().parent.parent / "skills" / "tutor-any-lecture" / "references"
+    local = (references / "adapters" / "local.md").read_text(encoding="utf-8")
+    for words in ("is read slide by slide", "(slide N) means the page of the PDF", "one slide a page"):
+        assert words in local, words
+    writing = (references / "writing.md").read_text(encoding="utf-8")
+    for words in ("never the footer of one slide on it", "the page of a handout"):
+        assert words in writing, words
