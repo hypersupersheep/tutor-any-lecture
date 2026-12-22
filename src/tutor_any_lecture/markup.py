@@ -46,7 +46,9 @@ def count(nodes: list[Node], kind: str) -> int:
 
 
 def mask_formulas(s: str) -> str:
-    """``s`` with each inline formula and each ``\\$`` masked, every position kept: a ``$`` that is left opens nothing."""
+    """``s`` with each inline formula and each ``\\$`` masked, every position kept.
+
+    A ``$`` that is left opens nothing."""
     return FORMULA_RE.sub(lambda m: MASK * len(m[0]), s.replace("\\$", MASK * 2))
 
 
@@ -94,7 +96,8 @@ def _citation(group: str) -> list[Node]:
         for link in LINK_RE.finditer(part):
             children += [Node("text", part[done:link.start()]), Node("a", link[2], [Node("text", link[1])])]
             done = link.end()
-        nodes += [Node("src", children=[*children, Node("text", part[done:])]), Node("text", group[start + len(part):end])]
+        nodes += [Node("src", children=[*children, Node("text", part[done:])]),
+                  Node("text", group[start + len(part):end])]
     return nodes
 
 

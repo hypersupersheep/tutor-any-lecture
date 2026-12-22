@@ -8,23 +8,27 @@ so whoever draws the pages never reads the file again.
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from importlib import resources
 from pathlib import Path
 from typing import ClassVar, NamedTuple
 
 from . import citations, markup
 from .checks import CheckResult
 from .conceptmap import NODE_ID_RE, load_map, validate_map
-from .markup import DISPLAY_RE, FORMULA_RE, LINK_RE, Mark, Node, mask_formulas, numbered_lines
+from .markup import DISPLAY_RE, FORMULA_RE, LINK_RE, MASK, Mark, Node, code_points, count, mask_formulas, numbered_lines
 from .notecheck import cited_quotes
 from .plan import load_plan, read_text
 from .slides import max_label
+from .textstats import cjk_range_script
 from .unit import UnitPaths
-from .verify import (DURATION_UNKNOWN, MISSING_TRANSCRIPT, LectureFacts, _check_quote_source, lecture_facts,
+from .verify import (DURATION_UNKNOWN, MISSING_TRANSCRIPT, LectureFacts, check_quote_source, lecture_facts,
                      time_in_slides_only)
 
 HANDOUT = "handout.md"
@@ -241,6 +245,13 @@ def _fields(doc: Handout) -> Iterator[list[Text]]:
         yield from _page_fields(page)
 
 
+def _parts(doc: Handout) -> Iterator[Item | Part]:
+    """What the blocks hold and what stands beside them, in file order."""
+    for page in doc.pages:
+        for item in page.items:
+            yield from item.parts if isinstance(item, Block) else [item]
+
+
 # ---- the text inside a line -------------------------------------------------------------
 
 _INLINE = {  # in the order the problems of one line are given
@@ -317,7 +328,8 @@ def _atom(s: str, i: int, problems: set[str]) -> tuple[list[Node], int] | None:
             problems.add("fix")
         if m is None:
             return [Node("text", "~~")], i + 2
-        parts = [Node(kind, children=_inline(s[m.start(n):m.end(n)], problems)) for n, kind in ((1, "wrong"), (2, "right"))]
+        parts = [Node(kind, children=_inline(s[m.start(n):m.end(n)], problems))
+                 for n, kind in ((1, "wrong"), (2, "right"))]
         return [Node("fix", children=parts)], m.end()
     if s[i] == "[" and (m := LINK_RE.match(s, i)):
         inside = _inline(m[1], problems)  # on paper a link out of the handout is its text
@@ -777,12 +789,14 @@ def _corner_is_empty(grid: list[GridRow]) -> bool:
     return bool(rows) and rows[0][first] is None
 
 
-def _section_warnings(section: MapSection, nodes: dict[str, dict], view: list[str], edges: list[dict]) -> Iterator[Problem]:
+def _section_warnings(section: MapSection, nodes: dict[str, dict], view: list[str],
+                      edges: list[dict]) -> Iterator[Problem]:
     joined = {frozenset((edge["from"], edge["to"])) for edge in edges}
     main = sorted((nodes[name] for name in view if "order" in nodes[name]), key=lambda node: node["order"])
     for a, b in zip(main, main[1:]):
         if frozenset((a["id"], b["id"])) not in joined:
-            yield Problem(section.line, f"main line: no edge joins {a['id']} ({a['order']}) and {b['id']} ({b['order']})")
+            pair = f"{a['id']} ({a['order']}) and {b['id']} ({b['order']})"
+            yield Problem(section.line, f"main line: no edge joins {pair}")
     if _corner_is_empty(section.grid):
         yield Problem(section.line, "the top left corner of the map is empty; reading starts there, "
                                     "so put the first node of the main line in it")
@@ -834,7 +848,8 @@ def _check_citations(doc: Handout, facts: LectureFacts) -> tuple[list[Problem], 
     for texts in _fields(doc):
         for text in texts:
             for c in citations.parse(mask_formulas(text.raw)):
-                problems += [Problem(text.line, detail) for detail in citations.resolve([c], last_slide, facts.duration)]
+                problems += [Problem(text.line, detail)
+                             for detail in citations.resolve([c], last_slide, facts.duration)]
                 if c.kind == "time":
                     time_lines.append(text.line)
                     if facts.slides_only:
@@ -853,7 +868,7 @@ def _check_citations(doc: Handout, facts: LectureFacts) -> tuple[list[Problem], 
             continue
         if facts.transcript is None and any(c.kind == "time" for c in citations.parse(raw)):
             continue  # the words may be the speaker's
-        result = _check_quote_source(raw, facts.transcript, facts.pages, doc.lang)
+        result = check_quote_source(raw, facts.transcript, facts.pages, doc.lang)
         found = [Problem(texts[0].line, detail) for detail in result.details]
         if result.status == "FAIL":
             problems += found
@@ -928,9 +943,7 @@ def _figure_problem(unit: Path, path: str) -> str | None:
 def _figure_lines(doc: Handout) -> dict[str, int]:
     """Every figure of the maps and the pages by its path, with the first line that shows it."""
     figures = [figure for section in doc.maps for group in section.figures.values() for figure in group]
-    for page in doc.pages:
-        for item in page.items:
-            figures += [part for part in (item.parts if isinstance(item, Block) else [item]) if isinstance(part, Figure)]
+    figures += [part for part in _parts(doc) if isinstance(part, Figure)]
     lines: dict[str, int] = {}
     for figure in figures:
         lines[figure.path] = min(figure.line, lines.get(figure.path, figure.line))
@@ -942,18 +955,104 @@ def _check_figures(doc: Handout, unit: Path) -> tuple[list[Problem], list[Proble
     return [Problem(line, text) for line, text in found if text], []
 
 
+# ---- characters and limits --------------------------------------------------------------
+
+SHOWN_CHARACTERS = 5
+_CHINESE_FROM = 0x3000
+_IN_FORMULAS = frozenset({*range(0x0370, 0x0400), *range(0x2190, 0x2300), *map(ord, "±²³¹µ¼½¾¬")})
+_WORD_RE = re.compile(r"[^\W_]+")
+
+
+def _printed(raw: str) -> str:
+    """The characters of a text field that a page sets in a text font: no formula, no address, after NFC."""
+    return unicodedata.normalize("NFC", LINK_RE.sub(r"\1", mask_formulas(raw)).replace(MASK, " "))
+
+
+def _font_sets() -> dict[str, set[int]]:
+    """What the pinned fonts hold; ``tools/font_characters.py`` writes the file."""
+    path = resources.files("tutor_any_lecture").joinpath("data", "handout", "characters.json")
+    return {name: code_points(ranges) for name, ranges in json.loads(path.read_text(encoding="utf-8")).items()}
+
+
+def _check_characters(doc: Handout, text: str, m: dict | None) -> tuple[list[Problem], list[Problem], int]:
+    """Warn of the characters that no pinned font holds, and count those past the first five.
+
+    ``text`` is the whole file, ``m`` the unit's map.json when it can be read."""
+    fonts = _font_sets()
+    of_map = [node["label"] for node in m["nodes"]] + [edge.get("verb") for edge in m["edges"]] if m else []
+    of_map = [unicodedata.normalize("NFC", words) for words in of_map if isinstance(words, str)]
+    held = fonts["latin"]
+    if doc.chinese or any(ord(c) >= _CHINESE_FROM and ord(c) in fonts["zh"] for c in text + "".join(of_map)):
+        held = held | fonts["zh"]  # the Chinese fonts are loaded, for the whole document
+    texts = [(field.line, _printed(field.raw), held) for fields in _fields(doc) for field in fields]
+    for code in (part for part in _parts(doc) if isinstance(part, Code)):
+        texts += [(code.line + n, unicodedata.normalize("NFC", line), held | fonts["mono"])
+                  for n, line in numbered_lines(code.text)]
+    first: dict[str, int] = {}
+    for line, words, known in sorted(texts, key=lambda entry: entry[0]):
+        for c in words:
+            if ord(c) not in known and not c.isspace():
+                first.setdefault(c, line)
+    only_in_map = {c: 0 for words in of_map for c in words if ord(c) not in held and not c.isspace() and c not in first}
+    warnings = []
+    for c, line in [*only_in_map.items(), *first.items()][:SHOWN_CHARACTERS]:
+        hint = "write it as a formula ($...$)" if ord(c) in _IN_FORMULAS else "a system font will print it"
+        where = "" if line else "map.json: "
+        warnings.append(Problem(line, f"{where}'{c}' (U+{ord(c):04X}) is in none of the handout's fonts; {hint}"))
+    return [], warnings, len(only_in_map) + len(first) - len(warnings)
+
+
+def _words(raw: str) -> int:
+    """The words of a text field: runs of letters or digits, and two Chinese characters are one word."""
+    chinese, rest = 0, ""
+    for c in _printed(raw):
+        if cjk_range_script(c) == "han":
+            chinese += 1
+            rest += " "
+        elif not unicodedata.category(c).startswith("M"):  # a vowel sign or an accent does not end its word
+            rest += c
+    return len(_WORD_RE.findall(rest)) + (chinese + 1) // 2
+
+
+def _check_limits(doc: Handout) -> tuple[list[Problem], list[Problem]]:
+    warnings = []
+    for number, page in enumerate(doc.pages, len(doc.maps) + 1):  # the map pages come first
+        words = sum(_words(text.raw) for item in page.items for texts in _item_fields(item) for text in texts)
+        if words > PAGE_WORDS:
+            warnings.append(Problem(page.line, f"page {number} has {words} words outside formulas; "
+                                               f"{PAGE_WORDS} is the limit"))
+        for item in page.items:
+            for note in item.notes:
+                if (words := _words(note.text.raw)) > NOTE_WORDS:
+                    warnings.append(Problem(note.line, f"this side note has {words} words; {NOTE_WORDS} is the limit"))
+        highlights = sorted(text.line for texts in _page_fields(page) for text in texts
+                            for _ in range(count(text.nodes, "hl")))
+        if len(highlights) > 1:
+            warnings.append(Problem(highlights[1], f"this page has {len(highlights)} highlights; one is the limit"))
+    lines = [page.line for page in [*doc.maps, *doc.pages]]
+    if len(lines) > MAX_PAGES:
+        warnings.append(Problem(lines[MAX_PAGES], f"the handout has {len(lines)} pages; {MAX_PAGES} is the limit"))
+    return [], warnings
+
+
 # ---- the checks -------------------------------------------------------------------------
 
+CHECKS = ("markup", "map", "citations", "figures", "characters", "limits")
 
-def _results(name: str, problems: list[Problem], warnings: list[Problem]) -> list[CheckResult]:
-    """The entries of one check: FAIL with its problems, then WARN with its warnings, or one PASS."""
+
+def _results(name: str, problems: list[Problem], warnings: list[Problem], more: int = 0) -> list[CheckResult]:
+    """The entries of one check: FAIL with its problems, then WARN with its warnings, or one PASS.
+
+    ``more`` is the number of warnings that are counted and not shown."""
     entries = [CheckResult(name, status, [str(p) for p in dict.fromkeys(sorted(found, key=lambda p: p.line))])
                for status, found in (("FAIL", problems), ("WARN", warnings)) if found]
+    if more:
+        entries[-1].details.append(f"and {more} more")
     return entries or [CheckResult(name, "PASS", [])]
 
 
 def validate_unit(unit: Path) -> list[CheckResult]:
-    """Check the unit's handout.md: ``markup``, ``map``, ``citations``, ``figures``, ``characters``, ``limits``.
+    """The six CHECKS of the unit's handout.md, always all and in their order.
 
     A check with problems and warnings gives two entries. A missing handout.md raises FileNotFoundError.
     """
@@ -962,12 +1061,14 @@ def validate_unit(unit: Path) -> list[CheckResult]:
         raise FileNotFoundError(f"{HANDOUT}: not found in {unit}")
     text = read_text(paths.handout, HANDOUT)
     doc, problems = read_handout(text)
-    found = {"markup": (problems, []), "map": ([], []), "citations": ([], []), "figures": ([], []),
-             "characters": ([], []), "limits": ([], [])}
+    found = {name: ([], []) for name in CHECKS}
+    found["markup"] = (problems, [])
     if text.strip():  # of an empty file nothing more can be said
         m, unusable = _read_map(paths.map)
         found["map"] = _check_map(doc, m, unusable)
         plan = load_plan(paths.plan) if paths.plan.exists() else None
         found["citations"] = _check_citations(doc, lecture_facts(paths.root, plan))
         found["figures"] = _check_figures(doc, paths.root)
-    return [entry for name, (problems, warnings) in found.items() for entry in _results(name, problems, warnings)]
+        found["characters"] = _check_characters(doc, text, m)
+        found["limits"] = _check_limits(doc)
+    return [entry for name in CHECKS for entry in _results(name, *found[name])]

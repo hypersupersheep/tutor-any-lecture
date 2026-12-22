@@ -275,7 +275,7 @@ def _check_citations(cits, pages, duration, transcript, slides_only, md: str, so
     """The citation problems, then the quote_source and time_links sub-results folded in
     as "<sub-name>: <detail>"."""
     entry = _citation_problems(cits, pages, duration, transcript, slides_only)
-    for sub in (_check_quote_source(md, transcript, pages, lang), _check_time_links(md, source)):
+    for sub in (check_quote_source(md, transcript, pages, lang), _check_time_links(md, source)):
         if sub.status != "PASS":
             folded = _fold("citations", [sub])
             entry["status"] = max(entry["status"], folded["status"], key=SEVERITY.__getitem__)
@@ -489,7 +489,7 @@ def _missing(parts: list[str], places: list[str]) -> list[str]:
     return [part for part in parts if not any(_part_at(part, place) >= 0 for place in places)]
 
 
-def _check_quote_source(md: str, transcript, pages, lang: str) -> CheckResult:
+def check_quote_source(md: str, transcript, pages, lang: str) -> CheckResult:
     """Every cited quote is found at the place it cites (WARN when only elsewhere, FAIL when nowhere).
 
     A quote with no part long enough to check is a WARN, and so is an inline quote that the

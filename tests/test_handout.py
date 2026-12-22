@@ -1,6 +1,7 @@
 """The handout: reading handout.md, and the checks of handout validate. No test here starts a browser."""
 import json
 import shutil
+from importlib import resources
 
 import pytest
 
@@ -733,3 +734,149 @@ def test_a_figure_used_twice_is_reported_once(unit):
     text = replaced("*interest*\n", "*interest*\near: ![](no.svg)\n", after_the_text("![](no.svg)\n"))
     write_handout(unit, text)
     assert found(unit, "figures") == [("FAIL", ["line 8: figure no.svg: no such file in the unit folder"])]
+
+
+# ---- characters without a font (M8) -----------------------------------------------------
+
+FORMULA = "write it as a formula ($...$)"
+SYSTEM = "a system font will print it"
+
+
+def no_font(char, hint):
+    return f"'{char}' (U+{ord(char):04X}) is in none of the handout's fonts; {hint}"
+
+
+def test_characters_table():
+    sets = json.loads((resources.files("tutor_any_lecture") / "data" / "handout" / "characters.json")
+                      .read_text(encoding="utf-8"))
+    latin, mono, zh = (markup.code_points(sets[name]) for name in ("latin", "mono", "zh"))
+    assert list(sets) == ["latin", "mono", "zh"]
+    assert (len(latin), len(zh)) == (321, 7946)
+    assert {ord(c) for c in "éőß×·€−"} <= latin and not {ord(c) for c in "±λ"} & latin
+    assert {ord(c) for c in "复鑫"} <= zh
+    assert ord("±") in mono
+
+
+def test_characters_warn_and_never_fail(unit, capsys):
+    write_handout(unit, after_the_text("> The rate λ is ≤ 5, ± one; λ again\n"))
+    assert found(unit, "characters") == [("WARN", [f"line 18: {no_font(c, FORMULA)}" for c in "λ≤±"])]
+    write_handout(unit, after_the_text("> Теорема\n"))
+    assert found(unit, "characters") == [
+        ("WARN", [*(f"line 18: {no_font(c, SYSTEM)}" for c in "Теорм"), "and 1 more"])]
+    assert validate(unit) == 0
+    capsys.readouterr()
+
+
+def test_a_whole_handout_in_russian_or_greek_passes(unit, capsys):
+    for words in ("Процентная ставка", "Επιτόκιο και κεφάλαιο"):
+        text = f"@lang {'ru' if words[0] == 'П' else 'el'}\n" + replaced("Interest is paid on the deposit only", words)
+        write_handout(unit, replaced("Comparing two accounts", words, text))
+        assert validate(unit) == 0
+    assert "FAIL" not in capsys.readouterr().out
+
+
+def test_names_and_chinese_pass(unit):
+    write_handout(unit, after_the_text("> Erdős, Łukasiewicz, 复利\n> $λ$ and \\$5, with ± beside the Chinese\n"))
+    assert found(unit, "characters") == [("PASS", [])]
+
+
+def test_a_chinese_handout_has_the_chinese_fonts(unit):
+    write_handout(unit, after_the_text("> ± one\n"))
+    assert found(unit, "characters") == [("WARN", [f"line 18: {no_font('±', FORMULA)}"])]
+    write_handout(unit, "@lang zh\n" + after_the_text("> ± one\n"))
+    assert found(unit, "characters") == [("PASS", [])]
+
+
+def test_a_decomposed_accent_is_one_character(unit):
+    write_handout(unit, after_the_text("> cafe\u0301 and o\u030b, x\u0332\n"))
+    assert found(unit, "characters") == [("WARN", [f"line 18: {no_font(chr(0x332), SYSTEM)}"])]
+
+
+def test_code_has_the_code_font_and_an_address_is_not_printed(unit):
+    write_handout(unit, after_the_text("```python\nx = '± λ'\n```\n> [the ± page](https://example.org/λ)\n"))
+    assert found(unit, "characters") == [("WARN", [f"line 19: {no_font('λ', FORMULA)}", f"line 21: {no_font('±', FORMULA)}"])]
+
+
+def test_characters_of_the_map(unit):
+    def change(m):
+        m["nodes"][0]["label"] = "Rate λ, ставка"
+        m["edges"][0]["verb"] = "≥ λ"
+
+    edit_json(UnitPaths(unit).map, change)
+    write_handout(unit, after_the_text("> а\n"))  # a Cyrillic letter that a label holds too
+    assert found(unit, "characters") == [("WARN", [
+        *(f"map.json: {no_font(c, FORMULA if c == 'λ' else SYSTEM)}" for c in "λствк"), "and 2 more"])]
+    edit_json(UnitPaths(unit).map, lambda m: m["nodes"][0].update(label="复利"))
+    edit_json(UnitPaths(unit).map, lambda m: m["edges"][0].update(verb="±"))
+    write_handout(unit, CLEAN)
+    assert found(unit, "characters") == [("PASS", [])]
+    UnitPaths(unit).map.write_bytes(b"{")
+    assert found(unit, "characters") == [("PASS", [])]
+
+
+# ---- limits (M9) ------------------------------------------------------------------------
+
+
+def one_page(lines):
+    """A handout without a map whose one page, on line 2, holds a proof with ``lines`` from line 4 on."""
+    return f"# T\n## P (slide 1)\n::: proof\n{lines}\n:::\n"
+
+
+def limits(unit, text):
+    UnitPaths(unit).map.unlink(missing_ok=True)
+    write_handout(unit, text)
+    assert validate(unit) == 0
+    return found(unit, "limits")
+
+
+def page_words(n, line=2, page=1):
+    return [("WARN", [f"line {line}: page {page} has {n} words outside formulas; 190 is the limit"])]
+
+
+PASS = [("PASS", [])]
+
+
+@pytest.mark.parametrize("lines, expected", [
+    ("word " * 190, PASS),
+    ("word " * 191, page_words(191)),
+    ("word " * 100 + "\n" + "word " * 91, page_words(191)),
+    ("字" * 380, PASS),
+    ("字" * 381, page_words(191)),
+    ("word " * 190 + "$a b c$\n$$x y z$$\n```python\na b c\n```", PASS),
+    ("word " * 187 + "(0:36-2:48)", page_words(191)),
+    ("word " * 189 + "([2:36](https://v.example.org/?t=156))", page_words(191)),
+    ("word " * 189 + "caf\u0065\u0301", PASS),
+])
+def test_limits_warn(unit, lines, expected, capsys):
+    assert limits(unit, one_page(lines)) == expected
+
+
+def test_words_of_every_item_count_and_those_of_titles_and_notes(unit, capsys):
+    text = ("# T\n## Not counted here (slide 1)\n::: theorem Lemma 4 | Two words\n" + "word " * 180 + "\n:::\n"
+            "> not counted\n| a | b |\n|--|--|\n| c | d |\n![one caption](f.svg)\n!! key One\n")
+    (unit / "f.svg").write_text(SVG, encoding="utf-8", newline="\n")
+    assert limits(unit, text) == page_words(4 + 180 + 4 + 2 + 1)
+
+
+def test_the_words_of_a_side_note(unit, capsys):
+    note = "::: proof\nText.\n:::\n> "
+    assert limits(unit, "# T\n## P (slide 1)\n" + note + "word " * 34 + "\n") == PASS
+    assert limits(unit, "# T\n## P (slide 1)\n" + note + "word " * 35 + "$x$\n") == [
+        ("WARN", ["line 6: this side note has 35 words; 34 is the limit"])]
+
+
+def test_highlights_of_a_page(unit, capsys):
+    assert limits(unit, one_page("==a==")) == PASS
+    assert limits(unit, one_page("==a==\n==b== and ==c==")) == [
+        ("WARN", ["line 5: this page has 3 highlights; one is the limit"])]
+
+
+def test_the_number_of_pages(unit, capsys):
+    """The map page counts: with it the twelfth content page is the thirteenth."""
+    pages = "".join(f"\n## Page {n} (slide 1)\n" for n in range(3, 13))
+    write_handout(unit, CLEAN + pages)
+    assert found(unit, "limits") == [("WARN", [f"line {25 + 20}: the handout has 13 pages; 12 is the limit"])]
+    write_handout(unit, CLEAN + pages.replace("## Page 12 (slide 1)\n", ""))
+    assert found(unit, "limits") == PASS
+    write_handout(unit, replaced("Take the higher one.", "word " * 200))
+    assert found(unit, "limits")[0][1][0].startswith("line 20: page 3 has ")
