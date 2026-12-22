@@ -1083,3 +1083,23 @@ def test_a_quote_with_formulas_from_another_slide_warns(tmp_path):
     append_to_note(u, '\n\nThe slide says "The variance $s^2$ stays the same here" (slide 2).\n')
     assert quote_source_details(run_verify(u)) == [
         "quote 'The variance $s^2$ stays the same here' is not at (slide 2); found on slide 3"]
+
+
+# ---- the pictures of a note (M2a Task 17c) ----
+
+
+def test_pictures_stand_under_structure(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    append_to_note(u, "\n\n![A savings account over ten years](figures/growth.png)\n")
+    line = UnitPaths(u).explanation.read_text(encoding="utf-8").split("\n").index(
+        "![A savings account over ten years](figures/growth.png)") + 1
+    r = run_verify(u)
+    assert r["overall"] == "FAIL" and [c["name"] for c in r["checks"]] == CHECK_NAMES
+    structure = entry(r, "structure")
+    assert structure["status"] == "FAIL"
+    assert structure["details"][-2:] == [  # after those of check_note
+        f"picture_file: line {line}: the picture figures/growth.png is not in the unit folder; "
+        "cut it with slides figure, or correct the path",
+        f"picture_text: line {line}: the picture figures/growth.png has no caption; "
+        "put it on a line of its own and below it a line in italics with a citation",
+    ]

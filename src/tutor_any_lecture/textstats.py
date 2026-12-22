@@ -175,6 +175,18 @@ def strip_code(md: str) -> str:
     )
 
 
+def _outside_code(md: str) -> str:
+    """``md`` with each fenced line left blank and inline code deleted: one line per line of
+    the note, so a position's line number is the note's own."""
+    lines = md.split("\n")
+    return "\n".join("" if fenced else INLINE_CODE_RE.sub("", line) for line, fenced in zip(lines, fenced_lines(lines)))
+
+
+def _short(s: str, n: int = 60) -> str:
+    s = s.strip()
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
 def strip_markup(text: str) -> str:
     """Remove code, LaTeX and URLs; Markdown link text stays."""
     text = strip_code(text)

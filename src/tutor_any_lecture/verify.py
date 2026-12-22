@@ -32,6 +32,7 @@ from .notecheck import (
     measure_note,
     strip_marker_sections,
 )
+from .notepictures import check_pictures
 from .plan import Plan, load_plan, read_json, read_text
 from .slides import PHOTO_COPY_RE, Page, load_pages, max_label, page_words
 from .source import SourceInfo
@@ -908,7 +909,8 @@ def run_verify(unit: Path) -> dict:
                 plan.output_target,
                 lecture_lang=plan.lecture_language,
                 quote_density=plan.quote_density,
-            ),
+            )
+            + check_pictures(md, plan.output_target, unit),
         ),
         _check_items(p, plan, md, lang),
         _check_cards(p, plan, lang),

@@ -21,6 +21,8 @@ from .textstats import (
     INLINE_CODE_RE,
     INLINE_MATH_RE,
     MD_LINK_URL_RE,
+    _outside_code,
+    _short,
     fenced_lines,
     is_cjk_language,
     strip_code,
@@ -425,11 +427,6 @@ def _slug(h: str) -> str:
     return re.sub(r"[^\w\- ]", "", h.strip().lower()).replace(" ", "-")
 
 
-def _short(s: str, n: int = 60) -> str:
-    s = s.strip()
-    return s if len(s) <= n else s[: n - 1] + "…"
-
-
 def _num(x: float) -> str:
     """At most one decimal, without a trailing zero: 53, 133.3."""
     return f"{x:.1f}".rstrip("0").rstrip(".")
@@ -497,13 +494,6 @@ def _details_problems(bodies: dict[str, list[str]]) -> list[str]:
                 if "<details" not in segment:
                     problems.append(f"{name}: item '{_short(lines[i])}' has no <details> answer")
     return problems
-
-
-def _outside_code(md: str) -> str:
-    """``md`` with each fenced line left blank and inline code deleted: one line per line of
-    the note, so a position's line number is the note's own."""
-    lines = md.split("\n")
-    return "\n".join("" if fenced else INLINE_CODE_RE.sub("", line) for line, fenced in zip(lines, fenced_lines(lines)))
 
 
 def _line_of(text: str, pos: int) -> int:
