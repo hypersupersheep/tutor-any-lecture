@@ -86,7 +86,7 @@ def test_ordinary_pages_take_the_call_of_today(tmp_path, monkeypatch):
     assert texts == expected
     assert texts[-1] == ""
     with pdfplumber.open(pdf) as doc:
-        assert [tuple(read_page(page)) for page in doc.pages] == [(t, t, 1) for t in expected]
+        assert [tuple(read_page(page)) for page in doc.pages] == [(t, t, 1, []) for t in expected]
 
 
 def test_a_line_printed_twice_is_read_once(tmp_path):
@@ -140,7 +140,8 @@ def test_the_shift_of_a_turned_line_may_drift(tmp_path):
 
 
 # How far Helvetica moves on after a letter, in thousandths of the size.
-ADVANCE = {"F": 611, "I": 278, "G": 778, "U": 722, "R": 722, "E": 667, " ": 278,
+ADVANCE = {"1": 556, "2": 556, "3": 556, "O": 778, "p": 556,
+           "F": 611, "I": 278, "G": 778, "U": 722, "R": 722, "E": 667, " ": 278,
            "o": 556, "n": 556, "e": 556, "a": 556, "b": 556, "c": 500, "u": 556, "l": 222}
 
 
@@ -205,7 +206,9 @@ def test_turned_text_is_read_in_its_own_direction(tmp_path):
     assert pages[0].label == "3"
     assert pages[1].text == "Rate"
     with pdfplumber.open(pdf) as doc:
-        assert [tuple(read_page(page)) for page in doc.pages] == [(p.text, p.text, 1) for p in pages]
+        read = [read_page(page) for page in doc.pages]
+    assert [tuple(page)[:3] for page in read] == [(p.text, p.text, 1) for p in pages]
+    assert [[word.number for word in page.numbers] for page in read] == [[3], []]
 
 
 def test_turned_blanks_alone_leave_an_ordinary_page(tmp_path, monkeypatch):
@@ -432,6 +435,81 @@ def test_labels_of_a_handout(tmp_path):
         assert labels_of(extract_pdf(pdf, tmp_path / "unit")) == labels
 
 
+def test_the_number_at_the_end_of_a_footer(tmp_path):
+    pdf = make_pdf_from_streams(tmp_path, [
+        "\n".join([slide(50, 300, name), put(400, 12, f"A. Name (Some School) Savings Autumn {n}/31", 6)])
+        for n, name in enumerate(["one", "two", "three", "four"], start=1)
+    ])
+    unit = tmp_path / "unit"
+    pages = extract_pdf(pdf, unit)
+    assert labels_of(pages) == ["1", "2", "3", "4"]
+    assert texts_of(pages) == today(pdf)
+    stored = json.loads(UnitPaths(unit).pages.read_text(encoding="utf-8"))
+    assert [entry["label"] for entry in stored] == ["1", "2", "3", "4"]
+
+
+def test_a_bare_number_at_the_top_right(tmp_path):
+    pdf = make_pdf_from_streams(tmp_path, [
+        "\n".join([put(610 - 5.56 * len(str(n)), 340, str(n)), slide(50, 300, "one")]) for n in (8, 9, 9, 10)
+    ] + [slide(50, 300, "the end")])
+    pages = extract_pdf(pdf, tmp_path / "unit")
+    assert pages[0].text == "8\n" + text("one")
+    assert labels_of(pages) == ["8", "9", "9", "10", "11"]
+    assert texts_of(pages) == today(pdf)
+
+
+def test_a_handout_takes_the_number_outside_its_slides(tmp_path):
+    def page(n, number):
+        # the slides' own numbers rise by 4 a page at each place, and stand in the page's top and bottom fifth
+        corners = [(280, 730), (566, 730), (280, 45), (566, 45)]
+        own = [put(x, y, str(4 * n - 3 + k), 6) for k, (x, y) in enumerate(corners)]
+        return "\n".join([framed(["one", "two", "three", "four"], number), *own])
+
+    for numbered, labels in ((True, ["1", "2", "3"]), (False, [None] * 3)):
+        streams = [page(n, str(n) if numbered else None) for n in (1, 2, 3)]
+        pdf = make_pdf_from_streams(tmp_path, streams, size=LETTER)
+        assert slides_of(pdf) == [4, 4, 4]
+        assert labels_of(extract_pdf(pdf, tmp_path / "unit")) == labels
+
+
+def test_a_number_inside_a_slide_is_not_the_pages(tmp_path):
+    # Two pages of one slide twice: its number rises by 1 a page, as a page's own does.
+    streams = ["\n".join([framed(["one", "two"]), put(280, 730, str(n), 6)]) for n in (1, 2, 3)]
+    pdf = make_pdf_from_streams(tmp_path, streams, size=LETTER)
+    assert slides_of(pdf) == [2, 2, 2]
+    assert labels_of(extract_pdf(pdf, tmp_path / "unit")) == [None] * 3
+
+
+def test_a_number_on_a_page_that_does_not_start_at_0(tmp_path):
+    # Near the right edge and in the bottom fifth of the page, wherever the page starts.
+    streams = ["\n".join(["1 0 0 1 100 50 cm", slide(50, 300, "one"), put(600, 40, str(n))]) for n in (1, 2, 3)]
+    pdf = make_pdf_from_streams(tmp_path, streams, origin=(100, 50))
+    assert labels_of(extract_pdf(pdf, tmp_path / "unit")) == ["1", "2", "3"]
+    with pdfplumber.open(pdf) as doc:
+        moved = [read_page(page).numbers for page in doc.pages]
+    pdf = make_pdf_from_streams(tmp_path, [stream.split("\n", 1)[1] for stream in streams])
+    with pdfplumber.open(pdf) as doc:
+        for page, [there] in zip(doc.pages, moved):
+            assert read_page(page).numbers == [pytest.approx(there)]
+
+
+def test_a_number_printed_twice_is_read_once(tmp_path):
+    footers = [struck(400, 20, "One place ") + "\n" + struck(470, 20, str(n)) for n in (1, 2, 3)]
+    pdf = make_pdf_from_streams(tmp_path, footers)
+    assert today(pdf)[0].endswith("11")
+    pages = extract_pdf(pdf, tmp_path / "unit")
+    assert labels_of(pages) == ["1", "2", "3"]
+
+
+def test_every_page_is_read_once(tmp_path, monkeypatch):
+    pdf = make_pdf_from_streams(tmp_path, [put(600, 20, str(n)) for n in (1, 2, 3)])
+    opened = []
+    open_pdf = pdfplumber.open
+    monkeypatch.setattr(pdfplumber, "open", lambda *args: opened.append(args) or open_pdf(*args))
+    assert labels_of(extract_pdf(pdf, tmp_path / "unit")) == ["1", "2", "3"]
+    assert len(opened) == 1
+
+
 # ---- the documents ---------------------------------------------------------------
 
 
@@ -443,3 +521,11 @@ def test_documents_say_how_a_handout_is_read():
     writing = (references / "writing.md").read_text(encoding="utf-8")
     for words in ("never the footer of one slide on it", "the page of a handout"):
         assert words in writing, words
+
+
+def test_documents_say_which_number_is_cited():
+    skills = Path(__file__).resolve().parent.parent / "skills"
+    documents = {path: path.read_text(encoding="utf-8") for path in skills.rglob("*.md")}
+    writing = documents[skills / "tutor-any-lecture" / "references" / "writing.md"]
+    assert "whose `label` is null is cited by its `n`" in writing
+    assert [path for path, words in documents.items() if "footer number" in words.lower()] == []

@@ -219,6 +219,29 @@ def test_not_covered_accepts_ranges(tmp_path):
 
 
 
+def test_pages_that_share_a_number(tmp_path):
+    def unit(name, note):
+        # A deck that builds slide 2 in two steps: four pages with the numbers 1, 2, 2, 3.
+        u = copy_fixture("ok", tmp_path / name)
+        pages_path = UnitPaths(u).pages
+        first, second, third = _read_json(pages_path)
+        step = {**second, "text": "Compounding frequency\nMonthly beats yearly in the long run"}
+        pages = [{**page, "n": n} for n, page in enumerate([first, second, step, third], start=1)]
+        assert [page["label"] for page in pages] == ["1", "2", "2", "3"]
+        _write_json(pages_path, pages)
+        path = UnitPaths(u).explanation
+        path.write_text(note(path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+        return run_verify(u)
+
+    for k, words in enumerate(("APR versus effective annual rate", "Monthly beats yearly in the long run")):
+        r = unit(f"quoted-{k}", lambda md: md + f'\n\nThe slide says "{words}" (slide 2).\n')
+        assert quote_source_details(r) == []
+        assert entry(r, "citations") == {"name": "citations", "status": "PASS", "details": []}
+        assert entry(r, "coverage") == {"name": "coverage", "status": "PASS", "details": []}
+    r = unit("uncited", lambda md: md.replace("(slide 2, 2:40)", "(2:40)"))
+    assert entry(r, "coverage")["details"] == ["slide 2 is neither cited nor listed in the not-covered section"]
+
+
 def test_coverage_expands_slide_ranges(tmp_path):
     def unit(name, extra):
         u = copy_fixture("ok", tmp_path / name)

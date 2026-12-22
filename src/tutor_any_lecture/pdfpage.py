@@ -1,4 +1,4 @@
-"""The text of one PDF page.
+"""The text of one PDF page, and the words on it that can be its number.
 
 An ordinary page is read with pdfplumber's own ``page.extract_text()``. What is printed twice, line
 by line or letter by letter, is read once, turned text in its own direction, and a handout that
@@ -16,6 +16,8 @@ import math
 import re
 from collections import defaultdict
 from typing import NamedTuple
+
+from .pagenumbers import NumberWord, number_words
 
 # A footer such as "3/12" or " 3 / 12 " on the last non-empty line of a page.
 FOOTER_RE = re.compile(r"^\s*(\d+)\s*/\s*\d+\s*$")
@@ -39,10 +41,15 @@ class PageText(NamedTuple):
     text: str
     number_text: str  # the part of ``text`` in which the page's own number is looked for
     slides: int  # how many slides the page holds; 1 for an ordinary page
+    numbers: list[NumberWord]  # the words that can be the page's own number, by where they stand
 
 
 def read_page(page) -> PageText:
-    """Read a pdfplumber page. An ordinary one gives ``page.extract_text()`` and nothing else."""
+    """Read a pdfplumber page. The text of an ordinary one is ``page.extract_text()`` and nothing else.
+
+    Its number is looked for among all its words, on a page of several slides among those outside
+    the slides only: the number of one slide on it is not the page's.
+    """
     chars = _without_second_printings(page.chars)
     letters = [char for char in chars if not _is_blank(char)]
     handout = None
@@ -51,12 +58,16 @@ def read_page(page) -> PageText:
     if handout is not None:
         slides = [_read_part(page, slide, **_HANDOUT_GAP) for slide in handout.slides]
         outside = _read_part(page, handout.outside, **_HANDOUT_GAP)
-        return PageText("\n\n".join(part for part in [*slides, outside] if part), outside, len(slides))
+        words = _only(page, handout.outside).extract_words(**_HANDOUT_GAP)
+        return PageText("\n\n".join(part for part in [*slides, outside] if part), outside, len(slides),
+                        number_words(words, page.bbox))
     if len(chars) == len(page.chars) and not any(map(_turn, letters)):
         text = page.extract_text() or ""
     else:
         text = _read_part(page, chars)
-    return PageText(text, text, 1)
+    # A footer struck twice reads "77" for 7: its second printing is left out here as in the text.
+    printed_once = page if len(chars) == len(page.chars) else _only(page, chars)
+    return PageText(text, text, 1, number_words(printed_once.extract_words(), page.bbox))
 
 
 def _is_blank(char: dict) -> bool:
@@ -394,10 +405,15 @@ def _split_by_cells(page, chars: list[dict], letters: list[dict]) -> _Handout | 
 # ---- reading a part of a page ----------------------------------------------------
 
 
+def _only(page, chars: list[dict]):
+    """The page with ``chars``, entries of ``page.chars``, and nothing else on it."""
+    wanted = {id(char) for char in chars}
+    return page.filter(lambda obj: id(obj) in wanted)
+
+
 def _extract(page, chars: list[dict], **options) -> str:
     """The text of ``chars``, entries of ``page.chars``, as pdfplumber reads them with ``options``."""
-    wanted = {id(char) for char in chars}
-    return page.filter(lambda obj: id(obj) in wanted).extract_text(**options) or ""
+    return _only(page, chars).extract_text(**options) or ""
 
 
 def _read_part(page, chars: list[dict], **upright_options) -> str:

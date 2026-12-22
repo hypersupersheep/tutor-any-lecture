@@ -1,4 +1,4 @@
-"""Slides: PDF pages, PowerPoint slides or photos of slides → sources/slides/pages.json, footer labels, and slide terms."""
+"""Slides: PDF pages, PowerPoint slides or photos of slides → sources/slides/pages.json, page numbers, and slide terms."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from pathlib import Path
 from . import __version__
 from .office import OfficePackage, child, children, local_name, namespace, namespaced_attribute
 from .omml import to_latex
+from .pagenumbers import number_every_page, printed_numbers
 from .pdfpage import FOOTER_RE, PageText, read_page
 from .plan import read_json
 from .source import SLIDE_PHOTO_SUFFIXES, SourceInfo, add_slide_digest, set_slide_digests, sha256_file
@@ -27,7 +28,7 @@ from .unit import UnitPaths
 @dataclass
 class Page:
     n: int  # 1-based PDF page number, or the slide's position in a .pptx deck
-    label: str | None
+    label: str | None  # the page's number as printed on it, or counted on from the pages before it; None: none found
     text: str
     image: str | None = None
     notes: str | None = None  # a .pptx slide's speaker notes ("" for none); None for a PDF page
@@ -54,11 +55,16 @@ def _footer_label(text: str) -> str | None:
 
 
 def _page_labels(read: list[PageText]) -> list[str | None]:
-    """The label of each page of a PDF: the page's own number, never the footer of a slide inside a handout.
+    """The label of each page of a PDF: the page's own number, never that of a slide inside a handout.
 
-    When half the pages or more hold several slides and one of these has no number, no page gets a
-    label: the numbers of the other pages would count something else.
+    In a deck whose numbers are found by their place (``pagenumbers``) every page has one, printed
+    or counted on. In any other deck a page has a label when the last line of its text is "3/12"
+    and nothing else. There, when half the pages or more hold several slides and one of these has
+    no number, no page gets a label: the numbers of the other pages would count something else.
     """
+    printed = printed_numbers([page.numbers for page in read])
+    if any(number is not None for number in printed):
+        return [str(number) for number in number_every_page(printed)]
     labels = [_footer_label(page.number_text) for page in read]
     handout = [label for page, label in zip(read, labels) if page.slides > 1]
     if None in handout and 2 * len(handout) >= len(read):
@@ -70,7 +76,8 @@ def extract_pdf(pdf: Path, unit: Path, images: bool = False) -> list[Page]:
     """Read every page of ``pdf`` into the unit's pages.json (and page images when asked).
 
     ``pdfpage.read_page`` reads a page: a line printed twice once, turned text in its own
-    direction, a handout with several slides a page slide by slide. One entry per page of the PDF.
+    direction, a handout with several slides a page slide by slide. One entry per page of the PDF,
+    its ``label`` the number printed on the page (``_page_labels``).
 
     The PDF is opened and its text read before anything is created in the unit, so an
     unreadable file (not a PDF, damaged, encrypted) raises ``AcquireError`` and writes nothing.
@@ -777,7 +784,7 @@ def page_words(page: Page) -> str:
 
 
 def max_label(pages: list[Page]) -> int:
-    """The highest slide number: the footer label when present, else the page number."""
+    """The highest slide number: the page's label when it has one, else its place in the file."""
     return max((int(p.label) if p.label is not None else p.n for p in pages), default=0)
 
 
