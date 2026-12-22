@@ -302,3 +302,52 @@ def test_skill_points_to_the_new_rules():
     assert "which sections to read closely" in section(body, "## Pretest, then deliver")
     assert "with the note closed" in section(body, "## Post quiz")
     assert not CJK_RE.search(body)
+
+
+# ---------------------------------------------------------------- suspects and the speech prompt
+
+
+def skill_documents() -> dict[str, str]:
+    """Every .md file under skills/tutor-any-lecture/: its path there, and its text."""
+    return {
+        path.relative_to(SKILL_DIR).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(SKILL_DIR.rglob("*.md"))
+    }
+
+
+def test_documents_say_how_to_use_suspects():
+    expected = {
+        "SKILL.md": (
+            "check each pair at its times before you use it",
+            "spell a name that is on a slide as the slide has it",
+        ),
+        "references/teaching.md": (
+            "Each entry is one pair",
+            "There a pair is listed even when the transcript also has the term.",
+            "`count` (how many transcript segments have the word)",
+            "`times` (when the first five of them start, in seconds)",
+            "A suspect that the lecturer really said is not listed",
+        ),
+        "references/writing.md": (
+            "write the times you checked as mm:ss",
+            "A suspect that the lecturer really said, another form of the slide's word or a word of its own, "
+            "is not listed",
+        ),
+        "references/adapters/local.md": ('`{"heard", "nearest", "ratio", "count", "times"}`',),
+        "references/output-targets/markdown.md": (
+            "one entry per pair with the nearest slide term, a count and the first times",
+        ),
+    }
+    documents = skill_documents()
+    for rel, sentences in expected.items():
+        for s in sentences:
+            assert s in documents[rel], (rel, s)
+    assert [rel for rel, text in documents.items() if '{"time", "heard"' in text] == []
+
+
+def test_documents_say_what_the_speech_prompt_does():
+    documents = skill_documents()
+    local = documents["references/adapters/local.md"]
+    assert "steer only about the first half minute of a recording" in local
+    assert "take the spelling of names and terms from the slides" in local
+    assert [rel for rel, text in documents.items() if "The slide terms in the ASR prompt help" in text] == []

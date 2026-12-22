@@ -28,7 +28,7 @@ None: file paths. Paths with spaces or non-Latin characters work, because every 
    - `{"status": "unhealthy", "health": {…}, "acquisition": …}`, exit 1 (`acquisition` is `"asr"`: an unhealthy subtitle track is never written): the files are written, but read `status`, show the health numbers (`coverage`, `repetition`, `spots_ok`, `overrun`, `loop`) and tell the learner before planning on that transcript;
    - `{"status": "error", "message": …}`, exit 1, nothing written: the input file does not exist or is a folder, speech recognition found no speech, the file could not be read or decoded, or ffmpeg or the ASR backend failed. Show `message` to the learner;
    - exit 3, one line on stderr and no JSON: transcription did not finish within the budget (rerun with a larger `--budget-minutes`); speech recognition is not installed, which comes only when the file has no healthy subtitle track (the line says so: tell the learner it is a large download, several hundred megabytes and more on Apple Silicon, and with their agreement run the installer again with `--with-asr`, Windows `-WithAsr`, as SKILL.md, Step 0 says); a backend named with `--backend` is unknown or not installed (the line names the package); or the transcript already exists (rerun with `--force` to replace it).
-6. **Suspects.** Run `tutor-any-lecture slides suspects --unit DIR`. On a run it printed `{"status": "ok", "suspects": N}` and exited 0, writing `sources/suspects.json`, a list of `{"time", "heard", "nearest", "ratio"}` (time in seconds). Run before any transcript exists, it prints the error object `{"status": "error", "message": "transcript not found: …; run an acquisition first"}` and exits 1. It never edits the transcript.
+6. **Suspects.** Run `tutor-any-lecture slides suspects --unit DIR`. On a run it printed `{"status": "ok", "suspects": N}` and exited 0, writing `sources/suspects.json`, a list with one entry per pair, `{"heard", "nearest", "ratio", "count", "times"}` (`times` holds at most the first five, in seconds); N is the number of pairs. Run before any transcript exists, it prints the error object `{"status": "error", "message": "transcript not found: …; run an acquisition first"}` and exits 1. It never edits the transcript.
 
 ## Downloads offered?
 
@@ -37,7 +37,7 @@ Nothing from the internet, except the speech model on the first transcription (d
 ## Known pitfalls
 
 - On a machine without a GPU a 90-minute lecture can take a long time; check doctor first and raise `--budget-minutes` rather than retrying blindly.
-- Recognition is weakest on names, numbers and formulas. The slide terms in the ASR prompt help; `slides suspects` flags what remains, and the note's errata section reports it. The transcript itself is never edited.
+- Recognition is weakest on names, numbers and formulas. The slide terms in the ASR prompt steer only about the first half minute of a recording; for the rest, take the spelling of names and terms from the slides. `slides suspects` lists words that look like a misheard slide term (see [teaching](../teaching.md), Suspects). The transcript itself is never edited.
 - Key frames and a slide deck do not mix in one unit: `keyframes` and `slides` each replace pages.json with their own pages, and a deck's digest stays in source.json after `keyframes` replaces its pages.
 - A recording that starts long before the lecture (room noise, a break) can lower the health numbers; tell the learner rather than trimming the file yourself.
 
