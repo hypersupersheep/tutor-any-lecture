@@ -110,7 +110,12 @@ def _answer_at(s: str, i: int, in_tex: bool) -> tuple[str, int] | None:
             j += min(run - 2, max(0, inner.count("[") - inner.count("]")))
             answer = s[i + 2:j].strip()
             return (answer, j + 2) if answer else None
+        if not in_tex and s.startswith("\\$", j):  # a dollar sign opens no formula
+            j += 2
+            continue
         formula = None if in_tex else _FORMULA_RE.match(s, j)
+        if formula and "[[" in formula[1]:
+            return None
         j = formula.end() if formula else j + 1
     return None
 

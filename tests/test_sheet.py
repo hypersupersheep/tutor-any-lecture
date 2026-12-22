@@ -75,6 +75,8 @@ def test_unit_paths_of_the_review_sheet(tmp_path):
     ("[[]]", "line 1: an answer [[...]] is empty, nested or not closed"),
     ("[[ ]]", "line 1: an answer [[...]] is empty, nested or not closed"),
     ("[[a [[b]] c]]", "line 1: an answer [[...]] is empty, nested or not closed"),
+    ("[[$x=[[y]]$]]", "line 1: an answer [[...]] is empty, nested or not closed"),
+    ("so [[a $x$ and $[[y]]$ b]]", "line 1: an answer [[...]] is empty, nested or not closed"),
     ("[[a", "line 1: an answer [[...]] is empty, nested or not closed"),
     ("$x + [[y$", "line 1: an answer [[...]] is empty, nested or not closed"),
     ("$$x + [[]]$$", "line 1: an answer [[...]] is empty, nested or not closed"),
@@ -99,6 +101,7 @@ def test_markup_details_come_in_line_order():
     "f(x) = x**2",
     "[[E[X]]] and $[[E[X]]]$",
     "the half-open [[ [0, 1) ]]",
+    "[[\\$5]] costs $x$",
     "[[$x == y$]]",
     "a link [here](https://v.example/?a==b)",
 ])
@@ -783,6 +786,34 @@ def test_real_browser_keeps_a_heading_with_its_text(unit, real_browser, capsys):
     _, texts, _ = read_pdf(json.loads(capsys.readouterr().out)["path"])
     assert "row025" in texts[0] and "Late" not in texts[0]
     assert texts[1].split()[:2] == ["Late", "after"]
+
+
+def tokens(name, count):
+    """Words so wide that each takes a line of its own, in a heading too, whichever system font is used."""
+    return [f"{name}{n:02d}" + "0" * 26 for n in range(count)]
+
+
+@pytest.mark.parametrize("heading, last", [(["Late"], "in023"), (tokens("h", 3), "in021")], ids=["one line", "three lines"])
+def test_real_browser_cuts_a_long_box_to_fit_under_its_heading(unit, real_browser, capsys, heading, last):
+    box = [f"in{n:03d}" for n in range(40)]
+    write_sheet(unit, "before\n## " + " ".join(heading) + "\n::: Box\n" + "\n".join(box) + "\n:::\nafter\n")
+    assert render(unit) == 0
+    out = json.loads(capsys.readouterr().out)
+    _, texts, _ = read_pdf(out["path"])
+    pages = [text.split()[:-3] for text in texts]  # without the page's number, "2 / 3"
+    assert out["overflow"] == 0
+    assert pages[0] == ["before"]
+    assert pages[1][:len(heading) + 2] == [*heading, "Box", "in000"]
+    assert pages[1][-1] == last  # one more line would leave the 54 squares of the page
+    assert sum(pages, []) == ["before", *heading, "Box", *box, "after"]
+
+
+def test_real_browser_leaves_a_heading_that_does_not_fit_above_its_text(unit, real_browser, capsys):
+    heading, words = tokens("h", 3), tokens("w", 26)  # 6 and 52 squares; a page holds 54
+    write_sheet(unit, "before\n## " + " ".join(heading) + "\n" + " ".join(words) + "\n")
+    assert render(unit) == 0
+    _, texts, _ = read_pdf(json.loads(capsys.readouterr().out)["path"])
+    assert [text.split()[:-3] for text in texts] == [["before", *heading], words]
 
 
 def test_real_browser_names_a_block_taller_than_a_page(unit, real_browser, capsys):

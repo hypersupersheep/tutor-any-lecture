@@ -113,16 +113,20 @@ window.addEventListener("unhandledrejection", (event) => wrong(event.reason));
   const fix = (el) => { const n = squares(el); el.style.height = `calc(${n} * var(--sq))`; return n; };
 
   // A box that is taller than a page, or holds a page break, becomes one box per page.
+  // Its first part leaves room for a heading right before it, which goes on the same page.
   const cut = (box) => {
-    if (squares(box) <= ROWS && !box.querySelector(".pagebreak")) return [box];
+    const before = box.previousElementSibling;
+    let room = before && before.matches(".h2") ? ROWS - squares(before) : ROWS;
+    if (squares(box) <= room && !box.querySelector(".pagebreak")) return [box];
     const parts = [];
     let part = null;
     for (const row of [...box.children]) {
       if (row.matches(".pagebreak")) { parts.push(row); part = null; continue; }
       if (part) {
         part.append(row);
-        if (squares(part) <= ROWS) continue;
+        if (squares(part) <= room) continue;
       }
+      if (parts.length) room = ROWS;
       part = box.cloneNode(false);
       part.append(row);
       box.before(part);
@@ -156,9 +160,10 @@ window.addEventListener("unhandledrejection", (event) => wrong(event.reason));
     if (!page) turn();
     if (used + n > ROWS) {
       const last = page.lastElementChild;
-      const heading = last.matches(".h2") && last !== page.firstElementChild ? last : null;
+      // A heading goes with what follows it, unless one page cannot hold both.
+      const moves = last.matches(".h2") && last !== page.firstElementChild && squares(last) + n <= ROWS;
       turn();
-      if (heading) { page.append(heading); used = squares(heading); }  // a heading goes with what follows it
+      if (moves) { page.append(last); used = squares(last); }
     }
     page.append(block);
     used += n;
