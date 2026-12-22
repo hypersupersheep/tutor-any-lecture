@@ -176,6 +176,7 @@ NOTHING = "page 1: the cut shows nothing; choose another --box or --page"
     ("faint", [], NOTHING),
     ("drawing", ["--box", "0,0,0.5,50"], NOTHING),  # 10 pixels wide
     ("drawing", ["--box", "0,0,50,1"], NOTHING),  # 15 pixels high
+    ("drawing", ["--box", "59.75,30,60.25,40"], NOTHING),  # 10 pixels wide, over the edge of the dark box
     ("drawing", ["--box", "0,0,15,15"], NOTHING),
     ("drawing", ["--page", "7"], "pages.json has no page 7"),
 ])

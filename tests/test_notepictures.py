@@ -174,7 +174,7 @@ NO_CAPTION = ("the picture {} has no caption; put it on a line of its own and be
               "with a citation")
 A = "figures/a.png"
 CAPTION = "*It falls (slide 1).*"
-LINKED = "_It falls ([0:42](https://video.example.com/watch_it?v=a_b&t=42s))._"
+LINKED = "_It falls ([0:42](https://video.example.com/_watch_/?v=a_b&t=42s))._"
 
 
 def test_descriptions_and_captions(tmp_path):
@@ -193,7 +193,7 @@ def test_descriptions_and_captions(tmp_path):
 
     for caption in (
         CAPTION, f"\n{CAPTION}", f"\n \n{CAPTION}", "*It **falls** (slide 1).*", "***It falls** (slide 1)*",
-        f"  {CAPTION}  ", LINKED, "_The take_up rate (slide 1)_", "*Where $a * b$ and 2 * 3 meet (slide 1)*",
+        f"  {CAPTION}  ", LINKED, "_The take_up rate (slide 1)_", "*Where $a*b$ and 2 * 3 meet (slide 1)*",
         "*`f(x)` (slide 1)*",
     ):
         assert text(f"  ![A curve]({A})  \n{caption}\n") == [], caption
@@ -308,6 +308,10 @@ def test_a_quotation_round_a_picture_keeps_its_own_words():
     md = f'It is "the rate ![Chart {INVENTED}](figures/a.png) stays the same" (slide 1).'
     assert [(q, [c.raw for c in cits]) for q, cits in cited_quotes(md)] == [
         ("the rate stays the same", ["(slide 1)"])]
+    # A citation in a description still counts for the sentence round it.
+    md = 'It is "the rate that stays the same" ![Chart (slide 2)](figures/a.png).'
+    assert [(q, [c.raw for c in cits]) for q, cits in cited_quotes(md)] == [
+        ("the rate that stays the same", ["(slide 2)"])]
 
 
 def test_only_the_captions_quotations_are_looked_up():
