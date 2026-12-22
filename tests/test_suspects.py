@@ -15,6 +15,11 @@ SLIDE = "A martingale has constant expectation"
 VTT = "WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nThe martingail property holds\n"
 
 
+def spoken(*texts, language="en"):
+    """A transcript with one segment per text, starting at 0, 10, 20 ... seconds."""
+    return Transcript([Segment(10.0 * i, 10.0 * i + 5.0, text) for i, text in enumerate(texts)], language)
+
+
 def make_unit(tmp_path):
     unit = tmp_path / "unit"
     vtt = tmp_path / "lecture.vtt"
@@ -28,7 +33,7 @@ def test_flags_near_miss():
     transcript = Transcript([Segment(12.0, 15.0, "the martingail property holds")], "en")
     found = flag_suspects(transcript, [Page(1, None, SLIDE)], "en")
     assert len(found) == 1
-    assert found[0]["time"] == 12.0
+    assert found[0]["times"] == [12.0]
     assert found[0]["heard"] == "martingail" and found[0]["nearest"] == "martingale"
     assert found[0]["ratio"] == pytest.approx(0.9)
 
@@ -53,13 +58,27 @@ def test_ignores_diacritics_only():
     assert flag_suspects(transcript, [Page(1, None, "The Poincaré inequality")], "en") == []
 
 
-def test_one_entry_per_segment_and_token():
+def test_one_entry_per_pair():
+    transcript = spoken("The Martingail and the martingail", *["martingail again"] * 6)
+    found = flag_suspects(transcript, [Page(1, None, SLIDE)], "en")
+    assert found == [{"heard": "Martingail", "nearest": "martingale", "ratio": 0.9, "count": 7,
+                      "times": [0.0, 10.0, 20.0, 30.0, 40.0]}]
+    assert list(found[0]) == ["heard", "nearest", "ratio", "count", "times"]
+
+
+def test_entries_come_in_the_order_of_their_first_time():
     transcript = Transcript(
-        [Segment(1.0, 4.0, "The martingail and the Martingail"), Segment(5.0, 6.0, "martingail again")],
-        None,
+        [
+            Segment(40.0, 44.0, "the varience"),
+            Segment(5.0, 9.0, "a martingail and the varience"),
+            Segment(20.0, 24.0, "Varience and martingail"),
+        ],
+        "en",
     )
-    found = flag_suspects(transcript, [Page(1, None, SLIDE)], "")
-    assert [(s["time"], s["heard"]) for s in found] == [(1.0, "martingail"), (5.0, "martingail")]
+    found = flag_suspects(transcript, [Page(1, None, "A martingale and its variance")], "en")
+    assert [(s["heard"], s["count"], s["times"]) for s in found] == [
+        ("martingail", 2, [5.0, 20.0]), ("varience", 3, [5.0, 20.0, 40.0])]
+    assert [segment.start for segment in transcript.segments] == [40.0, 5.0, 20.0]
 
 
 def test_transcript_unchanged(tmp_path):
@@ -69,7 +88,29 @@ def test_transcript_unchanged(tmp_path):
     assert main(["slides", "suspects", "--unit", str(unit)]) == 0
     assert paths.transcript.read_bytes() == before
     found = json.loads(paths.suspects.read_text(encoding="utf-8"))
-    assert [(s["time"], s["heard"], s["nearest"]) for s in found] == [(1.0, "martingail", "martingale")]
+    assert [(s["times"], s["heard"], s["nearest"]) for s in found] == [([1.0], "martingail", "martingale")]
+
+
+def test_cli_suspects_counts_pairs(tmp_path, capsys):
+    unit = tmp_path / "unit"
+    vtt = tmp_path / "lecture.vtt"
+    vtt.write_text(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nThe martingail property holds\n"
+        "\n00:00:05.000 --> 00:00:08.000\nSo a martingail is fair\n"
+        "\n00:00:09.000 --> 00:00:12.000\nWe stop the martingail\n",
+        encoding="utf-8", newline="\n",
+    )
+    import_transcript(vtt, unit, None, False)
+    extract_pdf(make_pdf(tmp_path, [SLIDE + "\n1/1"]), unit)
+    paths = UnitPaths(unit)
+    before = paths.transcript.read_bytes()
+    capsys.readouterr()
+    assert main(["slides", "suspects", "--unit", str(unit)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["status"] == "ok" and out["suspects"] == 1
+    (entry,) = json.loads(paths.suspects.read_text(encoding="utf-8"))
+    assert entry["count"] == 3 and entry["times"] == [1.0, 5.0, 9.0]
+    assert paths.transcript.read_bytes() == before
 
 
 def test_cli_suspects_needs_transcript(tmp_path):
@@ -84,7 +125,7 @@ def test_cjk_punctuation_ends_a_run():
 
 ZH_PAGE = Page(1, "1", "随机微积分\n布朗运动、伊藤引理\n期权定价\n1/1")
 ZH_SEGMENTS = [(10.0, 14.0, "今天讲布朗运动和伊藤引理"), (95.0, 100.0, "然后用它们来推导弃权定价的公式")]
-ZH_SUSPECT = {"time": 95.0, "heard": "弃权定价", "nearest": "期权定价", "ratio": 0.75}
+ZH_SUSPECT = {"heard": "弃权定价", "nearest": "期权定价", "ratio": 0.75, "count": 1, "times": [95.0]}
 
 
 def test_chinese_mishearing_is_flagged():
@@ -97,15 +138,28 @@ def test_japanese_and_korean_mishearings_are_flagged():
     # 確率 and 確立 are both read kakuritsu.
     ja = Transcript([Segment(3.0, 6.0, "確立過程を定義します")], "ja")
     assert flag_suspects(ja, [Page(1, None, "確率過程の定義")], "ja") == [
-        {"time": 3.0, "heard": "確立過程", "nearest": "確率過程", "ratio": 0.75}]
+        {"heard": "確立過程", "nearest": "確率過程", "ratio": 0.75, "count": 1, "times": [3.0]}]
     ko = Transcript([Segment(7.0, 9.0, "확율과정은 시간에 따라 변한다")], "ko")
     assert flag_suspects(ko, [Page(1, None, "확률과정")], "ko") == [
-        {"time": 7.0, "heard": "확율과정", "nearest": "확률과정", "ratio": 0.75}]
+        {"heard": "확율과정", "nearest": "확률과정", "ratio": 0.75, "count": 1, "times": [7.0]}]
 
 
 def test_cjk_terms_said_right_are_not_suspects():
     transcript = Transcript([Segment(0.0, 5.0, "我们讲布朗运动，然后讲伊藤引理和期权定价")], "zh")
     assert flag_suspects(transcript, [ZH_PAGE], "zh") == []
+
+
+def test_a_cjk_term_the_transcript_also_has_stays_a_suspect():
+    transcript = Transcript(
+        [
+            Segment(10.0, 14.0, "期权定价的公式"),
+            Segment(95.0, 100.0, "推导弃权定价的公式"),
+            Segment(120.0, 124.0, "弃权定价"),
+        ],
+        "zh",
+    )
+    assert flag_suspects(transcript, [ZH_PAGE], "zh") == [
+        {"heard": "弃权定价", "nearest": "期权定价", "ratio": 0.75, "count": 2, "times": [95.0, 120.0]}]
 
 
 def test_short_cjk_terms_are_never_compared():

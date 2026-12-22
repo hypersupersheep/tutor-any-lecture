@@ -1,7 +1,8 @@
 """ASR suspects: transcript words, or stretches of CJK text, that look like a misheard slide term.
 
-Flag only, never fix: the transcript is read and left byte-identical. The agent turns
-sources/suspects.json into the errata table of the note.
+Flag only, never fix: the transcript is read and left byte-identical. sources/suspects.json
+lists each pair of heard word and slide term once, with its count and first times; the agent
+checks each pair, and the real errors go in the note's errata section.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ INFLECTION_ENDINGS = ("ing", "ed", "es", "s", "e", "d")
 # The lengths of a CJK slide term that is compared: a shorter one leaves too little to tell
 # a mishearing from another word, and term_list keeps no run longer than 10.
 CJK_TERM_MIN, CJK_TERM_MAX = 4, 10
+# An entry keeps the start times of this many segments at most; its count covers them all.
+MAX_TIMES = 5
 
 
 def norm(s: str) -> str:
@@ -108,9 +111,11 @@ def flag_suspects(transcript: Transcript, pages: list[Page], lang: str) -> list[
     one position. Its ratio is ``(L - 1) / L`` for a term of L characters; ``THRESHOLD`` does
     not apply.
 
-    One entry per segment for each distinct compared form, ``heard`` as the segment first
-    has it; entries come in order of where the heard text starts, the shorter first.
-    ``lang`` is kept for the interface; tokens are chosen by script, so it has no effect.
+    One entry per pair of compared form and nearest term: ``heard`` (as the earliest segment
+    has it), ``nearest``, ``ratio``, ``count`` (the segments that have the word) and ``times``
+    (the start times of the first ``MAX_TIMES`` of them). Segments are read in time order.
+    Entries come in the order of their first time, then of where the heard text starts, the
+    shorter first. ``lang`` is kept for the interface; tokens are chosen by script, so it has no effect.
     """
     terms = term_list(pages)
     if not terms:
@@ -127,11 +132,11 @@ def flag_suspects(transcript: Transcript, pages: list[Page], lang: str) -> list[
     # One computation per distinct compared form: None means "not a suspect".
     cache: dict[str, tuple[str, float] | None] = {}
     cjk_cache: dict[tuple[int, str], str | None] = {}
-    found: list[dict] = []
-    for segment in transcript.segments:
-        time = float(segment.start)
-        reported: set[str] = set()
-        reported_cjk: set[str] = set()
+    # Entries by (compared form, nearest term), in the order they are first heard.
+    entries: dict[tuple[str, str], dict] = {}
+    for segment in sorted(transcript.segments, key=lambda segment: segment.start):
+        # The segment's suspects by pair, as (heard, ratio): a word said twice counts once.
+        hits: dict[tuple[str, str], tuple[str, float]] = {}
         for run, script in cjk_runs(segment.text):
             if script is not None:
                 for offset in range(len(run)):
@@ -140,31 +145,30 @@ def flag_suspects(transcript: Transcript, pages: list[Page], lang: str) -> list[
                             break
                         window = run[offset:offset + length]
                         form = _nfkc(window)
-                        if form in reported_cjk:
-                            continue
                         if (length, form) not in cjk_cache:
                             cjk_cache[length, form] = None if form in slide_nfkc else _cjk_nearest(window, form, index)
                         nearest = cjk_cache[length, form]
                         if nearest is not None:
-                            reported_cjk.add(form)
-                            ratio = round((length - 1) / length, 3)
-                            found.append({"time": time, "heard": window, "nearest": nearest, "ratio": ratio})
+                            hits.setdefault((form, nearest), (window, (length - 1) / length))
                 continue
             key = norm(run)
-            if key in reported:
-                continue
             if key not in cache:
-                if key in slide_text:
-                    cache[key] = None
-                else:
+                cache[key] = None
+                if key not in slide_text and not _stems(key) & term_stems:
                     term, ratio = _best_match(key, matchers)
-                    cache[key] = (term, ratio) if ratio >= THRESHOLD else None
+                    if ratio >= THRESHOLD:
+                        cache[key] = (term, ratio)
             hit = cache[key]
-            if hit is None or _stems(key) & term_stems:
-                continue
-            reported.add(key)
-            found.append({"time": time, "heard": run, "nearest": hit[0], "ratio": round(hit[1], 3)})
-    return found
+            if hit is not None:
+                hits.setdefault((key, hit[0]), (run, hit[1]))
+        for pair, (heard, ratio) in hits.items():
+            entry = entries.setdefault(
+                pair, {"heard": heard, "nearest": pair[1], "ratio": round(ratio, 3), "count": 0, "times": []}
+            )
+            entry["count"] += 1
+            if len(entry["times"]) < MAX_TIMES:
+                entry["times"].append(float(segment.start))
+    return list(entries.values())
 
 
 def write_suspects(unit: Path) -> list[dict]:
