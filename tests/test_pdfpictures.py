@@ -103,11 +103,23 @@ def test_a_page_need_not_start_at_0(tmp_path):
 
 def test_a_page_without_area_holds_no_picture(tmp_path):
     assert found_in(make_pdf_from_streams(tmp_path, [scan(1)], size=(640, 0))) == ([], [])
+    axis = make_pdf_from_streams(tmp_path, [turned("Rate")], "axis.pdf", (640, 0))
+    assert found_in(axis) == ([], [])
 
 
 def test_only_the_part_on_the_page_counts(tmp_path):
     streams = [page(image(x, 0, 640, 360, shade), words(T1)) for shade, x in enumerate((640 - 31, 640 - 33), start=1)]
     assert found_in(make_pdf_from_streams(tmp_path, streams)) == ([2], [])
+
+
+def test_one_image_at_other_places_is_no_logo(tmp_path):
+    for step in ((10, 0), (0, 10)):
+        streams = [page(image(100 + step[0] * k, 100 + step[1] * k, 160, 72, 1), words(T1)) for k in range(5)]
+        assert found_in(make_pdf_from_streams(tmp_path, streams)) == ([1, 2, 3, 4, 5], [])
+
+
+def test_fewer_lines_do_not_make_up_for_more_boxes(tmp_path):
+    assert found_in(make_pdf_from_streams(tmp_path, [lines(5)] * 3 + [rects(12)])) == ([4], [])
 
 
 def test_the_images_of_a_page_count_together(tmp_path):
@@ -201,6 +213,12 @@ def test_every_page_has_a_picture(tmp_path):
     assert pictures_in(unit) == ["mine.png", "page-001.png", "page-002.png"]
     extract_pdf(make_pdf_from_streams(tmp_path, [words(T1)], "one.pdf"), unit)
     assert pictures_in(unit) == ["mine.png", "page-001.png"] and mine.read_bytes() == b"mine"
+
+
+def test_drawn_lines_are_smooth(tmp_path):
+    extract_pdf(make_pdf_from_streams(tmp_path, ["3 w 100 20 m 300 217 l S"]), tmp_path / "unit")
+    with Image.open(slides_dir(tmp_path / "unit") / "page-001.png") as picture:
+        assert len(picture.convert("L").getcolors()) > 2  # black, white and the greys between them
 
 
 def test_the_images_flag_is_gone(tmp_path):
@@ -353,7 +371,7 @@ def test_a_blank_page_does_not_wait_for_text(tmp_path):
 # ---- P6. a rerun does not lose the text that was given ----
 
 def test_a_rerun_keeps_the_text_that_was_given(tmp_path, capsys):
-    pdf = make_pdf_from_streams(tmp_path, [words(T1), scan(1), ""])
+    pdf = make_pdf_from_streams(tmp_path, [words(T1), page(scan(1), words("ii")), ""])
     unit = tmp_path / "unit"
     pages_json = UnitPaths(unit).pages
 
@@ -382,6 +400,16 @@ def test_a_rerun_keeps_the_text_that_was_given(tmp_path, capsys):
     assert run_text(unit, 3, "Drawn by hand", capsys)[0] == 0
     rerun_is_stopped()
     assert run_pdf(pdf, unit, capsys, "--force")[0] == 0
+
+    # The few letters of a page that nobody has read are not given text either: another deck may take their place.
+    other = make_pdf_from_streams(tmp_path, [words(T1), page(scan(1), words("iv")), ""], "other.pdf")
+    assert run_pdf(other, unit, capsys)[0] == 0 and run_pdf(pdf, unit, capsys)[0] == 0
+
+    # A unit made before pages.json had the two keys: its few letters are the PDF's, not given by anyone.
+    old = [{k: v for k, v in e.items() if k not in ("has_picture", "words_in_picture")} for e in stored_pages(unit)]
+    pages_json.write_text(json.dumps(old) + "\n", encoding="utf-8", newline="\n")
+    assert run_pdf(pdf, unit, capsys)[0] == 0
+    assert pages_json.read_bytes() == fresh
 
     # Text in place of a page's own text comes from the PDF again.
     assert run_text(unit, 1, "Annuities", capsys, "--force")[0] == 0
