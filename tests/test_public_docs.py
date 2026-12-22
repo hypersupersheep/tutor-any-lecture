@@ -340,6 +340,22 @@ def test_readme_extras_describe_map_render(path, offline):
         assert s in text, s
 
 
+@pytest.mark.parametrize("path", READMES, ids=lambda p: p.name)
+def test_readmes_describe_renders_and_copies(path):
+    for name in ("Install", "Upgrading and removing"):
+        text = section(path, name)
+        for s in ("handwritten-notes-pdf", "excalidraw-concept-map"):
+            assert s in text, (name, s)
+    thanks = section(path, "Acknowledgements")
+    for s in ("React", "KaTeX", "LXGW WenKai", "Patrick Hand", "Nanum Pen Script", "Xanh Mono"):
+        assert s in thanks, s
+    assert "THIRD_PARTY_NOTICES.md" in relative_links(section(path, "License"))
+    text = read(path)
+    for s in ("Xiaolai", "小赖", "Excalifont", "mermaid-to-excalidraw", "companion pages", "配套页面",
+              "when they render", "渲染时还要加载"):
+        assert s not in text, s
+
+
 # ---- R6. safety and privacy ----
 
 @pytest.mark.parametrize("path, word", [(README, "telemetry"), (README_ZH, "遥测")], ids=["en", "zh"])

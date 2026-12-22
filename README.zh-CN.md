@@ -81,7 +81,7 @@ npx skills add hypersupersheep/tutor-any-lecture
    检查:文件存在。不存在的话,重新运行安装脚本,加上 `--agents`,后面写 claude、codex 或 agents(Windows 上是 `-Agents`)。
 ```
 
-有 uv 时,安装脚本用 `uv tool install`;没有时,它在 `~/.tutor-any-lecture/venv`(Windows 上是 `%LOCALAPPDATA%\tutor-any-lecture\venv`)建一个独立的环境。它不往系统 Python 里装任何东西,也不会下载脚本来执行。装好以后,它把命令的完整路径记在 `cli-path` 文件里,把 skill 复制给找到的 agent(`~/.claude`、`~/.codex`、`~/.agents`),对自己所在的 skill 文件夹运行 `tutor-any-lecture doctor --json --skill <skill folder>`,最后一行打印运行 selftest 的命令。退出码:0 表示就绪,1 表示失败或被取消,2 表示参数有误,3 表示需要你处理(它会打印该怎么做)。加上 `--dry-run`(`-DryRun`)可以只看计划,不做任何改动;加上 `--cli-only`(`-CliOnly`)只装命令,不复制 skill。
+有 uv 时,安装脚本用 `uv tool install`;没有时,它在 `~/.tutor-any-lecture/venv`(Windows 上是 `%LOCALAPPDATA%\tutor-any-lecture\venv`)建一个独立的环境。它不往系统 Python 里装任何东西,也不会下载脚本来执行。装好以后,它把命令的完整路径记在 `cli-path` 文件里,把三个 skill(`tutor-any-lecture`、`handwritten-notes-pdf` 和 `excalidraw-concept-map`)复制给找到的 agent(`~/.claude`、`~/.codex`、`~/.agents`),对自己所在的 skill 文件夹运行 `tutor-any-lecture doctor --json --skill <skill folder>`,最后一行打印运行 selftest 的命令。退出码:0 表示就绪,1 表示失败或被取消,2 表示参数有误,3 表示需要你处理(它会打印该怎么做)。加上 `--dry-run`(`-DryRun`)可以只看计划,不做任何改动;加上 `--cli-only`(`-CliOnly`)只装命令,不复制这些 skill。
 
 语音识别是附加组件,只有没有字幕的音频或视频才需要。它的下载很大(几百 MB,Apple Silicon 上更大),所以安装脚本默认不装,要装就加 `--with-asr`(`-WithAsr`);以后再带上它重新运行安装脚本也可以。字幕、转写稿和课件不需要它。
 
@@ -134,7 +134,7 @@ tutor-any-lecture selftest
 - **在所有平台上只读**:不提交、不发帖、不预约。在 Panopto 里从不点 Edit、Cuts、Streams、Download 或 Share。
 - **下载听 `downloads` 设置**:默认的 `ask` 会在平台本身提供的每一次下载之前先问你;`allow` 允许这些下载,不再询问。从不绕过 DRM。
 - **视频的音频听 `public_video_audio`**:默认关闭。打开时会显示一段说明,并记下你同意的日期。此后,视频没有可用字幕时,只下载音轨,在你的电脑上转写,转写完就删除。对你给出的每个地址,下不下载由你决定、由你负责。需要登录才能看的录像拿不到,因为工具从不使用你的登录。
-- **什么留在本地**:没有遥测。工具把转写、题目和进度都存在你的电脑上。agent 读这些文件,就像读你给它的任何文件一样,所以它们会按那个 agent 的条款发给它的模型提供方。工具只在这些时候联网:访问你给的地址、安装、第一次转写时下载一次语音模型;附加产出还要第一次下载语音合成模型,配套页面还要加载库和字体。
+- **什么留在本地**:没有遥测。工具把转写、题目和进度都存在你的电脑上。agent 读这些文件,就像读你给它的任何文件一样,所以它们会按那个 agent 的条款发给它的模型提供方。工具只在这些时候联网:访问你给的地址、安装、第一次转写时下载一次语音模型;附加产出还要第一次下载语音合成模型,第一次渲染时下载一次字体和库。
 - **只用于个人学习**:不要传播录像,也不要传播根据受版权保护的课程做的笔记。
 
 ## 常见问题
@@ -149,7 +149,7 @@ tutor-any-lecture selftest
 
 ### 有什么会离开我的电脑?
 
-没有遥测,工具把转写、题目和进度都存在你的电脑上。agent 读这些文件,就像读你给它的任何文件一样,所以它们会按那个 agent 的条款发给它的模型提供方。工具联网只为访问你给的地址、安装,以及第一次转写时下载一次语音模型;附加产出另外要下载一次语音合成模型,渲染时还要加载库和字体。
+没有遥测,工具把转写、题目和进度都存在你的电脑上。agent 读这些文件,就像读你给它的任何文件一样,所以它们会按那个 agent 的条款发给它的模型提供方。工具联网只为访问你给的地址、安装,以及第一次转写时下载一次语音模型;附加产出另外要下载一次语音合成模型,第一次渲染时还要下载一次字体和库。
 
 ### 笔记能用英文或别的语言写吗?
 
@@ -185,7 +185,7 @@ x64 的 Windows;用 Windows PowerShell 5.1 或 PowerShell 7 运行 `install.ps1`
 
 - 命令:用 uv 装的,运行 `uv tool uninstall tutor-any-lecture`;否则删除文件夹 `~/.tutor-any-lecture`(Windows 上是 `%LOCALAPPDATA%\tutor-any-lecture`)。
 - 配置文件夹 `${XDG_CONFIG_HOME:-$HOME/.config}/tutor-any-lecture`(Windows 上是 `%APPDATA%\tutor-any-lecture`),里面有 `cli-path` 和 `profile.yaml`。
-- skill 的副本:`~/.claude/skills/tutor-any-lecture`、`~/.codex/skills/tutor-any-lecture` 和 `~/.agents/skills/tutor-any-lecture`。方式一和方式二装的,用当初添加它的工具删除。
+- skill 的副本:`~/.claude/skills/tutor-any-lecture`、`~/.codex/skills/tutor-any-lecture` 和 `~/.agents/skills/tutor-any-lecture`,以及它们各自旁边的 `handwritten-notes-pdf` 和 `excalidraw-concept-map`。方式一和方式二装的,用当初添加它的工具删除。
 - 工作区 `~/TutorAnyLecture` 里是你的单元和进度:确定不再需要时才删。
 
 ## 参与贡献
@@ -198,8 +198,8 @@ x64 的 Windows;用 Windows PowerShell 5.1 或 PowerShell 7 运行 `install.ps1`
 - 语音识别用的 [mlx-whisper](https://github.com/ml-explore/mlx-examples) 和 [faster-whisper](https://github.com/SYSTRAN/faster-whisper)。
 - [anki-card-forge](https://github.com/FrostySL/anki-card-forge),卡片规则改编自它;它的许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - [Agent Skills](https://github.com/anthropics/skills) 格式。
-- 附加产出用到的 [mlx-audio](https://github.com/Blaizzy/mlx-audio) 和 Qwen3-TTS、[Excalidraw](https://github.com/excalidraw/excalidraw)、[mermaid-to-excalidraw](https://github.com/excalidraw/mermaid-to-excalidraw)、[KaTeX](https://katex.org),以及配套页面加载的 Patrick Hand、小赖(Xiaolai SC)和 Excalifont 字体。
+- 附加产出用到的 [mlx-audio](https://github.com/Blaizzy/mlx-audio) 和 Qwen3-TTS、[Excalidraw](https://github.com/excalidraw/excalidraw)、[React](https://github.com/facebook/react)、[KaTeX](https://katex.org),以及 LXGW WenKai、Patrick Hand、Nanum Pen Script 和 Xanh Mono 字体,渲染时只下载一次;它们的许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 许可
 
-[MIT](LICENSE)。配套页面在渲染时加载的库和字体遵循各自的许可。
+[MIT](LICENSE)。渲染时下载的字体和库遵循各自的许可,列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 里。

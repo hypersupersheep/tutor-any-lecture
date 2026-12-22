@@ -27,6 +27,9 @@ Every unit lives at `<workspace>/courses/<course>/<unit>/` with fixed file names
 | `map-<view>.png` | `map render` | a picture of each view's drawing, when map.json has views (none with `--no-png`) |
 | `map.excalidraw` | `map render` | the whole map as an editable Excalidraw drawing, when map.json has no views (or the one view asked for with `--view`) |
 | `map.png` | `map render` | a picture of `map.excalidraw` (none with `--no-png`) |
+| `review-sheet.md` | you | the review sheet in light markup, when the learner asks for one |
+| `review-sheet.pdf` | `sheet render` | the review sheet as a PDF on squared paper |
+| `review-sheet-cloze.pdf` | `sheet render --cloze` | the same sheet with numbered blanks, the answers on the last page |
 | `verify.json` | `verify` | the gate's result |
 
 Progress is per course, outside the unit folders:

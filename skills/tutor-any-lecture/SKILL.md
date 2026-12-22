@@ -106,7 +106,7 @@ Reviews are counted from the day the post quiz is complete, that is, when every 
 
 Extras are optional and never part of the gate.
 - The audio lesson is experimental in this version (Apple Silicon only, its rules are written in Chinese) and is not offered unless the learner asks. Then follow the [audio script rules](references/audio-script-rules.md) and run `scripts/tts_synthesize.py` directly with any Python that has `mlx-audio` and numpy installed, with ffmpeg and ffprobe on PATH; `<python>` in that file means that interpreter. If mlx-audio is missing, tell the user to install it (`pip install mlx-audio`); never install it silently.
-- Review sheet: the separate companion skill handwritten-notes-pdf.
+- Review sheet: write `review-sheet.md` as the handwritten-notes-pdf skill says, then run `tutor-any-lecture sheet render --unit DIR` (`--cloze` for the fill-in-the-blank version); it needs a browser and fetches its fonts and KaTeX once; on exit 3 tell the learner what is missing.
 
 ## Guardrails
 

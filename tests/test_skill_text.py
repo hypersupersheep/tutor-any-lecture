@@ -514,3 +514,23 @@ def test_map_skill_names_its_commands():
         assert s in text, s
     for s in ("mermaid-to-excalidraw", "classDef", ":::", ".mmd"):
         assert s not in text, s
+
+
+def test_skill_names_the_render_commands():
+    extras = section(read(SKILL), "Optional extras")
+    for s in ("sheet render --unit DIR", "--cloze", "handwritten-notes-pdf"):
+        assert s in extras, s
+    assert "the separate companion skill" not in extras
+    generic = read(REFERENCES / "agents" / "generic.md")
+    assert "tutor-any-lecture sheet render" in generic and "from CDNs" not in generic
+    gate = read(REFERENCES / "gate.md")
+    assert '{"path", "pages", "overflow"}' in gate and "without its fonts and KaTeX cached" in gate
+    markdown = read(REFERENCES / "output-targets" / "markdown.md")
+    for s in ("review-sheet.md", "review-sheet.pdf", "review-sheet-cloze.pdf"):
+        assert f"| `{s}` |" in markdown, s
+
+
+def test_changelog_names_the_review_sheet():
+    entry = section(read(Path("CHANGELOG.md")), "2.0.0-dev.0")
+    (bullet,) = [line for line in entry.splitlines() if line.startswith("- ") and "review sheet" in line]
+    assert bullet.startswith("- Get Anki cards") and "fill-in-the-blank" in bullet

@@ -81,7 +81,7 @@ Install tutor-any-lecture for me. After each step, check the result. If a check 
    Check: the file exists. If it does not, run the installer again with `--agents` followed by claude, codex or agents (on Windows: `-Agents`).
 ```
 
-The installer uses `uv tool install` when uv is present. Otherwise it creates a private environment in `~/.tutor-any-lecture/venv` (`%LOCALAPPDATA%\tutor-any-lecture\venv` on Windows). It installs nothing into your system Python and never downloads a script to run it. It then records the command's full path in the `cli-path` file, copies the skill to the agents it finds (`~/.claude`, `~/.codex`, `~/.agents`), runs `tutor-any-lecture doctor --json --skill <skill folder>` on its own skill folder, and prints the selftest command as its last line. Exit codes: 0 ready, 1 failed or cancelled, 2 bad option, 3 needs action (it prints what to do). Add `--dry-run` (`-DryRun`) to see the plan without changing anything, and `--cli-only` (`-CliOnly`) to install the command without copying the skill.
+The installer uses `uv tool install` when uv is present. Otherwise it creates a private environment in `~/.tutor-any-lecture/venv` (`%LOCALAPPDATA%\tutor-any-lecture\venv` on Windows). It installs nothing into your system Python and never downloads a script to run it. It then records the command's full path in the `cli-path` file, copies the three skills (`tutor-any-lecture`, `handwritten-notes-pdf` and `excalidraw-concept-map`) to the agents it finds (`~/.claude`, `~/.codex`, `~/.agents`), runs `tutor-any-lecture doctor --json --skill <skill folder>` on its own skill folder, and prints the selftest command as its last line. Exit codes: 0 ready, 1 failed or cancelled, 2 bad option, 3 needs action (it prints what to do). Add `--dry-run` (`-DryRun`) to see the plan without changing anything, and `--cli-only` (`-CliOnly`) to install the command without copying the skills.
 
 Speech recognition is an add-on, needed only for audio or video that has no captions. It is a large download (several hundred megabytes, more on Apple Silicon), so the installer leaves it out unless you add `--with-asr` (`-WithAsr`); you can run the installer again with it later. Captions, transcripts and slides work without it.
 
@@ -134,7 +134,7 @@ Routes A, B and C bring all three skills (`npx skills add` offers them, the Clau
 - **Read-only on every platform.** No submissions, posts or bookings. In Panopto it never presses Edit, Cuts, Streams, Download or Share.
 - **Downloads follow the `downloads` setting.** `ask`, the default, asks before every download a platform itself offers; `allow` permits those without asking. DRM is never circumvented.
 - **Video audio follows `public_video_audio`.** It is off by default. Turning it on shows a notice and records the day you accepted it. From then on, when a video has no usable captions, the audio track alone is downloaded, transcribed on your computer and deleted. The decision and the responsibility are yours for every address you give. A recording behind a sign-in is out of reach, because the tool never uses your login.
-- **What stays local.** There is no telemetry. The tool keeps transcripts, items and progress on your computer. Your agent reads them as it reads any file you give it, so they go to that agent's model provider under its terms. The tool uses the network for the addresses you give it, for installing, once for the speech model on the first transcription, and, for the extras, for the audio model's first download and the libraries and fonts the companion pages load.
+- **What stays local.** There is no telemetry. The tool keeps transcripts, items and progress on your computer. Your agent reads them as it reads any file you give it, so they go to that agent's model provider under its terms. The tool uses the network for the addresses you give it, for installing, once for the speech model on the first transcription, and, for the extras, for the audio model's first download and the fonts and libraries that the first render fetches once.
 - **Personal study.** Do not redistribute recordings, or notes made from copyrighted lectures.
 
 ## FAQ
@@ -149,7 +149,7 @@ Local video and audio files, folders of materials, YouTube and Bilibili links, t
 
 ### Does anything leave my computer?
 
-There is no telemetry, and the tool keeps transcripts, items and progress on your computer. Your agent reads those files as it reads any file you give it, so they go to that agent's model provider under its terms. The tool uses the network for the addresses you give it, for installing, and once for the speech model on the first transcription; the extras also download the audio model once and load libraries and fonts when they render.
+There is no telemetry, and the tool keeps transcripts, items and progress on your computer. Your agent reads those files as it reads any file you give it, so they go to that agent's model provider under its terms. The tool uses the network for the addresses you give it, for installing, and once for the speech model on the first transcription; the extras also download the audio model once, and the first render fetches its fonts and libraries once.
 
 ### Can the notes be in English, or another language?
 
@@ -185,7 +185,7 @@ Route C: run `git pull` in the checkout, then the installer again (`bash install
 
 - The command: `uv tool uninstall tutor-any-lecture` when uv installed it; otherwise delete the folder `~/.tutor-any-lecture` (`%LOCALAPPDATA%\tutor-any-lecture` on Windows).
 - The config folder `${XDG_CONFIG_HOME:-$HOME/.config}/tutor-any-lecture` (`%APPDATA%\tutor-any-lecture` on Windows), which holds `cli-path` and `profile.yaml`.
-- The skill copies: `~/.claude/skills/tutor-any-lecture`, `~/.codex/skills/tutor-any-lecture` and `~/.agents/skills/tutor-any-lecture`. For routes A and B, remove the skill with the tool you added it with.
+- The skill copies: `~/.claude/skills/tutor-any-lecture`, `~/.codex/skills/tutor-any-lecture` and `~/.agents/skills/tutor-any-lecture`, and beside each of them `handwritten-notes-pdf` and `excalidraw-concept-map`. For routes A and B, remove the skill with the tool you added it with.
 - The workspace `~/TutorAnyLecture` holds your units and progress: delete it only when you no longer want them.
 
 ## Contributing
@@ -198,8 +198,8 @@ Route C: run `git pull` in the checkout, then the installer again (`bash install
 - [mlx-whisper](https://github.com/ml-explore/mlx-examples) and [faster-whisper](https://github.com/SYSTRAN/faster-whisper), for speech recognition.
 - [anki-card-forge](https://github.com/FrostySL/anki-card-forge), from which the card rules are adapted; its notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - The [Agent Skills](https://github.com/anthropics/skills) format.
-- For the extras: [mlx-audio](https://github.com/Blaizzy/mlx-audio) with Qwen3-TTS, [Excalidraw](https://github.com/excalidraw/excalidraw), [mermaid-to-excalidraw](https://github.com/excalidraw/mermaid-to-excalidraw), [KaTeX](https://katex.org), and the Patrick Hand, Xiaolai SC and Excalifont fonts that the companion pages load.
+- For the extras: [mlx-audio](https://github.com/Blaizzy/mlx-audio) with Qwen3-TTS, [Excalidraw](https://github.com/excalidraw/excalidraw), [React](https://github.com/facebook/react), [KaTeX](https://katex.org), and the fonts LXGW WenKai, Patrick Hand, Nanum Pen Script and Xanh Mono, which the renders fetch once; their notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## License
 
-[MIT](LICENSE). The libraries and fonts that the companion pages load at render time keep their own licences.
+[MIT](LICENSE). The fonts and libraries the renders fetch keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -45,7 +45,7 @@ The workflow, the writing contract and the guardrails are the same; only the dif
 - **Not possible in the VM; do it back on the learner's computer** (for example in Claude Code):
   - the audio lesson: `scripts/tts_synthesize.py` needs macOS on Apple Silicon (the script for it can be written here);
   - the map's PNG: the VM has no browser. Run `tutor-any-lecture map render --unit DIR --no-png` there for the editable file;
-  - the review sheet from the companion skill handwritten-notes-pdf: it needs a local Chrome, and fonts and libraries from CDNs;
+  - the review sheet (`tutor-any-lecture sheet render`): it needs a local Chrome, Chromium or Edge;
   - local speech recognition when there is no transcript: the speech model cannot be downloaded through the VM's network. Ask the learner first, as always.
 
   Say clearly at delivery what was not done, so the learner can ask for it in an agent on their computer.
