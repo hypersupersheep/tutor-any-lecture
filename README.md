@@ -22,7 +22,7 @@ Each lecture becomes a unit: the folder `<workspace>/courses/<course>/<unit>/`, 
 | `sources/` | The transcript, the slide text, and where the material came from. |
 | `progress/<course>.jsonl`, `progress/<course>.md`, in the workspace | Every quiz attempt, and the progress page. |
 
-The note is written in the language of the `note_language` setting, by default the language you talk to your agent in. The `outputs` setting picks which of these a unit gets; the explanation is always one of them.
+The note is written in the language of the `note_language` setting, by default the language you talk to your agent in. The `outputs` setting picks which of these a unit gets; the explanation is always one of them. `handout` and `review_sheet` can be added to it (see Optional extras).
 
 ## A look at the bundled sample
 
@@ -124,6 +124,7 @@ Extras are optional and never part of the gate.
 - **Audio lesson.** Experimental, for Apple Silicon only, and its rules are written in Chinese. It is made only when you ask for it: the agent writes a script for listening and runs `skills/tutor-any-lecture/scripts/tts_synthesize.py` with a Python that has `mlx-audio` and numpy installed, with ffmpeg and ffprobe on PATH.
 - **Concept map drawing.** `tutor-any-lecture map render --unit DIR` draws map.json per view as an editable `map-<view>.excalidraw` and a picture `map-<view>.png` (`map.excalidraw` and `map.png` without views). `--obsidian` writes `.excalidraw.md` for Obsidian's Excalidraw plugin. The picture needs Chrome, Chromium or Edge, found the way `tutor-any-lecture doctor` finds it (`CHROME_PATH` first), and the Excalidraw library, which is downloaded once from a pinned address, checked against its recorded SHA-256 and kept in the configuration folder, so it draws offline after that. `--no-png` writes the editable file alone. `skills/excalidraw-concept-map/` tells the agent when to run it.
 - **Review sheet.** `tutor-any-lecture sheet render --unit DIR` turns the agent's `review-sheet.md` into `review-sheet.pdf`: pen ink on squared paper, red only for the tutor's corrections, at most one highlight per section, and a ruled margin for notes. `--cloze` gives `review-sheet-cloze.pdf`, with numbered blanks and the answers on the last page. `skills/handwritten-notes-pdf/` tells the agent how to write the markup. The sheet needs Chrome, Chromium or Edge, found as `tutor-any-lecture doctor` finds it (`CHROME_PATH` first). A render fetches KaTeX and the fonts that the sheet's characters need from pinned addresses, each file once, checks its SHA-256 and keeps it in the configuration folder; a sheet that needs nothing new renders offline. Their licences are in `THIRD_PARTY_NOTICES.md`.
+- **Handout.** Ask for "a handout of this lecture" and you get A4 landscape pages to print or write on: a map of the ideas first, then one idea a page, with a third of each page kept for your own hand and a few side notes. The agent writes the text as `skills/tutor-any-lecture/references/handout.md` says, and `tutor-any-lecture handout render --unit DIR` prints it as `handout.pdf`. `--theme pens` gives each kind of block a colour of its own. Like the review sheet, it needs the browser and fetches its fonts once.
 
 Routes A, B and C bring all three skills (`npx skills add` offers them, the Claude Code plugin brings them and the installer of route C copies them); route D uploads the main skill alone.
 
@@ -198,7 +199,7 @@ Route C: run `git pull` in the checkout, then the installer again (`bash install
 - [mlx-whisper](https://github.com/ml-explore/mlx-examples) and [faster-whisper](https://github.com/SYSTRAN/faster-whisper), for speech recognition.
 - [anki-card-forge](https://github.com/FrostySL/anki-card-forge), from which the card rules are adapted; its notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - The [Agent Skills](https://github.com/anthropics/skills) format.
-- For the extras: [mlx-audio](https://github.com/Blaizzy/mlx-audio) with Qwen3-TTS, [Excalidraw](https://github.com/excalidraw/excalidraw), [React](https://github.com/facebook/react), [KaTeX](https://katex.org), and the fonts LXGW WenKai, Patrick Hand and Nanum Pen Script, which the renders fetch once; their notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- For the extras: [mlx-audio](https://github.com/Blaizzy/mlx-audio) with Qwen3-TTS, [Excalidraw](https://github.com/excalidraw/excalidraw), [React](https://github.com/facebook/react), [KaTeX](https://katex.org), and the fonts LXGW WenKai, Patrick Hand, Nanum Pen Script, Literata, Instrument Sans, Libertinus Serif, Fira Sans, Fira Mono, Noto Sans SC and Noto Serif SC, which the renders fetch once; their notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## License
 

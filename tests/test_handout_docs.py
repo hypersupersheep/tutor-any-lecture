@@ -13,6 +13,7 @@ from conftest import fx
 from tutor_any_lecture import conceptmap, handout, handout_checks
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.profile import load_profile
+from tutor_any_lecture.render_assets import load_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "tutor-any-lecture" / "SKILL.md"
@@ -295,3 +296,37 @@ def test_profile_suggestions_run(tmp_cfg, capsys):
     profile = load_profile()
     assert "handout" in profile.outputs
     assert profile.handout_theme == "pens"
+
+
+# ---- the READMEs and the changelog ----
+
+READMES = {
+    ROOT / "README.md": {"becomes": "What one lecture becomes", "extras": "Optional extras", "thanks": "Acknowledgements",
+                         "bullet": "- **Handout.**"},
+    ROOT / "README.zh-CN.md": {"becomes": "一节课会变成什么", "extras": "可选的附加产出", "thanks": "致谢",
+                               "bullet": "- **排版讲义**"},
+}
+
+
+@pytest.mark.parametrize("path, names", READMES.items(), ids=lambda value: getattr(value, "name", ""))
+def test_readmes_describe_the_handout(path, names):
+    found = sections(read(path))
+    bullet = line_starting(found[names["extras"]], names["bullet"])
+    assert missing(["`tutor-any-lecture handout render --unit DIR`", "`handout.pdf`", "`--theme pens`",
+                    "`skills/tutor-any-lecture/references/handout.md`"], bullet) == []
+    assert missing(["`handout`", "`review_sheet`"], found[names["becomes"]]) == []
+
+
+def test_readmes_credit_every_font():
+    fonts = {asset.project for asset in load_manifest() if asset.file.startswith("fonts/")}
+    assert len(fonts) >= 10
+    for path, names in READMES.items():
+        assert missing(sorted(fonts), sections(read(path))[names["thanks"]]) == [], path.name
+
+
+def test_changelog_names_the_handout():
+    newest = next(iter(sections(read(ROOT / "CHANGELOG.md")).values()))
+    (bullet,) = [line for line in newest.splitlines() if line.startswith("- ") and "handout" in line.lower()]
+    assert bullet.startswith("- Get Anki cards")
+    assert bullet.endswith("Ask for a handout and you get the lecture as a few typeset pages by topic, with a map of the "
+                           "ideas first and room for your own notes.")
