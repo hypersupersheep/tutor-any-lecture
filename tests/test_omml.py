@@ -122,6 +122,16 @@ def test_omml_uses_only_the_standard_library():
     (["𝑥²₁′"], "x²₁{}'"),
     (["𝑥′₁′"], "x'₁{}'"),
     (["𝑥₁′′+𝑦²𝑧′"], "x₁''+y²z'"),
+    # A superscript character after another superscript would take its place in KaTeX, without an error.
+    (["𝑓′²"], "f'{}²"),
+    (["𝑓′₁²"], "f'₁{}²"),
+    (["𝑓′", p("²")], "f'{}²"),
+    (["5°²"], r"5{}^{\circ}{}²"),
+    (["𝑥²₁³"], "x²₁{}³"),
+    (["𝑓′²′"], "f'{}²{}'"),
+    (["𝑥²³+𝑦′𝑧²"], "x²³+y'z²"),
+    ([nor("m"), "²"], r"\text{m}²"),
+    ([FRACTION, "₁²"], r"\frac{a}{b}₁²"),
     # Signs and combining marks that KaTeX refuses inside \text.
     ([nor("m·s")], r"\text{m}\cdot\text{s}"),
     ([nor("·s")], r"\cdot\text{s}"),

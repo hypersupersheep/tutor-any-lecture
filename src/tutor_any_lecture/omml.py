@@ -321,13 +321,15 @@ def _run(text: str) -> str:
 def _math_runs(runs: list[tuple[str, str, str]]) -> str:
     """Neighbouring runs (text, sty, scr) of letters and signs, none of them ``m:nor``.
 
-    White space, combining marks and primes are read across the runs; a style command ends with its run.
+    White space, combining marks, primes and superscript characters are read across the runs; a style
+    command ends with its run.
     """
     groups: list[tuple[int, str, list[str]]] = []  # (run, style command, pieces): neighbours of one style together
     after_letter = space = False
-    # Whether a superscript stands right before: KaTeX refuses a prime there (a "double superscript").
-    # True at the start, where a structure with a superscript may stand before these runs.
-    raised, after_prime = True, False
+    # Whether the base before has a superscript: KaTeX refuses a prime there (a "double superscript"), and a
+    # superscript character would take its place. None at the start, where a structure may stand before these runs.
+    raised: bool | None = None
+    kind_before = ""
     for k, ch, marks in _with_marks([_without_format(text) for text, _, _ in runs]):
         if ch.isspace():
             space = True
@@ -348,20 +350,30 @@ def _math_runs(runs: list[tuple[str, str, str]]) -> str:
                     printed = f"{accent}{{{printed}}}"
         else:
             printed = _sign(ch, marks)
-        script = unicodedata.decomposition(ch).partition(" ")[0]
-        if printed.startswith("'"):
-            if raised and not after_prime:
-                printed = "{}" + printed
-            raised = after_prime = True
-        else:
-            # A subscript character leaves the superscript before it in place.
-            raised = script == "<super>" or printed == _DEGREE or (script == "<sub>" and raised)
-            after_prime = False
+        kind = _script_kind(ch, printed)
+        # Neighbours of one kind are one superscript: x'', x²³.
+        if kind != kind_before and (
+            (kind == "prime" and raised is not False) or (kind == "<super>" and raised and not is_letter)
+        ):
+            printed = "{}" + printed
+        if kind != "<sub>":  # a subscript character leaves the superscript before it in place
+            raised = bool(kind)
+        kind_before = kind
         if style and groups and groups[-1][:2] == (k, style):
             groups[-1][2].append(printed)
         else:
             groups.append((k, style, [printed]))
     return _join(_styled(style, pieces) for _, style, pieces in groups)
+
+
+def _script_kind(ch: str, printed: str) -> str:
+    """How a character is raised or lowered: ``prime``, ``degree``, ``<super>``, ``<sub>``, or ``""`` for neither."""
+    if printed.startswith("'"):
+        return "prime"
+    if printed == _DEGREE:
+        return "degree"
+    tag = unicodedata.decomposition(ch).partition(" ")[0]
+    return tag if tag in ("<super>", "<sub>") else ""
 
 
 def _with_marks(texts: list[str]) -> list[tuple[int, str, str]]:

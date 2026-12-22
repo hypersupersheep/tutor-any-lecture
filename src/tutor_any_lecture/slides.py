@@ -267,6 +267,21 @@ def _graphic(frame, name: str):
     return child(child(child(frame, "graphic"), "graphicData"), name)
 
 
+def _points(container):
+    """The ``pt`` elements in ``container`` (a ptLst, an mc:Choice) in document order.
+
+    PowerPoint puts a point that holds an equation in an ``mc:AlternateContent``: only its first Choice is read.
+    """
+    if container is None:
+        return
+    for el in container:
+        name = local_name(el.tag)
+        if name == "AlternateContent":
+            yield from _points(_first_choice(el))
+        elif name == "pt":
+            yield el
+
+
 def _smartart_lines(pkg: OfficePackage, rels: dict[str, tuple[str, str]], rel_ids) -> list[_Line]:
     """The text lines of a SmartArt diagram, from the data part that ``dgm:relIds`` names in ``r:dm``.
 
@@ -280,7 +295,7 @@ def _smartart_lines(pkg: OfficePackage, rels: dict[str, tuple[str, str]], rel_id
         data = pkg.xml(rel[1], required=False)
     except AcquireError:
         return []
-    points = children(child(data, "ptLst"), "pt")
+    points = _points(child(data, "ptLst"))
     return [line for pt in points if pt.get("type") != "pres" for line in _body_lines(child(pt, "t"))]
 
 

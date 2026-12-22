@@ -208,6 +208,7 @@ DGM = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
 STRICT_DGM = "http://purl.oclc.org/ooxml/drawingml/diagram"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 STRICT_A = "http://purl.oclc.org/ooxml/drawingml/main"
+MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 DATA_PART = "ppt/diagrams/data1.xml"
 
 
@@ -261,6 +262,35 @@ def test_smartart_text_is_read(tmp_path, strict):
     assert page.text == "Steps\nCollect data\nEstimate\nthe model\nCheck\nRate $x$\nAfter"
     assert page.formulas == 1
     assert page.notes == "Ask the class"
+
+
+def test_smartart_point_in_alternate_content_is_read(tmp_path):
+    # PowerPoint wraps a point that holds an equation; the fallback shows the equation as a picture.
+    def alternate(*versions):
+        return f'<mc:AlternateContent xmlns:mc="{MC}">{"".join(versions)}</mc:AlternateContent>'
+
+    data = data_model(
+        point(None, a_run("Collect data")),
+        alternate(
+            '<mc:Choice Requires="a14">' + point(None, a_run("Rate ") + a14(omath("𝑥")))
+            + point("pres", a_run("Not shown")) + point(None, a_run("Growth")) + "</mc:Choice>",
+            f'<mc:Choice Requires="p14">{point(None, a_run("Second choice"))}</mc:Choice>',
+            f"<mc:Fallback>{point(None, a_run('Fallback'))}</mc:Fallback>",
+        ),
+        alternate(f"<mc:Fallback>{point(None, a_run('Fallback alone'))}</mc:Fallback>"),
+        point(None, a_run("Check")),
+    )
+    alone = data_model(alternate(
+        f'<mc:Choice Requires="a14">{point(None, a14(omath("𝑦")))}</mc:Choice>',
+        f"<mc:Fallback>{point(None, a_run(' '))}</mc:Fallback>",
+    ))
+    pages = extract_pptx(make_pptx(tmp_path, [smartart("rId7"), smartart("rId7")], related={
+        1: [("rId7", "diagramData", DATA_PART, data)],
+        2: [("rId7", "diagramData", "ppt/diagrams/data2.xml", alone)],
+    }), tmp_path / "unit")
+    assert [p.text for p in pages] == ["Collect data\nRate $x$\nGrowth\nCheck", "$y$"]
+    assert [p.formulas for p in pages] == [1, 1]
+    assert [p.unread for p in pages] == [None, None]
 
 
 @pytest.mark.parametrize("related", [
