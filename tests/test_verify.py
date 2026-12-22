@@ -484,6 +484,63 @@ def test_a_page_not_yet_transcribed_warns(tmp_path):
         "details": ["slide 4 is neither cited nor listed in the not-covered section", not_yet]}
 
 
+def test_pages_that_are_pictures_warn_in_runs(tmp_path):
+    def coverage(name, changes, extra=()):
+        """The coverage entry when the pages in ``changes`` (by n) wait for their text, each with its own changes."""
+        u = copy_fixture("slides_only", tmp_path / name)
+        path = UnitPaths(u).pages
+        pages = _read_json(path)
+        for n, change in changes.items():
+            waits = {"text": "ii", "image": f"page-{n:03d}.png", "has_picture": True, "words_in_picture": True}
+            pages[n - 1].update({**waits, **change})
+        _write_json(path, [*pages, *extra])
+        return entry(run_verify(u), "coverage")
+
+    def warns(*details):
+        return {"name": "coverage", "status": "WARN", "details": list(details)}
+
+    pictures = "read sources/slides/page-002.png to sources/slides/page-003.png, then give each page its text with slides text"
+    run = f"slides 2-3 are not yet transcribed: {pictures}"
+    one = "slide {0} is not yet transcribed: read sources/slides/page-00{0}.png, then run slides text --page {0}"
+    no_picture = ("slide {0} is not yet transcribed: its picture is missing, so read page {0} of the slide PDF, "
+                  "then run slides text --page {0}")
+    assert coverage("run", {2: {}, 3: {}}) == warns(run)
+    assert coverage("apart", {1: {}, 3: {}}) == warns(one.format(1), one.format(3))
+    assert coverage("one_number", {2: {}, 3: {"label": "2"}})["details"][-1] == (
+        f"slide 2 is not yet transcribed: {pictures}")
+    assert coverage("no_picture", {2: {"image": None}}) == warns(no_picture.format(2))
+    assert coverage("no_pictures", {2: {"image": None}, 3: {"image": None}}) == warns(
+        "slides 2-3 are not yet transcribed: their pictures are missing, so read pages 2 to 3 of the slide PDF, "
+        "then give each page its text with slides text")
+    assert coverage("mixed", {2: {}, 3: {"image": None}}) == warns(one.format(2), no_picture.format(3))
+    assert coverage("read", {2: {"words_in_picture": None}, 3: {"words_in_picture": None}}) == {
+        "name": "coverage", "status": "PASS", "details": []}
+    # A blank page of a PDF has a picture too, and waits for nothing.
+    assert coverage("blank", {2: {"text": "", "has_picture": None, "words_in_picture": None}})["status"] == "PASS"
+    # The FAIL comes first, and the runs follow by n, whatever the numbers on the slides.
+    uncited = {"n": 4, "label": "4", "text": "Annuities", "image": None}
+    assert coverage("order", {1: {"label": "3"}, 3: {"label": "1"}}, [uncited]) == {
+        "name": "coverage", "status": "FAIL", "details": [
+            "slide 4 is neither cited nor listed in the not-covered section",
+            "slide 3 is not yet transcribed: read sources/slides/page-001.png, then run slides text --page 1",
+            "slide 1 is not yet transcribed: read sources/slides/page-003.png, then run slides text --page 3"]}
+    assert coverage("numbers", {1: {"label": "3"}, 2: {}, 3: {"label": "1"}})["details"] == [
+        "slides 1-3 are not yet transcribed: read sources/slides/page-001.png to sources/slides/page-003.png, "
+        "then give each page its text with slides text"]
+
+
+def test_a_slide_that_is_not_covered_still_waits_for_its_text(tmp_path):
+    u = five_slide_unit(tmp_path, "- slides 3–5: their words stand only in a picture\n")
+    path = UnitPaths(u).pages
+    pages = _read_json(path)
+    for page in pages[2:]:
+        page.update(text="", image=f"page-{page['n']:03d}.png", has_picture=True, words_in_picture=True)
+    _write_json(path, pages)
+    assert entry(run_verify(u), "coverage") == {"name": "coverage", "status": "WARN", "details": [
+        "slides 3-5 are not yet transcribed: read sources/slides/page-003.png to sources/slides/page-005.png, "
+        "then give each page its text with slides text"]}
+
+
 def test_not_covered_singular_takes_one_number(tmp_path):
     u = five_slide_unit(tmp_path / "a", "- slide 3 - 5 worked examples skipped\n")
     assert entry(run_verify(u), "coverage") == {"name": "coverage", "status": "FAIL", "details": [

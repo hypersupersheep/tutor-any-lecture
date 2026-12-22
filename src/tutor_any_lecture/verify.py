@@ -551,6 +551,45 @@ def _span(start, end) -> tuple[int, int]:
     return min(a, b), max(a, b)
 
 
+def _waits_for_text(page: Page) -> bool:
+    """Whether the page's words are in an image and no one has read them yet: a photo copy, a page that is a picture.
+
+    A blank page of a PDF does not wait. Nor does a key frame: an agent that cannot see leaves it
+    blank, and that is no defect.
+    """
+    is_photo = page.image is not None and PHOTO_COPY_RE.fullmatch(page.image) is not None
+    return bool(page.words_in_picture) or (is_photo and not page.text.strip())
+
+
+def _waiting_runs(pages: list[Page]) -> list[list[Page]]:
+    """The pages that wait for their text, by ``n``: neighbours together that all have an image, or all have none."""
+    runs: list[list[Page]] = []
+    for page in sorted(filter(_waits_for_text, pages), key=lambda p: p.n):
+        last = runs[-1][-1] if runs else None
+        if last is not None and page.n == last.n + 1 and (page.image is None) == (last.image is None):
+            runs[-1].append(page)
+        else:
+            runs.append([page])
+    return runs
+
+
+def _not_yet_transcribed(run: list[Page]) -> str:
+    """The warning for one of ``_waiting_runs``: where its words are, and what gives them to the pages."""
+    first, last = run[0], run[-1]
+    numbers = [_slide_number(p) for p in run]
+    low, high = min(numbers), max(numbers)
+    slides = f"slide {low} is" if low == high else f"slides {low}-{high} are"
+    if len(run) == 1:
+        where = (f"read sources/slides/{first.image}" if first.image is not None
+                 else f"its picture is missing, so read page {first.n} of the slide PDF")
+        then = f"run slides text --page {first.n}"
+    else:
+        where = (f"read sources/slides/{first.image} to sources/slides/{last.image}" if first.image is not None
+                 else f"their pictures are missing, so read pages {first.n} to {last.n} of the slide PDF")
+        then = "give each page its text with slides text"
+    return f"{slides} not yet transcribed: {where}, then {then}"
+
+
 def _check_coverage(cits, pages, md) -> dict:
     # Ranges are kept as (low, high) pairs, so a huge range costs nothing.
     spans = [_span(c.start, c.end) for c in cits if c.kind == "slide"]
@@ -566,14 +605,9 @@ def _check_coverage(cits, pages, md) -> dict:
         for n in sorted({_slide_number(p) for p in pages})
         if not any(lo <= n <= hi for lo, hi in spans)
     ]
-    # A photo copy that no one has read yet. A page with no image, or with another image (a
-    # key frame), may stay blank: an agent that cannot see leaves it so, and that is no defect.
-    not_yet = [
-        f"slide {_slide_number(p)} is not yet transcribed: read sources/slides/{p.image}, "
-        f"then run slides text --page {p.n}"
-        for p in sorted(pages, key=lambda p: (_slide_number(p), p.n))
-        if p.image is not None and PHOTO_COPY_RE.fullmatch(p.image) and not p.text.strip()
-    ]
+    # Photo copies and pages of a PDF that are pictures, as long as no one has read them. One
+    # that is listed as not covered warns too: its text is still missing.
+    not_yet = [_not_yet_transcribed(run) for run in _waiting_runs(pages)]
     status = "FAIL" if details else "WARN" if not_yet else "PASS"
     return _entry("coverage", status, details + not_yet)
 
