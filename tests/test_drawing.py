@@ -803,3 +803,21 @@ def test_documents_describe_map_render():
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     newest = changelog.split("\n## ", 2)[1]
     assert "editable Excalidraw drawings" in newest
+
+
+def test_documents_describe_the_png():
+    root = Path(__file__).resolve().parents[1]
+    skill = root / "skills" / "tutor-any-lecture"
+    expected = {
+        "SKILL.md": ["--no-png", "Chromium-family browser"],
+        "references/teaching.md": ["map-<view>.png", "SHA-256", "render-assets"],
+        "references/gate.md": ["rerun with `--no-png`", "each view's editable file then its PNG"],
+        "references/output-targets/markdown.md": ["map-<view>.png"],
+        "references/output-targets/obsidian.md": ["and its `.png` when one was written"],
+        "references/agents/generic.md": ["tutor-any-lecture map render --unit DIR --no-png"],
+    }
+    missing = [(name, phrase) for name, phrases in expected.items() for phrase in phrases
+               if phrase not in (skill / name).read_text(encoding="utf-8")]
+    assert missing == []
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "a PNG of each" in changelog.split("\n## ", 2)[1]

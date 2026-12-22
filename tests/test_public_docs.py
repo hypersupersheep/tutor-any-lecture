@@ -323,6 +323,14 @@ def test_readme_extras_say_what_they_need(path):
     assert "does not copy" in text or "不会复制" in text
 
 
+@pytest.mark.parametrize("path, offline", [(README, "offline"), (README_ZH, "离线")], ids=["en", "zh"])
+def test_readme_extras_describe_map_render(path, offline):
+    text = section(path, "Optional extras")
+    for s in ("tutor-any-lecture map render --unit DIR", "--no-png", "--obsidian", "map-<view>.png", "SHA-256",
+              "CHROME_PATH", offline):
+        assert s in text, s
+
+
 # ---- R6. safety and privacy ----
 
 @pytest.mark.parametrize("path, word", [(README, "telemetry"), (README_ZH, "遥测")], ids=["en", "zh"])

@@ -19,4 +19,4 @@ The unit folder in the workspace, `<workspace>/courses/<course>/<unit>/`, stays 
 
 Edits belong in the workspace copy. If the vault copy has changed since the last copy (the learner may have annotated it), ask before overwriting it.
 
-For the map drawings of an obsidian unit, run `tutor-any-lecture map render --unit DIR --obsidian` and copy each `.excalidraw.md` it writes beside the note in the vault; the Excalidraw plugin opens it.
+For the map drawings of an obsidian unit, run `tutor-any-lecture map render --unit DIR --obsidian` and copy each `.excalidraw.md` it writes, and its `.png` when one was written, beside the note in the vault; the Excalidraw plugin opens the `.excalidraw.md`.

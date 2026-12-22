@@ -44,7 +44,8 @@ The workflow, the writing contract and the guardrails are the same; only the dif
 - **Large script results.** A page-script result over about 50 KB is saved to a tool-results file. If the shell cannot read that file, fetch the result in pieces: let the script store its result in `window.__panopto`, then read `JSON.stringify(window.__panopto).slice(i, i + 40000)` for i = 0, 40000, …; write each piece with Write to the outputs folder, join them, check that the total length matches the page's, and pass the joined file to `tutor-any-lecture acquire panopto --extract`.
 - **Not possible in the VM; do it back on the learner's computer** (for example in Claude Code):
   - the audio lesson: `scripts/tts_synthesize.py` needs macOS on Apple Silicon (the script for it can be written here);
-  - the review sheet and the hand-drawn overview map from the companion skills: they need a local Chrome and fonts and libraries from CDNs;
+  - the map's PNG: the VM has no browser. Run `tutor-any-lecture map render --unit DIR --no-png` there for the editable file;
+  - the review sheet from the companion skill handwritten-notes-pdf: it needs a local Chrome, and fonts and libraries from CDNs;
   - local speech recognition when there is no transcript: the speech model cannot be downloaded through the VM's network. Ask the learner first, as always.
 
   Say clearly at delivery what was not done, so the learner can ask for it in an agent on their computer.
