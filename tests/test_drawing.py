@@ -750,6 +750,34 @@ def test_no_png_needs_neither_browser_nor_library(tmp_path, tmp_cfg, monkeypatch
     assert drawings(unit) == ["map.excalidraw"]
 
 
+# ---- one real render (P6) ----------------------------------------------------------------
+
+
+def test_real_browser_draws_a_map(tmp_path, monkeypatch, capsys):
+    """The learner's own configuration folder and browser; runs wherever both the browser and the library exist."""
+    if headless.find_browser() is None:
+        pytest.skip("no Chromium-family browser")
+    library = [a for a in render_assets.load_manifest() if a.name in ("react", "react-dom", "excalidraw")]
+    if len(library) != 3 or not all(render_assets.is_cached(a) for a in library):
+        pytest.skip(f"render assets not cached in {render_assets.cache_dir()}")
+    monkeypatch.setattr(render_assets, "download", must_not_run)
+    unit = unit_at(tmp_path)
+    write_map(unit, {
+        "nodes": [node("a", "definition", "实际年利率", order=1), node("b", "theorem", order=2, key=True),
+                  node("c", "method"), node("d", "example"), node("e", "pitfall")],
+        "edges": [edge("a", "b", "gives"), edge("c", "b"), edge("d", "a", "例如")],
+    })
+    capsys.readouterr()
+    code = main(png_argv(unit))
+    captured = capsys.readouterr()
+    assert (code, captured.err) == (0, "")
+    with Image.open(unit / "map.png") as image:
+        assert image.format == "PNG"
+        assert min(image.size) > 200
+        low, high = image.convert("L").getextrema()
+    assert low != high
+
+
 # ---- D1: the documents ---------------------------------------------------------------
 
 
