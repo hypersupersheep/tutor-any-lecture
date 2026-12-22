@@ -130,6 +130,9 @@ SOURCE = "a page title ends with its source, such as (slides 12-18, 14:20-31:05)
 OPEN = "the ::: block opened here is not closed"
 RIGHT = "{right} works inside a block only"
 LANG = "write @lang TAG, such as @lang en or @lang zh"
+IDS = "write the ids as {#one #two}: letters, digits and underscores, separated by spaces"
+DISPLAY = "a display formula is one line: $$...$$"
+EARLY = "this line stands before the first page; start a page with ## TITLE (source)"
 TABLE = "| a | b |\n|--|--|\n| 1 | 2 |\n"
 
 
@@ -179,6 +182,73 @@ TABLE = "| a | b |\n|--|--|\n| 1 | 2 |\n"
 ])
 def test_markup_problems(text, detail):
     assert problems(text) == [detail]
+
+
+@pytest.mark.parametrize("line, title, ids", [
+    ("definition A {#a}", "A", ["a"]),
+    ("definition A {#a #b}", "A", ["a", "b"]),
+    (r"definition A $\{#\}$ {#a}", r"A $\{#\}$", ["a"]),
+])
+def test_the_ids_of_a_block(line, title, ids):
+    doc, found = read(HEAD + f"::: {line}\nText.\n:::\n")
+    (block,) = doc.pages[0].items
+    assert (found, block.title.raw, block.ids) == ([], title, ids)
+
+
+@pytest.mark.parametrize("line, title, links", [
+    ("definition A {#foo-bar}", "A", ["foo-bar"]),
+    ("definition A {#a, #b}", "A", ["a", "b"]),
+    ("definition A {#a} {#b}", "A", ["a", "b"]),
+    ("definition A {#a", "A", ["a"]),
+    ("theorem Lemma 4 {#a} | A", "A", ["a"]),
+    ("theorem Lemma 4 {#a | A", "A", ["a"]),
+])
+def test_ids_that_are_not_written_as_ids(line, title, links):
+    """One problem: the braces are not printed, and a link to the block is not reported as well."""
+    text = HEAD + f"::: {line}\n" + " ".join(f"[x](#{name})" for name in links) + "\n:::\n"
+    doc, found = read(text)
+    assert [str(p) for p in found] == [f"line 4: {IDS}"]
+    assert doc.pages[0].items[0].title.raw == title
+
+
+def test_a_proof_takes_no_ids_however_they_are_written():
+    assert problems(HEAD + "::: proof {#a, #b}\nText.\n:::\n") == [
+        "line 4: a proof takes no {#id}; put it on the theorem"]
+
+
+@pytest.mark.parametrize("lines", ["$$\nx\n$$", "$$\nx\n\n+y\n$$", "$$x\n+y\n+z$$", "$$\n$x\n+z$$"])
+def test_a_display_formula_over_several_lines_is_said_once(lines):
+    doc, found = read(HEAD + f"::: definition A\n{lines}\nText.\n$$y$$\n:::\n")
+    assert [str(p) for p in found] == [f"line 5: {DISPLAY}"]
+    assert [part.kind for part in doc.pages[0].items[0].parts] == ["paragraph", "display"]
+
+
+@pytest.mark.parametrize("after, kinds", [
+    ("\nText.\n$$y$$\n:::\n", ["paragraph", "display"]),
+    ("```python\nx\n```\n:::\n", ["code"]),
+    (":::\n", []),
+    ("$$y$$\n\nText.\n:::\n", ["paragraph"]),
+])
+def test_a_display_formula_that_nothing_closes_is_said_once(after, kinds):
+    """It ends at a blank line, a fence or a ``:::``; the ``$$`` of the next block does not close it."""
+    doc, found = read(HEAD + "::: definition A\n$$\n$x\n" + after + "::: proof\n$$\nx\n$$\n:::\n")
+    assert [p.text for p in found] == [DISPLAY, DISPLAY]
+    first, second = doc.pages[0].items
+    assert [part.kind for part in first.parts] == kinds
+    assert [p.line for p in found] == [5, second.line + 1]
+
+
+def test_a_display_formula_left_open_does_not_swallow_the_pages_after_it():
+    doc, found = read(HEAD + "::: definition A\n$$\nx\n## B (slide 2)\n::: proof\nText.\n:::\n")
+    assert [str(p) for p in found] == [f"line 4: {OPEN}", f"line 5: {DISPLAY}"]
+    assert [[item.kind for item in page.items] for page in doc.pages] == [["definition"], ["proof"]]
+
+
+def test_a_forgotten_first_page_after_the_map_is_said_once():
+    blocks = "::: definition A {#a}\nText.\n\nMore.\n:::\n> A note.\n\n::: proof\na\n:::\n"
+    doc, found = read("# T\n@map\na\n\n" + blocks + "## B (slide 2)\n")
+    assert [str(p) for p in found] == [f"line 5: {EARLY}"]
+    assert [row.line for row in doc.maps[0].grid] == [3]
 
 
 def test_a_block_left_open_does_not_swallow_the_pages_after_it():
@@ -277,6 +347,7 @@ STACKED = ("a reason above a relation sign cannot hold a stacked fraction; "
     ("a $b", "an inline formula $...$ is not closed"),
     ("a [[b]]", "[[...]] is the review sheet's answer mark; a handout has no blanks"),
     ("$a=[[b]]$", "[[...]] is the review sheet's answer mark; a handout has no blanks"),
+    ("$$a=[[b]]$$", "[[...]] is the review sheet's answer mark; a handout has no blanks"),
     ("~~two words~~{{b}}", FIX),
     ("~~a~~{{two words}}", FIX),
     ("~~x~~", FIX),

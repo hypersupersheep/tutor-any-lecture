@@ -333,11 +333,12 @@ def _links(nodes: list[Node]) -> Iterator[str]:
 # ---- reading the file -------------------------------------------------------------------
 
 _ID = NODE_ID_RE.pattern
-# All applied with fullmatch to a line without the spaces around it, a step's line excepted.
+# All applied with fullmatch to a line without the spaces around it, a step's line and _BAD_IDS_RE excepted.
 _HEAD_RE = re.compile(r"(##?)\s+(.*)")
 _LANG_RE = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*")
 _BLOCK_RE = re.compile(r":::\s*(\w*)\s*(.*)")
 _IDS_RE = re.compile(rf"(.*?)\s*\{{((?:#{_ID}\s*)+)\}}")
+_BAD_IDS_RE = re.compile(r"\s*\{#[^{}|]*\}?")  # with finditer, on what _IDS_RE leaves
 _STEP_RE = re.compile(r"( *)\d+\.\s+(.*)")
 _REMARK_RE = re.compile(r"!!\s+(key|note|exam)\s+(.+)")
 _FIGURE_RE = re.compile(r"!\[(.*)\]\(([^()\s]+)\)\s*(\{right\})?")
@@ -510,7 +511,8 @@ class _Reader:
                 self.doc.maps.append(self.section)
 
     def _map_line(self, section: MapSection, s: str, n: int) -> bool:
-        """Read a line of an @map section; False when it ends a section that stands among the pages."""
+        """Read a line of an @map section; False when it ends the section: a ``:::`` line, or any line
+        that is not of a map when the section stands among the pages."""
         if detail := _DETAIL_RE.fullmatch(s):
             node, rest = detail.groups()
             if not rest.startswith("!["):
@@ -523,7 +525,7 @@ class _Reader:
                 self._bad(n, _FIGURE)
         elif all(_CELL_RE.fullmatch(cell) for cell in s.split()):
             section.grid.append(GridRow(n, [None if cell == "." else cell for cell in s.split()]))
-        elif self.page is not None:
+        elif self.page is not None or s.startswith(":::"):
             self.section = None
             return False
         else:
@@ -556,7 +558,14 @@ class _Reader:
         kind, rest = _BLOCK_RE.fullmatch(s).groups()
         ids: list[str] = []
         if found := _IDS_RE.fullmatch(rest):
-            rest, ids = found[1], list(dict.fromkeys(name[1:] for name in found[2].split()))
+            rest, ids = found[1], [name[1:] for name in found[2].split()]
+        malformed = [m.span() for m in _BAD_IDS_RE.finditer(mask_formulas(rest))]
+        for start, end in reversed(malformed):  # the names still count, so that no link to them is a second problem
+            ids += re.findall(r"#([^\s,;#{}]+)", rest[start:end])
+            rest = (rest[:start] + rest[end:]).strip()
+        ids = list(dict.fromkeys(ids))
+        if malformed and kind != "proof":
+            self._bad(n, "write the ids as {#one #two}: letters, digits and underscores, separated by spaces")
         block = self.block = Block(n, kind, ids)
         self.page.items.append(block)
         if kind not in BLOCKS:
@@ -569,7 +578,7 @@ class _Reader:
             block.name, block.title = self._text(name, n), self._text(title, n)
         elif kind == "proof":
             block.label = self._text(rest, n) if rest else None
-            if ids:
+            if ids or malformed:
                 self._bad(n, "a proof takes no {#id}; put it on the theorem")
         else:
             block.title = self._text(rest, n)
@@ -659,13 +668,29 @@ class _Reader:
             formula = DISPLAY_RE.fullmatch(s)
             if formula is None or not formula[1].strip():
                 self._bad(n, "a display formula is one line: $$...$$")
+                self._skip_formula(s)
                 return
-            self._bad_inline(n, _tex_problems(formula[1]))
+            self._bad_inline(n, _tex_problems(formula[1]) | ({"blank"} if "[[" in formula[1] else set()))
             self._add(Display(n, formula[1].strip()))
         elif block.kind == "algorithm" and (m := _STEP_RE.fullmatch(raw.rstrip())):
             self._add(Step(n, min(len(m[1]) // 2, 2), self._text(m[2], n)))
         else:
             self._add(Paragraph(n, self._text(s, n)))
+
+    def _skip_formula(self, s: str) -> None:
+        """Pass over the rest of a display formula that ``s`` opens and does not close, up to its closing ``$$``.
+
+        Without one a lone ``$$`` ends at the next blank line. Neither goes past a fence, ``:::`` or ``## ``."""
+        if "$$" in s[2:]:
+            return
+        rest = [line.strip() for line in self.lines[self.at:]]
+        rest = rest[:next((k for k, line in enumerate(rest) if line.startswith(("```", ":::", "## "))), len(rest))]
+        closing = (k for k, line in enumerate(rest, 1)
+                   if line == "$$" or line.endswith("$$") and not line.startswith("$$"))
+        if end := next(closing, 0):
+            self.at += end
+        elif s == "$$":
+            self.at += rest.index("") if "" in rest else len(rest)
 
     # -- the whole file --
 

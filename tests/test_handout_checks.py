@@ -183,6 +183,13 @@ def test_two_sections_place_a_node_without_a_block(unit):
         f"line 6: node ear {NO_BLOCK}"])]
 
 
+def test_a_block_with_malformed_ids_is_not_said_to_have_none(unit):
+    write_handout(unit, replaced("{#compound}", "{#compound, #x}"))
+    assert found(unit, "map") == [("PASS", [])]
+    assert found(unit, "markup") == [("FAIL", [
+        "line 15: write the ids as {#one #two}: letters, digits and underscores, separated by spaces"])]
+
+
 def test_a_map_section_without_map_json(unit):
     UnitPaths(unit).map.unlink()
     assert found(unit, "map") == [("FAIL", ["line 4: @map needs the unit's map.json"])]
