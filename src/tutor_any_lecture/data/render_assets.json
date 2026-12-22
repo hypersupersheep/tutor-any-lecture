@@ -209,6 +209,14 @@
       "project": "Patrick Hand"
     },
     {
+      "name": "fonts/PatrickHand-Regular-latin-ext.woff2",
+      "file": "fonts/PatrickHand-Regular-latin-ext.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/patrick-hand@5.2.5/files/patrick-hand-latin-ext-400-normal.woff2",
+      "sha256": "88488d6fe4ef5d34706f807a1b1480723611ea0329583284086daf1856eaf648",
+      "licence": "OFL-1.1",
+      "project": "Patrick Hand"
+    },
+    {
       "name": "fonts/LXGWWenKai-Regular.ttf",
       "file": "fonts/LXGWWenKai-Regular.ttf",
       "url": "https://github.com/lxgw/LxgwWenKai/releases/download/v1.520/LXGWWenKai-Regular.ttf",
@@ -223,14 +231,6 @@
       "sha256": "899aa0335c147f0574f17a09fce2e301179cb0232bc96e17feded9d1a06ad5aa",
       "licence": "OFL-1.1",
       "project": "Nanum Pen Script"
-    },
-    {
-      "name": "fonts/XanhMono-Regular-latin.woff2",
-      "file": "fonts/XanhMono-Regular-latin.woff2",
-      "url": "https://cdn.jsdelivr.net/npm/@fontsource/xanh-mono@5.2.5/files/xanh-mono-latin-400-normal.woff2",
-      "sha256": "70008111e6e873a24ae839baef5c07339ac4eeb408a0acf873d8d96ea4f34c3a",
-      "licence": "OFL-1.1",
-      "project": "Xanh Mono"
     }
   ]
 }

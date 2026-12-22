@@ -15,6 +15,7 @@ import html
 import os
 import re
 import shutil
+import unicodedata
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
@@ -23,7 +24,6 @@ from . import citations, headless, render_assets
 from .checks import CheckResult
 from .palette import load_palette
 from .plan import load_plan, read_text
-from .textstats import CJK_RE
 from .unit import UnitPaths
 
 SHEET = "review-sheet.md"
@@ -134,12 +134,18 @@ def _tex(tex: str, problems: set[str]) -> list[_Node]:
     return [*nodes, _Node("text", tex[start:])]
 
 
-def _citation(group: str) -> _Node:
-    children, start = [], 0
-    for link in _LINK_RE.finditer(group):
-        children += [_Node("text", group[start:link.start()]), _Node("a", link[2], [_Node("text", link[1])])]
-        start = link.end()
-    return _Node("src", children=[*children, _Node("text", group[start:])])
+def _citation(group: str) -> list[_Node]:
+    """The citation's parts, each a "src" that the page keeps on one line; a comma ends the part before it."""
+    _, *later = (part.start() for part in citations.PART_RE.finditer(group))
+    nodes = []
+    for start, end in zip([0, *later], [*later, len(group)]):
+        part = group[start:end].rstrip()
+        children, done = [], 0
+        for link in _LINK_RE.finditer(part):
+            children += [_Node("text", part[done:link.start()]), _Node("a", link[2], [_Node("text", link[1])])]
+            done = link.end()
+        nodes += [_Node("src", children=[*children, _Node("text", part[done:])]), _Node("text", group[start + len(part):end])]
+    return nodes
 
 
 def _atom(s: str, i: int, problems: set[str]) -> tuple[list[_Node], int] | None:
@@ -154,7 +160,7 @@ def _atom(s: str, i: int, problems: set[str]) -> tuple[list[_Node], int] | None:
     if s[i] == "[" and (m := _LINK_RE.match(s, i)):
         return _inline(m[1], problems), m.end()  # on paper a link is its text
     if s[i] in "(（" and (m := citations.GROUP_RE.match(s, i)) and citations.parse(m[0]):
-        return [_citation(m[0])], m.end()
+        return _citation(m[0]), m.end()
     return None
 
 
@@ -293,11 +299,26 @@ def validate_unit(unit: Path) -> list[CheckResult]:
 
 KATEX_JS = "katex-0.16.22/katex.min.js"
 KATEX_CSS = "katex-0.16.22/katex.min.css"
-FONTS = {  # family -> its file among the render assets
-    "Patrick Hand": "fonts/PatrickHand-Regular-latin.woff2",
-    "LXGW WenKai": "fonts/LXGWWenKai-Regular.ttf",
-    "Nanum Pen Script": "fonts/NanumPenScript-Regular-latin.woff2",
-    "Xanh Mono": "fonts/XanhMono-Regular-latin.woff2",
+HAND = "fonts/PatrickHand-Regular-latin.woff2"
+HAND_EXT = "fonts/PatrickHand-Regular-latin-ext.woff2"
+WENKAI = "fonts/LXGWWenKai-Regular.ttf"
+RED_PEN = "fonts/NanumPenScript-Regular-latin.woff2"
+FONTS = {  # each font file among the render assets -> its family
+    HAND: "Patrick Hand",
+    HAND_EXT: "Patrick Hand",
+    WENKAI: "LXGW WenKai",
+    RED_PEN: "Nanum Pen Script",
+}
+_CHARACTERS = {  # the characters of Patrick Hand's two files, read from the fonts: hexadecimal code points
+    HAND: (
+        "0000 000D 0020-007E 00A0-00B4 00B6-00FF 0131 0152-0153 02BC 02C6 02DA 02DC 0300-0301 0303 0309 "
+        "0323 2013-2014 2018-201A 201C-201E 2022 2026 2039-203A 2044 2074 20AC 2122 2212"
+    ),
+    HAND_EXT: (
+        "0000 000D 0100-0130 0132-0151 0154-017F 0192 01A0-01A1 01AF-01B0 01CD-01D4 01F0 01FA-01FF "
+        "0218-021B 0237 0300-0301 0303 0309 0323 1E00-1E01 1E3E-1E3F 1E80-1E85 1EF2-1EF9 2020 20A3-20A4 "
+        "20A7 20AB"
+    ),
 }
 _KATEX_FACES = (
     "AMS-Regular", "Caligraphic-Bold", "Caligraphic-Regular", "Fraktur-Bold", "Fraktur-Regular", "Main-Bold",
@@ -305,9 +326,9 @@ _KATEX_FACES = (
     "SansSerif-Italic", "SansSerif-Regular", "Script-Regular", "Size1-Regular", "Size2-Regular", "Size3-Regular",
     "Size4-Regular", "Typewriter-Regular",
 )
-# Every file the page loads; the KaTeX fonts lie beside its stylesheet, which names them by relative address.
+# Every file a page may load; the KaTeX fonts lie beside its stylesheet, which names them by relative address.
 SHEET_ASSETS = (
-    KATEX_JS, KATEX_CSS, *(f"katex-0.16.22/fonts/KaTeX_{face}.woff2" for face in _KATEX_FACES), *FONTS.values(),
+    KATEX_JS, KATEX_CSS, *(f"katex-0.16.22/fonts/KaTeX_{face}.woff2" for face in _KATEX_FACES), *FONTS,
 )
 _INKS = {  # the page's CSS variable -> the palette's role
     "paper": "paper", "pen": "pen_ink", "pencil": "pencil", "red": "correction",
@@ -319,19 +340,47 @@ _CLASSES = {
 }
 
 
-def fetch_sheet_assets() -> dict[str, Path]:
-    """Each name of SHEET_ASSETS and its cached file, fetched at the first use; AssetUnavailable when one cannot be had."""
-    return dict(zip(SHEET_ASSETS, render_assets.ensure(list(SHEET_ASSETS))))
+def _code_points(ranges: str) -> set[int]:
+    """The code points of one entry of _CHARACTERS."""
+    points: set[int] = set()
+    for item in ranges.split():
+        first, _, last = item.partition("-")
+        points.update(range(int(first, 16), int(last or first, 16) + 1))
+    return points
 
 
-def _blank_width(answer: str) -> str:
-    """The blank's width in em: 0.6 a character, 1.0 a CJK character, from 3 to 12."""
-    wide = len(CJK_RE.findall(answer))
-    return f"{min(12.0, max(3.0, 0.6 * (len(answer) - wide) + wide)):.1f}"
+def _fonts_for(text: str) -> set[str]:
+    """The font files that the sheet ``text`` needs, decided by its characters and its red lines."""
+    lines = [line.strip() for line in _LINE_END_RE.split(text)]
+    # The star of a starred line is markup: the page draws it with KaTeX's own font. Controls and spaces need no glyph.
+    printed = {c for line in lines for c in line.removeprefix("★") if unicodedata.category(c)[0] not in "CZ"}
+    left = {ord(c) for c in printed} - _code_points(_CHARACTERS[HAND])
+    fonts = {HAND}
+    if left & _code_points(_CHARACTERS[HAND_EXT]):
+        fonts.add(HAND_EXT)
+    if left - _code_points(_CHARACTERS[HAND_EXT]):
+        fonts.add(WENKAI)
+    if any(line.kind == "red" for line in _read(text)):
+        fonts.add(RED_PEN)
+    return fonts
+
+
+def fetch_sheet_assets(text: str) -> dict[str, Path]:
+    """The assets that the sheet ``text`` needs, each name with its cached file: KaTeX and the fonts of its characters.
+
+    Each is fetched at its first use; AssetUnavailable when one cannot be had.
+    """
+    fonts = _fonts_for(text)
+    names = [name for name in SHEET_ASSETS if name not in FONTS or name in fonts]
+    return dict(zip(names, render_assets.ensure(names)))
 
 
 class _Writer:
-    """Turns the pieces of the lines into HTML, in file order, and numbers the answers as they come."""
+    """Turns the pieces of the lines into HTML, in file order, and numbers the answers as they come.
+
+    With ``cloze`` an answer leaves a blank with its number: an element in text, ``\\blank{n}`` in
+    a formula. The page's script makes each blank as wide as its answer, which it finds in the answers block.
+    """
 
     def __init__(self, cloze: bool) -> None:
         self.cloze = cloze
@@ -357,8 +406,8 @@ class _Writer:
         self.shown.append(inside)
         if not self.cloze:
             return inside
-        width = _blank_width(node.text)
-        return f'<span class="blank" style="width:{width}em"></span><sub class="bn">{len(self.answers)}</sub>'
+        n = len(self.answers)
+        return f'<span class="gap"><span class="blank" data-n="{n}"></span><span class="bn">{n}</span></span>'
 
     def formula(self, nodes: list[_Node], line: int, display: bool = False) -> str:
         tex = ""
@@ -368,11 +417,7 @@ class _Writer:
                 continue
             self.answers.append(node.text)
             self.shown.append(self._math(node.text, line))
-            if self.cloze:
-                blank = rf"\underline{{\hspace{{{_blank_width(node.text)}em}}}}"
-                tex += rf"\underset{{\scriptscriptstyle {len(self.answers)}}}{{{blank}}}"
-            else:
-                tex += f"{{{node.text}}}"
+            tex += rf"\blank{{{len(self.answers)}}}" if self.cloze else f"{{{node.text}}}"
         return self._math(tex, line, "m d" if display else "m")
 
     @staticmethod
@@ -392,9 +437,18 @@ class _Writer:
         return f"{opening}{inside}{text}</div>"
 
 
+def _face(name: str, file: Path) -> str:
+    more = ""
+    if name in _CHARACTERS:  # two files of one family: each says which characters are its own
+        ranges = ", ".join(f"U+{item}" for item in _CHARACTERS[name].split())
+        more = f" unicode-range: {ranges};"
+    elif name == RED_PEN:  # its x is 0.331 em high, Patrick Hand's 0.469 em
+        more = " size-adjust: 142%;"
+    return f'@font-face {{ font-family: "{FONTS[name]}"; src: url("{_uri(file)}");{more} }}'
+
+
 def _css(palette: dict[str, str], assets: dict[str, Path]) -> dict[str, str]:
-    faces = [f'@font-face {{ font-family: "{family}"; src: url("{_uri(assets[name])}"); }}'
-             for family, name in FONTS.items()]
+    faces = [_face(name, assets[name]) for name in FONTS if name in assets]
     inks = " ".join(f"--{name}: {palette[role]};" for name, role in _INKS.items())
     return {"__FACES__": "\n".join(faces), "__INKS__": f":root {{ {inks} }}"}
 
@@ -403,21 +457,25 @@ def _uri(path: Path) -> str:
     return Path(path).absolute().as_uri()
 
 
+def _answers_heading(lang: str) -> str:
+    return "答案" if lang.lower().startswith("zh") else "Answers"
+
+
 def build_html(text: str, *, cloze: bool, palette: dict[str, str], assets: dict[str, Path],
                lang: str) -> tuple[str, list[str]]:
     """The sheet's page and its answers in the order of the file; reads nothing but the page template.
 
     With ``cloze`` each answer is a numbered blank, and the answers follow on a page of
-    their own. ``assets`` maps the names of KATEX_JS, KATEX_CSS and FONTS to files.
+    their own. ``assets`` maps KATEX_JS, KATEX_CSS and names of FONTS to files; the page declares
+    the fonts that are in it and no other.
     """
     writer = _Writer(cloze)
     lines = _read(text)
     blocks = [writer.block(line) for line in lines]
     if cloze and writer.answers:
-        heading = "答案" if lang.lower().startswith("zh") else "Answers"
         rows = [f'<div class="row">{n}. {answer}</div>' for n, answer in enumerate(writer.shown, 1)]
         blocks += ['<div class="pagebreak"></div>', '<div class="answers">',
-                   f'<div class="row h2">{heading}</div>', *rows, "</div>"]
+                   f'<div class="row h2">{_answers_heading(lang)}</div>', *rows, "</div>"]
     parts = {
         "__LANG__": html.escape(lang), "__KATEX_CSS__": _uri(assets[KATEX_CSS]), "__KATEX_JS__": _uri(assets[KATEX_JS]),
         "__BLOCKS__": "\n".join(blocks), **_css(palette, assets),
@@ -438,7 +496,7 @@ _SCRIPT_RE = re.compile(r"<script\b.*?</script\s*>", re.DOTALL | re.IGNORECASE)
 class Rendered:
     path: Path
     pages: int
-    overflow: int  # the display formulas wider than the line even at 60%
+    overflow: int  # the formulas wider than the line: a display formula even at 60%, an inline one as it is
 
 
 def browser_pass(browser: str, uri: str, extra: list[str], timeout: float) -> str:
@@ -503,7 +561,8 @@ def render_sheet(unit: Path, cloze: bool = False, force: bool = False) -> Render
     browser = headless.find_browser()
     if browser is None:
         raise headless.BrowserMissing()
-    assets = fetch_sheet_assets()
+    # The page adds one text of its own that is not in the sheet: the heading over the answers.
+    assets = fetch_sheet_assets(f"{text}\n{_answers_heading(lang)}" if cloze else text)
     page, _ = build_html(text, cloze=cloze, palette=load_palette(), assets=assets, lang=lang)
     with headless.temp_folder() as work:
         first, second, pdf = work / "page.html", work / "print.html", work / "out.pdf"

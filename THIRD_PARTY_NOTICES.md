@@ -172,6 +172,7 @@ SOFTWARE.
 - Source: https://github.com/google/fonts/tree/main/ofl/patrickhand
 - Fetched from:
   - https://cdn.jsdelivr.net/npm/@fontsource/patrick-hand@5.2.5/files/patrick-hand-latin-400-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/patrick-hand@5.2.5/files/patrick-hand-latin-ext-400-normal.woff2
 - Used in: the review sheet (tutor-any-lecture sheet render); downloaded once into the configuration folder, not shipped with this project.
 - License: SIL Open Font License 1.1
 
@@ -207,21 +208,6 @@ https://openfontlicense.org
 
 ```
 Copyright (c) 2010, NHN Corporation (http://www.nhncorp.com), with Reserved Font Name Nanum, Naver Nanum, NanumGothic, Naver NanumGothic, NanumMyeongjo, Naver NanumMyeongjo, NanumBrush, Naver NanumBrush, NanumPen, Naver NanumPen.
-
-This Font Software is licensed under the SIL Open Font License, Version 1.1.
-https://openfontlicense.org
-```
-
-## Xanh Mono
-
-- Source: https://github.com/google/fonts/tree/main/ofl/xanhmono
-- Fetched from:
-  - https://cdn.jsdelivr.net/npm/@fontsource/xanh-mono@5.2.5/files/xanh-mono-latin-400-normal.woff2
-- Used in: the review sheet (tutor-any-lecture sheet render); downloaded once into the configuration folder, not shipped with this project.
-- License: SIL Open Font License 1.1
-
-```
-Copyright 2020 The XanhMono Project Authors (https://github.com/yellow-type-foundry/xanhmono).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 https://openfontlicense.org

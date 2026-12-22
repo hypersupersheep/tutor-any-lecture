@@ -43,21 +43,28 @@ body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .h2 { font-size: 1.25em; font-weight: bold; }
 .boxtitle { font-weight: bold; }
 .li { padding-left: var(--sq); }
-.li::before { content: "–"; position: absolute; left: 0.2em; color: var(--pen); }
-.star::before { content: "★"; position: absolute; left: calc(-2 * var(--sq)); color: var(--pen); }
+.li::after { content: "–"; position: absolute; top: 0; left: 0.2em; color: var(--pen); }
+.star::before { content: "★"; position: absolute; left: calc(-2 * var(--sq)); color: var(--pen); font-family: "KaTeX_AMS"; }
 .pencil { color: var(--pencil); }
-.red { color: var(--red); font-family: "Nanum Pen Script", "LXGW WenKai"; }
-.pitfall { border: 0.4mm solid var(--pen); padding: calc(var(--sq) / 2 - 0.4mm) 3mm; }
-.dash { border: 0.4mm dashed var(--pencil); padding: calc(var(--sq) / 2 - 0.4mm) 3mm; }
+.red { color: var(--red); font-family: "Nanum Pen Script", "Patrick Hand", "LXGW WenKai"; }
+.pitfall, .dash { padding: calc(var(--sq) / 2) 3.4mm; }
+/* A box's border stands inside the squares it takes, so that two boxes in a row do not share one. */
+.pitfall::after, .dash::after { content: ""; position: absolute; inset: 0.2em 0; }
+.pitfall::after { border: 0.4mm solid var(--pen); }
+.dash::after { border: 0.4mm dashed var(--pencil); }
 .em, .hl, .src, .m { line-height: 0; }  /* another font or size inside a line never makes the line taller */
 .em { text-decoration: underline; text-decoration-color: var(--pen); text-underline-offset: 0.2em; }
 .hl { background: var(--hl); padding: 0 0.15em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.src { color: var(--src); font-family: "Xanh Mono", "LXGW WenKai"; font-size: 0.8em; }
+.src { color: var(--src); font-family: "Patrick Hand", "LXGW WenKai"; white-space: nowrap; }  /* one part of a citation */
 .src a { color: inherit; text-decoration: none; }
-.blank { display: inline-block; max-width: 100%; border-bottom: 0.3mm solid var(--pen); }
-.bn { color: var(--pen); font-size: 0.6em; line-height: 0; }
+.gap { white-space: nowrap; }  /* a blank with its number */
+.blank { display: inline-block; max-width: calc(100% - 1.5em); border-bottom: 0.3mm solid var(--pen); }
+.bn { display: inline-block; margin-left: calc(0.15em / 0.62); color: var(--pen); font-family: "Patrick Hand"; font-size: 0.62em; line-height: 0; }
+.katex .bn { font-size: calc(0.62em / 1.21); }  /* KaTeX sets a formula at 1.21 em; the number is as large as in text */
+.katex .rule { min-height: 0; }  /* KaTeX's 1px would double the line of a blank, which is the rule's border */
+.probe { display: inline-block; white-space: nowrap; }
 
-.fbox { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sq); min-height: calc(3 * var(--sq)); }
+.fbox { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sq); min-height: calc(3 * var(--sq)); padding: 0.2em 0; }
 .d { flex: none; padding: 0.2em 0.6em; border: 0.4mm solid var(--pen); border-radius: 2mm; line-height: 1.2; white-space: nowrap; }
 .d .katex-display { margin: 0; }
 .note { flex: 1 1 35mm; color: var(--pencil); }
@@ -85,21 +92,61 @@ window.addEventListener("unhandledrejection", (event) => wrong(event.reason));
   const missing = [...document.fonts].filter((face) => face.status === "error").map((face) => face.family.replace(/["']/g, ""));
   if (missing.length) throw new Error("font(s) did not load: " + [...new Set(missing)].sort().join(", "));
 
-  for (const el of all(".m")) {
-    const tex = el.textContent;
+  // A blank is as wide as its answer, which is set for a moment where the blank stands and measured there.
+  const answers = all(".answers > .row:not(.h2)").map((row) => ({row, tex: (row.querySelector(".m") || row).textContent}));
+  const blankWidth = (place, fill) => {
+    const probe = document.createElement("span");
+    probe.className = "probe";
+    place.before(probe);
+    fill(probe);
+    const em = parseFloat(getComputedStyle(probe.querySelector(":scope > .katex") || probe).fontSize);
+    const width = probe.getBoundingClientRect().width / em;
+    probe.remove();
+    return `${(Math.ceil(100 * Math.max(2.2, width)) / 100).toFixed(2)}em`;
+  };
+
+  const set = (tex, el, line, displayMode, full = tex) => {
+    const trust = (use) => use.command === "\\htmlClass" && use.class === "bn";
     try {
-      katex.render(tex, el, {displayMode: el.classList.contains("d"), throwOnError: true});
+      katex.render(full, el, {displayMode, throwOnError: true, trust});
     } catch (e) {
-      throw new Error(`line ${el.dataset.line}: KaTeX could not render ${tex}: ${(e && e.message) || e}`);
+      throw new Error(`line ${line}: KaTeX could not render ${tex}: ${(e && e.message) || e}`);
     }
+  };
+  for (const el of all(".m")) {
+    const tex = el.textContent, line = el.dataset.line;
+    // The same answer is smaller in an exponent than on the line: one width for each of TeX's four styles.
+    const full = tex.replace(/\\blank\{(\d+)\}/g, (_, n) => {
+      const answer = answers[n - 1].tex;
+      const rules = ["display", "text", "script", "scriptscript"].map((style) => {
+        const width = blankWidth(el, (probe) => set(answer, probe, line, false, `\\${style}style ${answer}`));
+        return `{\\rule{${width}}{0.05em}}`;
+      });
+      return `{\\mathchoice${rules.join("")}{\\textstyle\\text{\\htmlClass{bn}{${n}}}}}`;
+    });
+    set(tex, el, line, el.classList.contains("d"), full);
   }
   await document.fonts.ready;
+
+  for (const blank of all(".blank")) {
+    const {row} = answers[blank.dataset.n - 1];
+    const answer = document.createRange();
+    answer.selectNodeContents(row);
+    answer.setStart(row.firstChild, `${blank.dataset.n}. `.length);
+    blank.style.width = blankWidth(blank, (probe) => probe.append(answer.cloneContents()));
+  }
 
   let overflow = 0;
   for (const el of all(".d")) {
     const wide = () => el.getBoundingClientRect().width > el.parentElement.clientWidth + 1;
     for (let size = 95; wide() && size >= 60; size -= 5) el.style.fontSize = size + "%";
     if (wide()) overflow += 1;
+  }
+  // An inline formula breaks between its terms; one that has a longer piece stands out of its line.
+  for (const el of all(".m:not(.d)")) {
+    const block = el.closest("div");
+    const end = block.getBoundingClientRect().right - parseFloat(getComputedStyle(block).paddingRight);
+    if ([...el.getClientRects()].some((piece) => piece.right > end + 1)) overflow += 1;
   }
 
   // Heights in squares, rounded up, so that every block starts on a line of the paper.
@@ -109,14 +156,26 @@ window.addEventListener("unhandledrejection", (event) => wrong(event.reason));
   ruler.style.height = "calc(100 * var(--sq))";
   const square = ruler.getBoundingClientRect().height / 100;
   ruler.remove();
+  const EMPTY = ".row:empty:not(.star)";
   const squares = (el) => Math.ceil(el.getBoundingClientRect().height / square - 0.05);
   const fix = (el) => { const n = squares(el); el.style.height = `calc(${n} * var(--sq))`; return n; };
+
+  // A heading right before a block, with the empty lines between them; they go on the block's page.
+  const above = (last) => {
+    const run = [];
+    for (let el = last; el; el = el.previousElementSibling) {
+      run.unshift(el);
+      if (el.matches(".h2")) return run;
+      if (!el.matches(EMPTY)) break;
+    }
+    return [];
+  };
+  const sum = (els) => els.reduce((total, el) => total + squares(el), 0);
 
   // A box that is taller than a page, or holds a page break, becomes one box per page.
   // Its first part leaves room for a heading right before it, which goes on the same page.
   const cut = (box) => {
-    const before = box.previousElementSibling;
-    let room = before && before.matches(".h2") ? ROWS - squares(before) : ROWS;
+    let room = ROWS - sum(above(box.previousElementSibling));
     if (squares(box) <= room && !box.querySelector(".pagebreak")) return [box];
     const parts = [];
     let part = null;
@@ -156,14 +215,16 @@ window.addEventListener("unhandledrejection", (event) => wrong(event.reason));
     const n = fix(block);
     if (n > ROWS) throw new Error(`a block is taller than a page, split it: ${block.textContent.trim().slice(0, 40)}`);
     // An empty line is space between two blocks: none at the top of a page, and it never starts one.
-    if (block.matches(".row:empty:not(.star)") && (!page || !used || used + n > ROWS)) continue;
+    if (block.matches(EMPTY) && (!page || !used || used + n > ROWS)) continue;
     if (!page) turn();
     if (used + n > ROWS) {
-      const last = page.lastElementChild;
-      // A heading goes with what follows it, unless one page cannot hold both.
-      const moves = last.matches(".h2") && last !== page.firstElementChild && squares(last) + n <= ROWS;
+      // A heading goes with what follows it, unless one page cannot hold both; without its empty lines if need be.
+      let run = above(page.lastElementChild);
+      if (sum(run) + n > ROWS) run = run.slice(0, 1);
+      const taken = sum(run);
+      const moves = run.length && run[0] !== page.firstElementChild && taken + n <= ROWS;
       turn();
-      if (moves) { page.append(last); used = squares(last); }
+      if (moves) { page.append(...run); used = taken; }
     }
     page.append(block);
     used += n;

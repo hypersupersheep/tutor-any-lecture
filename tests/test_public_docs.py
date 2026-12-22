@@ -347,7 +347,7 @@ def test_readmes_describe_renders_and_copies(path):
         for s in ("handwritten-notes-pdf", "excalidraw-concept-map"):
             assert s in text, (name, s)
     thanks = section(path, "Acknowledgements")
-    for s in ("React", "KaTeX", "LXGW WenKai", "Patrick Hand", "Nanum Pen Script", "Xanh Mono"):
+    for s in ("React", "KaTeX", "LXGW WenKai", "Patrick Hand", "Nanum Pen Script"):
         assert s in thanks, s
     assert "THIRD_PARTY_NOTICES.md" in relative_links(section(path, "License"))
     text = read(path)

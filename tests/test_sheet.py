@@ -155,17 +155,16 @@ def test_a_sheet_that_is_not_utf8_is_one_line(tmp_path, capsys):
 # ---- the page (S2, S4, S5) ----------------------------------------------------------------
 
 
-FONTS = {
-    "Patrick Hand": "fonts/PatrickHand-Regular-latin.woff2",
-    "LXGW WenKai": "fonts/LXGWWenKai-Regular.ttf",
-    "Nanum Pen Script": "fonts/NanumPenScript-Regular-latin.woff2",
-    "Xanh Mono": "fonts/XanhMono-Regular-latin.woff2",
-}
+HAND = "fonts/PatrickHand-Regular-latin.woff2"
+HAND_EXT = "fonts/PatrickHand-Regular-latin-ext.woff2"
+WENKAI = "fonts/LXGWWenKai-Regular.ttf"
+RED_PEN = "fonts/NanumPenScript-Regular-latin.woff2"
+FONTS = {HAND: "Patrick Hand", HAND_EXT: "Patrick Hand", WENKAI: "LXGW WenKai", RED_PEN: "Nanum Pen Script"}
 
 
 @pytest.fixture
 def assets(tmp_path):
-    names = ["katex-0.16.22/katex.min.js", "katex-0.16.22/katex.min.css", *FONTS.values()]
+    names = ["katex-0.16.22/katex.min.js", "katex-0.16.22/katex.min.css", *FONTS]
     return {name: tmp_path / "资 料" / name for name in names}
 
 
@@ -203,7 +202,10 @@ def rule(page, selector):
     ("growth ([0:54](https://v.example/x?t=54))",
      ['<span class="src">(<a href="https://v.example/x?t=54">0:54</a>)</span>']),
     ("growth ([0:54](https://v.example/x?a=1&t=54), slide 2)",
-     ['<span class="src">(<a href="https://v.example/x?a=1&amp;t=54">0:54</a>, slide 2)</span>']),
+     ['<span class="src">(<a href="https://v.example/x?a=1&amp;t=54">0:54</a>,</span> <span class="src">slide 2)</span>']),
+    ("growth ([3:06](https://v.example/x?t=1,2)–[3:54](https://v.example/x?t=3), 4:18，5:03)",
+     ['<span class="src">(<a href="https://v.example/x?t=1,2">3:06</a>–<a href="https://v.example/x?t=3">3:54</a>,</span> '
+      '<span class="src">4:18，</span><span class="src">5:03)</span>']),
     ("see [the **notes**](https://v.example/n) (not a time)",
      ['<div class="row">see the <span class="em">notes</span> (not a time)</div>']),
     ("costs \\$5", ['<span class="dollar">$</span>5']),
@@ -247,11 +249,13 @@ def test_inks_have_one_meaning_each(build, assets):
     assert set(re.findall(r"#[0-9A-Fa-f]{6}\b", page)) <= set(palette.values())
     assert "http://" not in page and "https://" not in page
     assert 'font-family: "Patrick Hand", "LXGW WenKai";' in rule(page, ".page")
-    assert 'font-family: "Nanum Pen Script", "LXGW WenKai";' in rule(page, ".red")
-    assert 'font-family: "Xanh Mono", "LXGW WenKai";' in rule(page, ".src")
+    assert 'font-family: "Nanum Pen Script", "Patrick Hand", "LXGW WenKai";' in rule(page, ".red")
+    assert 'font-family: "Patrick Hand", "LXGW WenKai";' in rule(page, ".src") and "font-size" not in rule(page, ".src")
     faces = [body for s, body in rules(page) if s == "@font-face"]
     assert len(faces) == 4
-    for (family, name), body in zip(FONTS.items(), faces):
+    assert ["size-adjust: 142%;" in body for body in faces] == [False, False, False, True]
+    assert ["unicode-range: U+" in body for body in faces] == [True, True, False, False]
+    for (name, family), body in zip(FONTS.items(), faces):
         assert f'font-family: "{family}";' in body and f'src: url("{assets[name].as_uri()}");' in body
     assert f'<link rel="stylesheet" href="{assets["katex-0.16.22/katex.min.css"].as_uri()}">' in page
     assert f'<script src="{assets["katex-0.16.22/katex.min.js"].as_uri()}"></script>' in page
@@ -274,9 +278,9 @@ def test_cloze_numbers_blanks_in_source_order(build):
     text = "# T\n[[alpha]] $x=[[\\beta]]$ [[compounding]]"
     page, answers = build(text, cloze=True)
     assert answers == ["alpha", "\\beta", "compounding"]
-    assert '<span class="blank" style="width:3.0em"></span><sub class="bn">1</sub>' in page
-    assert r"\underset{\scriptscriptstyle 2}{\underline{\hspace{3.0em}}}" in page
-    assert '<span class="blank" style="width:6.6em"></span><sub class="bn">3</sub>' in page
+    assert '<span class="gap"><span class="blank" data-n="1"></span><span class="bn">1</span></span>' in page
+    assert r'<span class="m" data-line="2">x=\blank{2}</span>' in page
+    assert '<span class="gap"><span class="blank" data-n="3"></span><span class="bn">3</span></span>' in page
     before, after = page.split('<div class="answers">')
     assert before.rstrip().endswith('<div class="pagebreak"></div>')
     for answer in ("alpha", "\\beta", "compounding"):
@@ -294,14 +298,6 @@ def test_cloze_blanks_every_place_an_answer_can_stand(build):
     before, after = page.split('<div class="answers">')
     assert not [a for a in answers if a.strip("$") in before]
     assert '<div class="row">5. <span class="m" data-line="5">five5</span></div>' in after
-
-
-@pytest.mark.parametrize("answer, width", [
-    ("ab", "3.0"), ("compounding", "6.6"), ("复利计算公式", "6.0"), ("x" * 32, "12.0"),
-])
-def test_blank_width(build, answer, width):
-    page, _ = build(f"[[{answer}]]", cloze=True)
-    assert f'<span class="blank" style="width:{width}em"></span>' in page
 
 
 def test_plain_sheet_shows_answers_unmarked(build):
@@ -337,7 +333,7 @@ def test_companion_example_validates(tmp_path, assets):
     assert len(answers) >= 3
     in_formulas = re.findall(r"\$[^$\n]*\[\[(.+?)\]\][^$\n]*\$", text)
     assert in_formulas and set(in_formulas) <= set(answers)
-    assert page.count(r"\underset{\scriptscriptstyle ") == len(in_formulas)
+    assert page.count(r"\blank{") == len(in_formulas)
     for s in ("@tag", "$$", "<<", ">> "):
         assert s in text, s
     assert len([line for line in text.splitlines() if line.startswith("##")]) >= 2
@@ -352,7 +348,6 @@ PROJECTS = {
     "LXGW WenKai": ("OFL-1.1", "SIL Open Font License 1.1", "https://github.com/lxgw/LxgwWenKai"),
     "Nanum Pen Script": ("OFL-1.1", "SIL Open Font License 1.1",
                          "https://github.com/google/fonts/tree/main/ofl/nanumpenscript"),
-    "Xanh Mono": ("OFL-1.1", "SIL Open Font License 1.1", "https://github.com/google/fonts/tree/main/ofl/xanhmono"),
 }
 FACES = """AMS-Regular Caligraphic-Bold Caligraphic-Regular Fraktur-Bold Fraktur-Regular Main-Bold Main-BoldItalic
     Main-Italic Main-Regular Math-BoldItalic Math-Italic SansSerif-Bold SansSerif-Italic SansSerif-Regular
@@ -361,13 +356,13 @@ FACES = """AMS-Regular Caligraphic-Bold Caligraphic-Regular Fraktur-Bold Fraktur
 
 def test_sheet_assets_are_pinned_and_licensed():
     names = ["katex-0.16.22/katex.min.js", "katex-0.16.22/katex.min.css",
-             *(f"katex-0.16.22/fonts/KaTeX_{face}.woff2" for face in FACES), *FONTS.values()]
+             *(f"katex-0.16.22/fonts/KaTeX_{face}.woff2" for face in FACES), *FONTS]
     assert len(names) == 26
     assert list(sheet.SHEET_ASSETS) == names
     assets = [a for a in render_assets.load_manifest() if a.name in names]
     assert [a.name for a in assets] == names
     assert [a.file for a in assets] == names
-    assert [a.project for a in assets] == ["KaTeX"] * 22 + list(FONTS)
+    assert [a.project for a in assets] == ["KaTeX"] * 22 + list(FONTS.values())
     assert all(a.licence == PROJECTS[a.project][0] for a in assets)
     assert all(a.url.startswith("https://") and "xiaolai" not in a.url.lower() for a in assets)
     notices = (Path(__file__).resolve().parents[1] / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
@@ -389,8 +384,40 @@ def test_fetch_maps_each_name_to_its_cached_file(monkeypatch):
         return [Path("cache") / name for name in names]
 
     monkeypatch.setattr(render_assets, "ensure", ensure)
-    assert sheet.fetch_sheet_assets() == {name: Path("cache") / name for name in sheet.SHEET_ASSETS}
+    everything = "Łukasiewicz 复利\n>> no"
+    assert sheet.fetch_sheet_assets(everything) == {name: Path("cache") / name for name in sheet.SHEET_ASSETS}
     assert asked == [list(sheet.SHEET_ASSETS)]
+
+
+@pytest.mark.parametrize("text, fonts", [
+    ("# Growth\r\n\t★ - 1–2 “x” … £5 €6 café (3:06–3:54)\n$$x^2$$ << n\u2009y\n", [HAND]),
+    ("a >> b", [HAND]),
+    ("- plain\n>> red", [HAND, RED_PEN]),
+    ("★ >> red", [HAND, RED_PEN]),
+    ("Łukasiewicz", [HAND, HAND_EXT]),
+    ("Ł\n>> red", [HAND, HAND_EXT, RED_PEN]),
+    ("复利", [HAND, WENKAI]),
+    ("Привет", [HAND, WENKAI]),
+    ("$x_{\\text{年}}$", [HAND, WENKAI]),
+    ("a ★ in a line", [HAND, WENKAI]),
+    ("Łukasiewicz 年", [HAND, HAND_EXT, WENKAI]),
+])
+def test_a_sheet_fetches_only_the_fonts_it_needs(monkeypatch, tmp_path, text, fonts):
+    monkeypatch.setattr(render_assets, "ensure", lambda names: [tmp_path / name for name in names])
+    assets = sheet.fetch_sheet_assets(text)
+    assert list(assets) == [name for name in sheet.SHEET_ASSETS if name not in FONTS] + fonts
+    assert len(assets) == 22 + len(fonts)
+    page, _ = sheet.build_html(text, cloze=False, palette=load_palette(), assets=assets, lang="en")
+    faces = [body for selector, body in rules(page) if selector == "@font-face"]
+    assert [re.search(r'src: url\("([^"]*)"\)', body)[1] for body in faces] == [(tmp_path / n).as_uri() for n in fonts]
+
+
+def test_no_font_with_a_doubtful_three(build):
+    assert "Patrick Hand" in rule(build("x")[0], ".src")
+    root, package = Path(__file__).resolve().parents[1], Path(sheet.__file__).parent
+    for path in (package / "data" / "sheet" / "page.html", package / "sheet.py", package / "data" / "render_assets.json",
+                 root / "THIRD_PARTY_NOTICES.md", root / "README.md", root / "README.zh-CN.md"):
+        assert "xanh" not in path.read_text(encoding="utf-8").lower(), path.name
 
 
 # ---- sheet render with the browser passes replaced (A2, B2, S6) -------------------------------
@@ -414,6 +441,7 @@ class Passes:
         self.dom = dom_of("done pages=2 overflow=0")
         self.calls = []  # (the file's name, its text, the pass's flags, the timeout)
         self.fetches = 0
+        self.fetched_for = None  # the text whose assets were asked for last
 
     def __call__(self, browser, uri, extra, timeout):
         page = file_of(uri)
@@ -443,8 +471,9 @@ def chrome_path(tmp_path, monkeypatch):
 def passes(chrome_path, assets, monkeypatch):
     fake = Passes()
 
-    def fetch():
+    def fetch(text):
         fake.fetches += 1
+        fake.fetched_for = text
         return assets
 
     monkeypatch.setattr(sheet, "browser_pass", fake)
@@ -506,6 +535,9 @@ def test_render_takes_the_language_from_the_plan(unit, passes, language, heading
     assert render(unit, "--cloze") == 0
     assert f'<div class="row h2">{heading}</div>' in passes.calls[0][1]
     assert f'<html lang="{language or "en"}">' in passes.calls[0][1]
+    assert passes.fetched_for == f"{CLEAN}\n{heading}"  # the heading needs its font as the sheet's text does
+    assert render(unit) == 0
+    assert passes.fetched_for == CLEAN
 
 
 def test_a_malformed_plan_ends_the_render(unit, passes, capsys):
@@ -649,7 +681,7 @@ for arg in args:
 def fake_browser(tmp_path, assets, monkeypatch):
     """Installs the fake as CHROME_PATH; returns a function giving the arguments of each run."""
     log = tmp_path / "log.jsonl"
-    monkeypatch.setattr(sheet, "fetch_sheet_assets", lambda: assets)
+    monkeypatch.setattr(sheet, "fetch_sheet_assets", lambda text: assets)
 
     def install(sleep=0):
         path = tmp_path / "fake-chrome"
@@ -698,16 +730,23 @@ def test_browser_timeout_is_one_line(unit, fake_browser, monkeypatch, capsys):
 
 SYSTEM_FONTS = ("/System/Library/Fonts/Supplemental/Arial.ttf", "C:/Windows/Fonts/arial.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf")
+# Like KaTeX, it sets a formula as pieces that never break, and a line may end after a "+". \tall is a box of 15 mm.
 KATEX_STUB = r"""window.katex = {render: (tex, el) => {
   if (tex.includes("\\bad")) throw new Error("Undefined control sequence");
-  el.textContent = tex;
+  el.textContent = "";
+  for (const piece of tex.split(/(?<=\+)/)) {
+    const base = el.appendChild(document.createElement("span"));
+    base.textContent = piece;
+    base.style.cssText = "display: inline-block; white-space: nowrap";
+  }
+  if (tex === "\\tall") el.style.cssText = "box-sizing: border-box; height: 15mm";
 }};
 """
 
 
 @pytest.fixture
 def real_browser(tmp_path, monkeypatch):
-    """The installed browser with a stub KaTeX and one system font for all four; returns the asset map."""
+    """The installed browser with a stub KaTeX and one system font for all; returns the asset map."""
     if headless.find_browser() is None:
         pytest.skip("no Chromium-family browser")
     font = next((path for path in SYSTEM_FONTS if Path(path).is_file()), None)
@@ -718,10 +757,10 @@ def real_browser(tmp_path, monkeypatch):
     files = {sheet.KATEX_JS: folder / "katex.min.js", sheet.KATEX_CSS: folder / "katex.min.css"}
     files[sheet.KATEX_JS].write_text(KATEX_STUB, encoding="utf-8", newline="\n")
     files[sheet.KATEX_CSS].write_text("", encoding="utf-8")
-    for name in FONTS.values():
+    for name in FONTS:
         files[name] = folder / Path(name).name
         shutil.copyfile(font, files[name])
-    monkeypatch.setattr(sheet, "fetch_sheet_assets", lambda: files)
+    monkeypatch.setattr(sheet, "fetch_sheet_assets", lambda text: files)
     return files
 
 
@@ -767,7 +806,7 @@ def test_real_browser_reports_a_bad_formula_at_once(unit, real_browser, capsys):
 
 
 def test_real_browser_reports_a_font_that_did_not_load(unit, real_browser, capsys):
-    for name in FONTS.values():
+    for name in FONTS:
         real_browser[name].write_bytes(b"not a font")
     assert render(unit) == 1
     err = capsys.readouterr().err
@@ -846,3 +885,170 @@ def test_real_browser_counts_a_formula_that_stays_too_wide(unit, real_browser, c
     captured = capsys.readouterr()
     assert json.loads(captured.out)["overflow"] == 1
     assert captured.err.startswith("review-sheet.md: 1 display formula(s) wider than the line even at 60%")
+
+
+# ---- what the finished page looks like: positions read from it, not from its source ---------------------
+
+
+def look(tmp_path, files, text, script, cloze=False):
+    """The value of the JavaScript function body ``script`` on the finished page, the one that is printed."""
+    def dump(name, page):
+        path = tmp_path / name
+        path.write_text(page, encoding="utf-8", newline="\n")
+        return sheet.browser_pass(headless.find_browser(), path.as_uri(), ["--dump-dom"], 60)
+
+    page, _ = sheet.build_html(text, cloze=cloze, palette=load_palette(), assets=files, lang="en")
+    dom = dump("look-1.html", page)
+    assert '<div id="status">done ' in dom
+    probe = """<script>
+const all = (selector, root = document) => [...root.querySelectorAll(selector)];
+const box = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+const size = (el) => parseFloat(getComputedStyle(el).fontSize);
+Promise.all([...document.fonts].map((face) => face.load())).then(() => {
+  document.getElementById("status").textContent = JSON.stringify((() => { %s })());
+});
+</script></body>""" % script
+    dom = dump("look-2.html", sheet._print_page(dom).replace("</body>", probe))
+    return json.loads(html.unescape(re.search(r'<div id="status">(.*?)</div>', dom, re.DOTALL)[1]))
+
+
+def shifted(tail, count=60):
+    """Lines whose ``tail`` starts a little further right each time, so that it meets the line's end everywhere."""
+    return "".join(f"- {'n ' * k}{tail}\n" for k in range(count))
+
+
+def test_a_time_range_never_breaks(tmp_path, real_browser):
+    text = shifted("(3:06–3:54, 1:05:03–1:05:51, slide 12)")
+    rows = look(tmp_path, real_browser, text, """return all(".li").map((li) => all(".src", li).map(
+        (part) => [part.textContent, part.getClientRects().length, part.getBoundingClientRect().top]));""")
+    assert len(rows) == 60
+    for row in rows:
+        assert [(part, lines) for part, lines, _ in row] == [("(3:06–3:54,", 1), ("1:05:03–1:05:51,", 1), ("slide 12)", 1)]
+    # it does break between two parts, after either comma
+    assert any(a[2] < b[2] for a, b, _ in rows) and any(b[2] < c[2] for _, b, c in rows)
+
+
+BLANKS = """return all(".gap").map((gap) => {
+  const [blank, number] = gap.children, line = blank.getBoundingClientRect(), n = box(number);
+  return {n: number.textContent, width: line.width / size(gap), apart: (n.left - line.right) / size(gap),
+          size: size(number) / size(gap), beside: n.top < line.bottom && line.bottom < n.bottom + 1,
+          answer: (() => {
+            const row = all(".answers .row:not(.h2)")[number.textContent - 1], r = document.createRange();
+            r.setStart(row.firstChild, number.textContent.length + 2);
+            r.setEndAfter(row.lastChild);
+            return r.getBoundingClientRect().width / size(row);
+          })()};
+});"""
+
+
+def test_a_blank_keeps_its_number(tmp_path, real_browser):
+    text = shifted("[[compounding]], and") + "# [[of]] a title\n## [[deposits]]\n>> **[[a word]]**\n[[a $x+y$ b]]\n"
+    blanks = look(tmp_path, real_browser, text, BLANKS, cloze=True)
+    assert [blank["n"] for blank in blanks] == [str(n) for n in range(1, 65)]
+    for blank in blanks:
+        assert blank["beside"], blank
+        assert blank["apart"] == pytest.approx(0.15, abs=0.02), blank
+        assert blank["size"] == pytest.approx(0.62, abs=0.01), blank
+        assert blank["width"] >= 2.19, blank
+        # the answer as it would stand in that line: in the red pen, which is set at 142%, it is wider than in the list
+        answer = blank["answer"] * (1.42 if blank["n"] == "63" else 1)
+        assert blank["width"] < 2.21 or answer - 0.02 <= blank["width"] <= 1.25 * answer, blank
+    assert blanks[60]["width"] == pytest.approx(2.2, abs=0.01)
+
+
+def test_a_blank_longer_than_a_line_stays_in_the_column(tmp_path, real_browser):
+    text = f"- [[{'long ' * 40}answer]] end\n"
+    [[number, end]] = look(tmp_path, real_browser, text, """return all(".gap").map((gap) =>
+        [box(gap).right, gap.closest(".li").getBoundingClientRect().right]);""", cloze=True)
+    assert number <= end
+
+
+@pytest.fixture
+def pinned(real_browser):
+    """The pinned KaTeX and fonts, where this machine has them cached; nothing is fetched."""
+    manifest = {asset.name: asset for asset in render_assets.load_manifest()}
+    if not all(render_assets.is_cached(manifest[name]) for name in sheet.SHEET_ASSETS):
+        pytest.skip("the pinned KaTeX and fonts are not all cached on this machine")
+    return {name: render_assets.cache_dir() / manifest[name].file for name in sheet.SHEET_ASSETS}
+
+
+def test_a_blank_in_a_formula_is_like_one_in_text(tmp_path, pinned):
+    text = "$$P[[(1+r)^n]]$$\nso $x^{[[k]]}$ and $\\frac{1}{[[1+r+r^2+r^3]]}$\n"
+    blanks = look(tmp_path, pinned, text, """return all(".m .bn").map((number) => {
+      const m = number.closest(".m"), row = size(m), n = box(number);
+      const lines = all(".rule", m).map((rule) => rule.getBoundingClientRect()).filter((r) => r.width);
+      const line = lines[all(".bn", m).indexOf(number)];
+      const answer = all(".answers .row .m .katex-html")[number.textContent - 1];
+      return {width: line.width / row, answer: box(answer).width / row, height: line.height / row,
+              apart: (n.left - line.right) / row, size: size(number) / row, beside: n.top < line.bottom && line.bottom < n.bottom + 1};
+    });""", cloze=True)
+    assert len(blanks) == 3
+    for blank in blanks:
+        assert blank["beside"], blank
+        assert blank["apart"] == pytest.approx(0.15, abs=0.03), blank
+        assert blank["size"] == pytest.approx(0.62, abs=0.01), blank
+        assert blank["height"] < 0.1, blank
+    assert blanks[0]["answer"] - 0.02 <= blanks[0]["width"] <= 1.25 * blanks[0]["answer"]
+    assert blanks[1]["width"] == pytest.approx(2.2 * 1.21, abs=0.03)  # an em of a formula is 1.21 em of the text
+    assert 0.5 * blanks[2]["answer"] <= blanks[2]["width"] <= 0.7 * blanks[2]["answer"]  # a small fraction's size and spaces
+
+
+def test_a_star_keeps_its_dash(tmp_path, real_browser):
+    text = f"★ - {'item ' * 40}\n- item\n★ item\n"
+    marks = look(tmp_path, real_browser, text, """return all(".row:not(:empty)").map((row) => ["::before", "::after"].map((which) => {
+      const style = getComputedStyle(row, which);
+      return style.content === "none" ? null : [JSON.parse(style.content), Math.sign(parseFloat(style.left)), parseFloat(style.top)];
+    }));""")
+    assert marks == [[["★", -1, 0], ["–", 1, 0]], [None, ["–", 1, 0]], [["★", -1, 0], None]]
+
+
+@pytest.mark.parametrize("rows", [25, 26])  # a page holds 27 lines: the empty one is the last, or has no room
+def test_a_heading_goes_with_its_block_over_an_empty_line(unit, real_browser, capsys, rows):
+    write_sheet(unit, "\n".join(f"- row{n:03d}" for n in range(rows)) + "\n## Late\n\nafter\n")
+    assert render(unit) == 0
+    _, texts, _ = read_pdf(json.loads(capsys.readouterr().out)["path"])
+    assert len(texts) == 2
+    assert f"row{rows - 1:03d}" in texts[0] and "Late" not in texts[0]
+    assert texts[1].split()[:2] == ["Late", "after"]
+
+
+def test_a_heading_goes_with_a_long_box_over_an_empty_line(unit, real_browser, capsys):
+    box = [f"in{n:03d}" for n in range(40)]
+    write_sheet(unit, "before\n## Late\n\n::: Box\n" + "\n".join(box) + "\n:::\nafter\n")
+    assert render(unit) == 0
+    _, texts, _ = read_pdf(json.loads(capsys.readouterr().out)["path"])
+    pages = [text.split()[:-3] for text in texts]  # without the page's number, "2 / 3"
+    assert pages[0] == ["before"] and pages[1][:3] == ["Late", "Box", "in000"]
+    assert sum(pages, []) == ["before", "Late", "Box", *box, "after"]
+
+
+def test_a_heading_goes_with_a_block_that_leaves_no_room_for_the_empty_line(unit, real_browser, capsys):
+    words = tokens("w", 26)  # 52 squares; with the heading's two the page is full
+    write_sheet(unit, "before\n## Late\n\n" + " ".join(words) + "\n")
+    assert render(unit) == 0
+    _, texts, _ = read_pdf(json.loads(capsys.readouterr().out)["path"])
+    assert [text.split()[:-3] for text in texts] == [["before"], ["Late", *words]]
+
+
+@pytest.mark.parametrize("line, overflow", [
+    (f"- so ${'x' * 300}$ ends", 1),
+    (f"!! ${'x' * 300}$", 1),
+    (f"$$a$$ << ${'x' * 300}$", 1),
+    (f"- so ${'x + ' * 100}x$ ends", 0),
+    (f"- {'so ' * 30}${'x' * 30}$ ends", 0),
+])
+def test_a_long_inline_formula_counts(unit, real_browser, capsys, line, overflow):
+    write_sheet(unit, f"# T\n{line}\n")
+    assert render(unit) == 0
+    assert json.loads(capsys.readouterr().out)["overflow"] == overflow
+
+
+def test_two_boxes_do_not_share_a_border(tmp_path, real_browser):
+    text = "!! one\n!! two\n::: three\n:::\n:::\nfour\n:::\n$$\\tall$$\n$$\\tall$$\n!! five\n"
+    boxes = look(tmp_path, real_browser, text, """return all(".pitfall, .dash, .d").map((el) => {
+      const r = el.getBoundingClientRect(), border = getComputedStyle(el, "::after"), em = size(document.querySelector(".page"));
+      const [top, bottom] = el.matches(".d") ? [0, 0] : [parseFloat(border.top), parseFloat(border.bottom)];
+      return [(r.top + top) / em, (r.bottom - bottom) / em];
+    });""")
+    assert len(boxes) == 7
+    assert all(lower[0] - upper[1] >= 0.3 for upper, lower in zip(boxes, boxes[1:]))

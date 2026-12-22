@@ -198,7 +198,7 @@ Route C: run `git pull` in the checkout, then the installer again (`bash install
 - [mlx-whisper](https://github.com/ml-explore/mlx-examples) and [faster-whisper](https://github.com/SYSTRAN/faster-whisper), for speech recognition.
 - [anki-card-forge](https://github.com/FrostySL/anki-card-forge), from which the card rules are adapted; its notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - The [Agent Skills](https://github.com/anthropics/skills) format.
-- For the extras: [mlx-audio](https://github.com/Blaizzy/mlx-audio) with Qwen3-TTS, [Excalidraw](https://github.com/excalidraw/excalidraw), [React](https://github.com/facebook/react), [KaTeX](https://katex.org), and the fonts LXGW WenKai, Patrick Hand, Nanum Pen Script and Xanh Mono, which the renders fetch once; their notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- For the extras: [mlx-audio](https://github.com/Blaizzy/mlx-audio) with Qwen3-TTS, [Excalidraw](https://github.com/excalidraw/excalidraw), [React](https://github.com/facebook/react), [KaTeX](https://katex.org), and the fonts LXGW WenKai, Patrick Hand and Nanum Pen Script, which the renders fetch once; their notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## License
 

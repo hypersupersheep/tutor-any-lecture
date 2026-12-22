@@ -198,7 +198,7 @@ x64 的 Windows;用 Windows PowerShell 5.1 或 PowerShell 7 运行 `install.ps1`
 - 语音识别用的 [mlx-whisper](https://github.com/ml-explore/mlx-examples) 和 [faster-whisper](https://github.com/SYSTRAN/faster-whisper)。
 - [anki-card-forge](https://github.com/FrostySL/anki-card-forge),卡片规则改编自它;它的许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - [Agent Skills](https://github.com/anthropics/skills) 格式。
-- 附加产出用到的 [mlx-audio](https://github.com/Blaizzy/mlx-audio) 和 Qwen3-TTS、[Excalidraw](https://github.com/excalidraw/excalidraw)、[React](https://github.com/facebook/react)、[KaTeX](https://katex.org),以及 LXGW WenKai、Patrick Hand、Nanum Pen Script 和 Xanh Mono 字体,渲染时只下载一次;它们的许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 附加产出用到的 [mlx-audio](https://github.com/Blaizzy/mlx-audio) 和 Qwen3-TTS、[Excalidraw](https://github.com/excalidraw/excalidraw)、[React](https://github.com/facebook/react)、[KaTeX](https://katex.org),以及 LXGW WenKai、Patrick Hand 和 Nanum Pen Script 字体,渲染时只下载一次;它们的许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 许可
 
