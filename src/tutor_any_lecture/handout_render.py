@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import re
 import sys
+import unicodedata
+from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +23,8 @@ from . import handout_page, headless, render_assets
 from .checks import CheckResult
 from .conceptmap import load_map
 from .handout import Handout, Problem, read_handout
-from .handout_checks import HANDOUT, validate_unit
+from .handout_checks import HANDOUT, characters_without_font, validate_unit
+from .markup import numbered_lines
 from .plan import read_text
 from .profile import load_profile
 from .sheet import BROWSER_TIMEOUT_S
@@ -134,6 +138,51 @@ def _print_pdf(browser: str, measured: Measured, folder: Path) -> Path:
     return pdf
 
 
+# ---- the characters of the PDF ----------------------------------------------------------
+
+# How the names of the pinned fonts begin inside a PDF, after the prefix of a subset.
+PINNED_FONTS = ("KaTeX_", "Literata", "InstrumentSans", "LibertinusSerif", "FiraSans", "FiraMono", "NanumPen",
+                "NotoSansSC", "NotoSerifSC")
+_SUBSET_RE = re.compile(r"[A-Z]{6}\+")
+
+
+def _printed_characters(pdf: Path) -> list[tuple[str, str]]:
+    """Every character of ``pdf`` with the name of its font; none when the PDF cannot be read back."""
+    import pdfplumber
+
+    disabled = logging.root.manager.disable
+    logging.disable()  # pdfminer logs what it finds odd about a font, and an unhandled line goes to stderr
+    try:
+        with pdfplumber.open(pdf) as doc:
+            return [(char["text"], char["fontname"]) for page in doc.pages for char in page.chars]
+    except Exception:  # pdfplumber and pdfminer raise many unrelated types; the PDF itself is good
+        return []
+    finally:
+        logging.disable(disabled)
+
+
+def _is_foreign(char: str, font: str) -> bool:
+    return (len(char) == 1 and not char.isspace() and unicodedata.category(char) not in ("Cc", "Cf")
+            and not _SUBSET_RE.sub("", font, count=1).startswith(PINNED_FONTS))
+
+
+def foreign_characters(chars: Iterable[tuple[str, str]], text: str, known: Iterable[str]) -> str | None:
+    """The warning about the characters that a font of this computer printed, None when there are none.
+
+    ``chars`` are those of the PDF, each with its font's name, ``text`` is handout.md, and ``known`` holds the
+    characters that the check ``characters`` has already named or counted."""
+    foreign = sorted({char for char, font in chars if _is_foreign(char, font)} - set(known))
+    if not foreign:
+        return None
+    lines = [(n, unicodedata.normalize("NFC", line)) for n, line in numbered_lines(text)]
+    named = []
+    for char in foreign:
+        where = next((f", line {n}" for n, words in lines if char in words), "")
+        named.append(f"'{char}' (U+{ord(char):04X}{where})")
+    return ("these characters are in none of the handout's fonts, and a font of this computer prints them: "
+            + ", ".join(named))
+
+
 # ---- the command ------------------------------------------------------------------------
 
 
@@ -169,14 +218,19 @@ def render_handout(unit: Path, theme: str | None, force: bool, results: list[Che
     if browser is None:
         raise headless.BrowserMissing()
     theme = theme or load_profile().handout_theme
-    doc, _ = read_handout(read_text(paths.handout, HANDOUT))
-    page = _build(doc, load_map(paths.map) if paths.map.exists() else None, paths.root, theme)
+    text = read_text(paths.handout, HANDOUT)
+    doc, _ = read_handout(text)
+    m = load_map(paths.map) if paths.map.exists() else None
+    page = _build(doc, m, paths.root, theme)
     with headless.temp_folder() as work:
         measured = measure(browser, page, work, BROWSER_TIMEOUT_S)
         results += [*_layout("FAIL", measured.problems), *_layout("WARN", measured.warnings)]
         if measured.problems:
             return None
         pdf = _print_pdf(browser, measured, work)
+        foreign = foreign_characters(_printed_characters(pdf), text, characters_without_font(doc, text, m))
+        if foreign:
+            results.append(CheckResult("fonts", "WARN", [foreign]))
         try:
             headless.replace_file(pdf, target)
         except OSError as e:

@@ -1,15 +1,19 @@
 """``handout render``: its order, what it refuses and the PDF it writes. No test here uses the network."""
+import ctypes
 import hashlib
 import html
 import json
+import logging
+import shutil
 import socket
 import urllib.parse
 import urllib.request
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
-from tutor_any_lecture import handout_render, headless, render_assets
+from tutor_any_lecture import handout_page, handout_render, headless, render_assets, sheet
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.config import config_dir
 from tutor_any_lecture.unit import UnitPaths
@@ -386,3 +390,170 @@ def test_render_prints_one_json_line(unit, passes, capsys):
     target = unit / "handout.pdf"
     assert target.is_absolute() and target.is_file()
     assert json.loads(captured.out) == {"path": str(target), "pages": 3, "theme": "ink", "warnings": 0}
+
+
+# ---- characters that no pinned font holds (G1) ------------------------------------------
+
+
+def test_foreign_characters_are_named_once():
+    text = "# T\n" * 11 + "$\\text{λ}$\n$λ$\n"
+    chars = [("☃", "AAAAAA+Times-Roman"), ("λ", "BAAAAA+Times-Roman"), ("λ", "Times-Roman"), ("λ", "CAAAAA+Helvetica"),
+             ("e", "DAAAAA+KaTeX_Main-Regular"), ("e", "EAAAAA+Literata-Regular"), ("用", "NotoSansSC-Regular"),
+             (" ", "Times-Roman"), ("\u00a0", "Times-Roman"), ("\x00", "Times-Roman"), ("\u200b", "Times-Roman"),
+             ("fi", "Times-Roman"), ("(cid:3)", "Times-Roman"), ("", "Times-Roman")]
+    assert handout_render.foreign_characters(chars, text, set()) == (
+        "these characters are in none of the handout's fonts, and a font of this computer prints them: "
+        "'λ' (U+03BB, line 12), '☃' (U+2603)")
+    assert handout_render.foreign_characters(chars, text, {"λ", "☃"}) is None
+    assert handout_render.foreign_characters(chars, text, {"λ"}).endswith(" prints them: '☃' (U+2603)")
+    pinned = ["KaTeX_AMS-Regular", "Literata-Italic", "InstrumentSans-SemiBold", "LibertinusSerif-Regular",
+              "FiraSans-Regular", "FiraMono-Regular", "NanumPen", "NotoSansSC-Regular", "NotoSerifSCExtraLight-Regular"]
+    for font in pinned:
+        assert handout_render.foreign_characters([("☃", font), ("☃", f"ABCDEF+{font}")], text, set()) is None
+    assert handout_render.foreign_characters([("☃", "MyLiterata")], text, set()) is not None
+
+
+class Characters:
+    """A stand-in for what ``pdfplumber.open`` gives: a PDF of one page with these characters."""
+
+    def __init__(self, *characters):
+        self.pages = [self]
+        self.chars = [{"text": text, "fontname": "AAAAAA+Times-Roman"} for text in characters]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *raised):
+        pass
+
+    def close(self):
+        pass
+
+
+def test_what_the_check_of_the_characters_says_is_not_said_again(unit, passes, monkeypatch, capsys):
+    import pdfplumber
+
+    six = "☀☁☂☃☄★"  # the check names five of them and counts the sixth
+    write_handout(unit, CLEAN + f"!! note {six} and $\\text{{☎}}$\n")
+    monkeypatch.setattr(pdfplumber, "open", lambda path: Characters(*six, "☎"))
+    assert render(unit) == 0
+    captured = capsys.readouterr()
+    lines = captured.err.splitlines()
+    assert lines[0] == "WARN characters" and lines[6] == "  and 1 more"
+    assert lines[7:] == ["WARN fonts", "  these characters are in none of the handout's fonts, and a font of this "
+                                       "computer prints them: '☎' (U+260E, line 9)"]
+    assert json.loads(captured.out)["warnings"] == 7
+
+
+def test_reading_back_never_stops_a_render(unit, passes, monkeypatch, capsys):
+    import pdfplumber
+
+    def broken(path):
+        raise KeyError("Font")
+
+    def odd(path):
+        logging.getLogger("pdfminer.pdffont").warning("Could not get FontBBox")
+        return Characters()
+
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])  # pytest's own would keep the line from stderr
+    for reader in (broken, odd):
+        monkeypatch.setattr(pdfplumber, "open", reader)
+        assert render(unit, "--force") == 0
+        captured = capsys.readouterr()
+        assert captured.err == "" and json.loads(captured.out)["warnings"] == 0
+    logging.getLogger("pdfminer.pdffont").warning("heard again")
+    assert capsys.readouterr().err == "heard again\n"
+
+
+# ---- a real browser with a stub font, where one is installed (B1) -----------------------
+
+SYSTEM_FONTS = ("/System/Library/Fonts/Supplemental/Arial.ttf", "C:/Windows/Fonts/arial.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf")
+KATEX_STUB = "window.katex = {render: (tex, el) => { el.textContent = tex; }};\n"
+
+
+@pytest.fixture
+def real_browser(tmp_path, tmp_cfg, monkeypatch):
+    """The installed browser, a stub KaTeX and one system font for every face, all of them "cached"."""
+    if headless.find_browser() is None:
+        pytest.skip("no Chromium-family browser")
+    font = next((path for path in SYSTEM_FONTS if Path(path).is_file()), None)
+    if font is None:
+        pytest.skip("none of the system fonts this test knows is installed")
+    folder = tmp_path / "资 料"
+    folder.mkdir()
+    files = {sheet.KATEX_JS: folder / "katex.min.js", sheet.KATEX_CSS: folder / "katex.min.css"}
+    files[sheet.KATEX_JS].write_text(KATEX_STUB, encoding="utf-8", newline="\n")
+    files[sheet.KATEX_CSS].write_text("", encoding="utf-8")
+    for name in (sheet.RED_PEN, *handout_page.HANDOUT_FONTS):
+        files[name] = folder / Path(name).name
+        shutil.copyfile(font, files[name])
+    monkeypatch.setattr(render_assets, "ensure", lambda names: [files.get(name, folder / name) for name in names])
+    monkeypatch.setattr(render_assets, "is_cached", lambda asset: True)
+    monkeypatch.setattr(handout_render, "PINNED_FONTS", (*handout_render.PINNED_FONTS, "Arial", "DejaVuSans"))
+
+
+MAP = {"nodes": [{"id": "a", "label": "Set", "type": "definition", "order": 1},
+                 {"id": "b", "label": "Union", "type": "definition", "order": 2}],
+       "edges": [{"from": "a", "to": "b", "verb": "joins"}]}
+MAPPED = """@label Lecture 1
+# Growth (slides 1-9)
+
+@map
+a b
+
+## The first page (slides 1-4)
+
+::: definition Set {#a}
+A *set* is a collection of things.
+:::
+
+## The second page (slides 5-9)
+
+::: definition Union {#b}
+It holds what is in one of them; see [the set](#a).
+:::
+"""
+
+
+def page_links(doc, number):
+    """The pages that the links of page ``number`` lead to, from the left to the right."""
+    import pypdfium2.raw as raw
+
+    page, found, position, link = doc[number], [], ctypes.c_int(0), raw.FPDF_LINK()
+    while raw.FPDFLink_Enumerate(page.raw, ctypes.byref(position), ctypes.byref(link)):
+        area = raw.FS_RECTF()
+        assert raw.FPDFLink_GetAnnotRect(link, ctypes.byref(area))
+        found.append((area.left, raw.FPDFDest_GetDestPageIndex(doc.raw, raw.FPDFLink_GetDest(doc.raw, link))))
+    return [target for _, target in sorted(found)]
+
+
+@pytest.mark.parametrize("theme", ["ink", "pens"])
+def test_real_browser_prints_a_handout(unit, real_browser, capsys, theme):
+    import pypdfium2
+
+    write_handout(unit, MAPPED)
+    UnitPaths(unit).map.write_text(json.dumps(MAP), encoding="utf-8", newline="\n")
+    assert render(unit, "--theme", theme) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert json.loads(captured.out) == {"path": str(unit / "handout.pdf"), "pages": 3, "theme": theme, "warnings": 0}
+    with closing(pypdfium2.PdfDocument(unit / "handout.pdf")) as doc:
+        assert len(doc) == 3
+        for size in map(doc.get_page_size, range(3)):
+            assert [length / 72 * 25.4 for length in size] == pytest.approx([297, 210], abs=0.5)
+        outline = [(entry.get_title(), entry.get_dest().get_index()) for entry in doc.get_toc()]
+        assert outline == [("Growth", 0), ("The first page", 1), ("The second page", 2)]
+        assert [page_links(doc, number) for number in range(3)] == [[1, 2], [], [1]]
+        assert "A set is a collection of things." in doc[1].get_textpage().get_text_range()
+
+
+def test_real_browser_refuses_an_overfull_page(unit, real_browser, capsys):
+    blocks = "".join(f"::: definition Set {n}\nA *set* is a collection of things.\n:::\n" for n in range(14))
+    write_handout(unit, f"@label Lecture 1\n# Growth (slides 1-9)\n\n## A page (slides 1-9)\n\n{blocks}")
+    assert render(unit) == 1
+    captured = capsys.readouterr()
+    name, detail = captured.err.splitlines()
+    assert captured.out == "" and name == "FAIL layout"
+    assert detail.startswith("  line 4: ") and " too tall" in detail
+    assert pdfs(unit) == []

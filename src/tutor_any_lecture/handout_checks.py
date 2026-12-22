@@ -298,10 +298,11 @@ def _font_sets() -> dict[str, set[int]]:
     return {name: code_points(ranges) for name, ranges in json.loads(path.read_text(encoding="utf-8")).items()}
 
 
-def _check_characters(doc: Handout, text: str, m: dict | None) -> tuple[list[Problem], list[Problem], int]:
-    """Warn of the characters that no pinned font holds, and count those past the first five.
+def characters_without_font(doc: Handout, text: str, m: dict | None) -> dict[str, int]:
+    """The characters outside formulas and figures that no pinned font holds, each with the first line that has it.
 
-    ``text`` is the whole file, ``m`` the unit's map.json when it can be read."""
+    Those that only the map has come first, with 0. ``text`` is the whole file, ``m`` the unit's map.json when it
+    can be read."""
     fonts = _font_sets()
     of_map = [node["label"] for node in m["nodes"]] + [edge.get("verb") for edge in m["edges"]] if m else []
     of_map = [unicodedata.normalize("NFC", words) for words in of_map if isinstance(words, str)]
@@ -318,12 +319,17 @@ def _check_characters(doc: Handout, text: str, m: dict | None) -> tuple[list[Pro
             if ord(c) not in known and not c.isspace():
                 first.setdefault(c, line)
     only_in_map = {c: 0 for words in of_map for c in words if ord(c) not in held and not c.isspace() and c not in first}
-    warnings = []
-    for c, line in [*only_in_map.items(), *first.items()][:SHOWN_CHARACTERS]:
+    return {**only_in_map, **first}
+
+
+def _check_characters(doc: Handout, text: str, m: dict | None) -> tuple[list[Problem], list[Problem], int]:
+    """Warn of the characters that no pinned font holds, and count those past the first five."""
+    found, warnings = characters_without_font(doc, text, m), []
+    for c, line in list(found.items())[:SHOWN_CHARACTERS]:
         hint = "write it as a formula ($...$)" if ord(c) in _IN_FORMULAS else "a system font will print it"
         where = "" if line else "map.json: "
         warnings.append(Problem(line, f"{where}'{c}' (U+{ord(c):04X}) is in none of the handout's fonts; {hint}"))
-    return [], warnings, len(only_in_map) + len(first) - len(warnings)
+    return [], warnings, len(found) - len(warnings)
 
 
 def _words(raw: str) -> int:
