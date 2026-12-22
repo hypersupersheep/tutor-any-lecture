@@ -105,30 +105,55 @@ def _pieces(text: str) -> list[tuple[str, str]]:
     return runs
 
 
-def wrap(text: str, limit: float, size: float) -> list[str]:
-    """Greedy lines no wider than ``limit`` (see ``text_width``), breaking at spaces and next to wide characters.
+def _cut(run: str, limit: float, size: float) -> list[str]:
+    """A run in pieces no wider than ``limit``, each as wide as fits.
 
-    Whitespace runs collapse to one space. A run without a break point that is wider than
-    ``limit`` starts a new line and is split between characters, each piece as wide as fits.
+    A last piece of one or two characters takes some of the piece before it until it holds three, if three fit."""
+    pieces = [run[:1]]
+    for ch in run[1:]:
+        if text_width(pieces[-1] + ch, size) > limit:
+            pieces.append("")
+        pieces[-1] += ch
+    if len(pieces) > 1 and len(pieces[-1]) < 3 and text_width(run[-3:], size) <= limit:
+        moved = 3 - len(pieces[-1])
+        pieces[-2:] = [pieces[-2][:-moved], run[-3:]]
+    return pieces
+
+
+def _balance(lines: tuple[tuple[str, int], ...]) -> tuple:
+    """The sort key of one way to break a text, lines with their widths: the least one is the best.
+
+    The fewest lines; then a last line of more than two characters; then the narrowest widest line, the
+    narrowest second widest, and so on; then the longer lines first."""
+    widths = [width for _, width in lines]
+    stray = len(lines[-1][0].replace(" ", "")) <= 2
+    return len(lines), stray, sorted(widths, reverse=True), [-width for width in widths]
+
+
+def wrap(text: str, limit: float, size: float) -> list[str]:
+    """Balanced lines no wider than ``limit`` (see ``text_width``), breaking at spaces and next to wide characters.
+
+    Whitespace runs collapse to one space. ``_balance`` says which breaks are chosen. A run without a
+    break point that is wider than ``limit`` is cut between characters first (``_cut``), and its pieces
+    are then runs like any other. There is no dictionary, so a Chinese word may be split.
     """
-    lines: list[str] = []
-    line = ""
-    for before, run in _pieces(text):
-        joined = line + before + run if line else run
-        if text_width(joined, size) <= limit:
-            line = joined
-            continue
-        if line:
-            lines.append(line)
+    runs = [(before if k == 0 else "", piece)
+            for before, run in _pieces(text) for k, piece in enumerate(_cut(run, limit, size))]
+    # best[i] is the best way to break what starts at run i. Whatever the first line is, the best rest
+    # after it makes the best whole, so one result for each start is enough.
+    best: list[tuple[tuple[str, int], ...]] = [()] * (len(runs) + 1)
+    for start in reversed(range(len(runs))):
+        choices = []
         line = ""
-        for ch in run:
-            if line and text_width(line + ch, size) > limit:
-                lines.append(line)
-                line = ""
-            line += ch
-    if line:
-        lines.append(line)
-    return lines
+        for end in range(start, len(runs)):
+            before, run = runs[end]
+            line = line + before + run if line else run
+            if end > start and text_width(line, size) > limit:
+                break
+            units = sum(5 if _wide(ch) else 3 for ch in line)  # whole numbers, so that a tie is a tie everywhere
+            choices.append(((line, units), *best[end + 1]))
+        best[start] = min(choices, key=_balance)
+    return [line for line, _ in best[0]]
 
 
 class _Text:
