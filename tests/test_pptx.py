@@ -273,6 +273,85 @@ def test_broken_smartart_does_not_stop_the_deck(tmp_path, related):
     tree = shape([["Steps"]]) + smartart("rId7") + shape([["After"]])
     pages = extract_pptx(make_pptx(tmp_path, [tree, "Summary"], related={1: related}), tmp_path / "unit")
     assert [p.text for p in pages] == ["Steps\nAfter", "Summary"]
+    assert [p.unread for p in pages] == [{"pictures": 0, "charts": 0, "objects": 1}, None]
+
+
+def blip(rel_id):
+    return f'<a:blip r:embed="{rel_id}"/>' if rel_id else "<a:blip/>"
+
+
+def picture(rel_id, media=""):
+    # local helper: one p:pic; ``media`` stands in its p:nvPr
+    return (
+        f'<p:pic><p:nvPicPr><p:cNvPr id="40" name="p"/><p:cNvPicPr/><p:nvPr>{media}</p:nvPr></p:nvPicPr>'
+        f"<p:blipFill>{blip(rel_id)}<a:stretch/></p:blipFill><p:spPr/></p:pic>"
+    )
+
+
+def group(content):
+    return ('<p:grpSp><p:nvGrpSpPr><p:cNvPr id="20" name="g"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>'
+            f"{content}</p:grpSp>")
+
+
+def alternate(choice, fallback):
+    return (f'<mc:AlternateContent><mc:Choice Requires="v">{choice}</mc:Choice>'
+            f"<mc:Fallback>{fallback}</mc:Fallback></mc:AlternateContent>")
+
+
+CHART = frame('<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId90"/>')
+
+
+def image(rel_id, name):
+    # local helper: one ``related`` entry, an image part
+    return (rel_id, "image", f"ppt/media/{name}", b"image bytes of " + name.encode("ascii"))
+
+
+def test_left_out_content_is_counted(tmp_path):
+    filled = shape([["Filled"]]).replace("<p:spPr/>", f"<p:spPr><a:blipFill>{blip('rId13')}</a:blipFill></p:spPr>")
+    assert "a:blipFill" in filled
+    ole = '<p:oleObj progId="Equation.3" r:id="rId91">{}</p:oleObj>'
+    tree = "".join([
+        shape([["Results"]]),
+        picture("rId11"),
+        group(picture("rId12")),
+        filled,
+        picture("rId14", '<a:audioFile r:link="rId15"/>'),
+        CHART,
+        frame(alternate(ole.format("<p:embed/>"), ole.format("<p:embed/>" + picture("rId16")))),
+        alternate('<p:contentPart r:id="rId17"/>', picture("rId18")),
+        frame('<a:tbl><a:tr h="1"><a:tc><a:txBody><a:bodyPr/><a:p>' + a_run("Year")
+              + "</a:p></a:txBody></a:tc></a:tr></a:tbl>"),
+    ])
+    related = [image(f"rId{k}", f"image{k}.png") for k in (11, 12, 13, 14, 16, 18)]
+    unit = tmp_path / "unit"
+    [page] = extract_pptx(make_pptx(tmp_path, [tree], related={1: related}), unit)
+    assert page.text == "Results\nFilled\nYear"
+    assert page.unread == {"pictures": 3, "charts": 1, "objects": 2}
+    [stored] = json.loads(UnitPaths(unit).pages.read_text(encoding="utf-8"))
+    assert stored["unread"] == page.unread
+    assert load_pages(unit) == [page]
+
+
+def test_repeated_pictures_are_not_counted(tmp_path):
+    def unread(name, slides):
+        # ``slides``: the image parts each slide shows. The relationship ids differ from slide to slide.
+        trees, related = [], {}
+        for number, parts in enumerate(slides, start=1):
+            ids = [f"rId{number * 10 + k}" for k in range(len(parts))]
+            trees.append(shape([[f"Slide {number}"]]) + "".join(picture(i) for i in ids))
+            related[number] = [image(i, part) for i, part in zip(ids, parts, strict=True)]
+        pages = extract_pptx(make_pptx(tmp_path / name, trees, related=related), tmp_path / name / "unit")
+        return {p.n: p.unread for p in pages if p.unread is not None}
+
+    one = {"pictures": 1, "charts": 0, "objects": 0}
+    assert unread("eight", [["logo.png"]] * 5 + [["graph.png"]] * 2 + [[]]) == {6: one, 7: one}
+    assert unread("twelve", [["logo.png"]] * 6 + [[]] * 6) == {n: one for n in range(1, 7)}
+    assert unread("three", [["dot.png"] * 3, [], []]) == {1: {**one, "pictures": 3}}
+    assert unread("two", [["logo.png"]] * 2) == {1: one, 2: one}  # on every slide, but on two only
+
+    # A picture whose image part is not known counts on every slide.
+    pages = extract_pptx(make_pptx(tmp_path, [picture(None) + picture("rId99")] * 4), tmp_path / "unit")
+    assert [p.unread for p in pages] == [{**one, "pictures": 2}] * 4
 
 
 def test_speaker_notes_are_kept_apart(tmp_path):
@@ -353,12 +432,28 @@ def test_cli_slides_pptx(tmp_path, capsys):
     assert main(["slides", "--pptx", str(deck), "--unit", str(unit)]) == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out) == {
-        "status": "ok", "pages": 3, "labelled": 0, "notes": 1, "path": str(UnitPaths(unit).pages),
+        "status": "ok", "pages": 3, "labelled": 0, "notes": 1,
+        "unread": {kind: {"count": 0, "pages": []} for kind in ("pictures", "charts", "objects")},
+        "path": str(UnitPaths(unit).pages),
     }
     assert captured.err == ""
     src = json.loads(UnitPaths(unit).source.read_text(encoding="utf-8"))
     assert src["kind"] == "slides-only" and src["title"] == "Lecture Deck"
     assert src["inputs_sha256"] == {"Lecture Deck.PPTX": sha256_file(deck)}
+
+
+def test_cli_slides_pptx_names_what_is_left_out(tmp_path, capsys):
+    trees = ["Compound interest", picture("rId21") + picture("rId22"), "Summary", picture("rId41") + CHART]
+    deck = make_pptx(tmp_path, trees, related={
+        2: [image("rId21", "a.png"), image("rId22", "b.png")], 4: [image("rId41", "c.png")]})
+    assert main(["slides", "--pptx", str(deck), "--unit", str(tmp_path / "unit")]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["unread"] == {
+        "pictures": {"count": 3, "pages": [2, 4]},
+        "charts": {"count": 1, "pages": [4]},
+        "objects": {"count": 0, "pages": []},
+    }
+    assert captured.err == ""
 
 
 def test_cli_slides_pptx_usage(tmp_path, capsys):
@@ -486,3 +581,18 @@ def test_documents_say_how_equations_are_read():
     markdown = (references / "output-targets" / "markdown.md").read_text(encoding="utf-8")
     assert "equations as LaTeX" in markdown
     assert "its equations come out as LaTeX" in doc("CHANGELOG.md").split("\n## ")[1]
+
+
+def test_documents_say_what_a_deck_leaves_out():
+    references = SKILL_DIR / "references"
+    skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    local = (references / "adapters" / "local.md").read_text(encoding="utf-8")
+    moodle = (references / "adapters" / "moodle.md").read_text(encoding="utf-8")
+    gate = (references / "gate.md").read_text(encoding="utf-8")
+    for text in (skill, local, moodle, gate):
+        assert "`unread`" in text or '"unread"' in text
+    assert "ask the learner for a PDF export" in skill
+    for words in ("SmartArt", "is not counted", "Keep pages.json as the deck gave it"):
+        assert words in local, words
+    markdown = (references / "output-targets" / "markdown.md").read_text(encoding="utf-8")
+    assert "the text leaves out" in markdown

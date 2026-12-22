@@ -358,8 +358,13 @@ def _cmd_slides(args) -> int:
         pages, failed = _input_error(lambda: extract_pptx(deck, Path(args.unit)))
         if failed is not None:
             return failed
+        from .slides import unread_totals
+
         notes = sum(1 for p in pages if p.notes)
-        _print_json({"status": "ok", "pages": len(pages), "labelled": 0, "notes": notes, "path": path})
+        _print_json({
+            "status": "ok", "pages": len(pages), "labelled": 0, "notes": notes, "unread": unread_totals(pages),
+            "path": path,
+        })
         return EXIT_OK
     pages, failed = _input_error(lambda: extract_pdf(deck, Path(args.unit), images=args.images))
     if failed is not None:

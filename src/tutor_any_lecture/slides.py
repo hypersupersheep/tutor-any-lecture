@@ -9,6 +9,7 @@ import itertools
 import json
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,6 +36,8 @@ class Page:
     time: float | None = None  # the second of the recording the page is shown at, when known
     # How many equations ``text`` holds, as LaTeX between $ signs; None: none, or not known, so $ may be a price.
     formulas: int | None = None
+    # On a .pptx slide, what ``text`` leaves out: {"pictures": P, "charts": C, "objects": O}; None: nothing, or not known.
+    unread: dict | None = None
 
 
 def _last_nonempty_line(text: str) -> str | None:
@@ -106,14 +109,14 @@ def extract_pdf(pdf: Path, unit: Path, images: bool = False) -> list[Page]:
 
 
 # Keys left out of a pages.json entry when they are None, so a PDF's entries keep their four keys.
-_OMITTED_WHEN_NONE = ("notes", "time", "formulas")
+_OMITTED_WHEN_NONE = ("notes", "time", "formulas", "unread")
 
 
 def write_pages(path: Path, pages: list[Page]) -> None:
     """Write ``pages`` to the pages.json at ``path``, creating its folder.
 
-    ``notes``, ``time`` and ``formulas`` are written only where they are not ``None``. Every writer of
-    pages.json goes through this function.
+    ``notes``, ``time``, ``formulas`` and ``unread`` are written only where they are not ``None``.
+    Every writer of pages.json goes through this function.
     """
     path = Path(path)
     payload = [
@@ -322,6 +325,78 @@ def _shape_text(tree, keep, smartart: dict) -> tuple[str, int]:
     return "\n".join(line for line in printed if line), formulas
 
 
+# What a slide's text can leave out, as ``Page.unread`` counts it.
+UNREAD_KINDS = ("pictures", "charts", "objects")
+
+
+@dataclass
+class _LeftOut:
+    """What the text of one slide leaves out."""
+
+    pictures: list[str | None]  # the image part of each picture; None when it names none
+    charts: int = 0
+    objects: int = 0
+
+
+def _image_part(filled, rels: dict[str, tuple[str, str]]) -> str | None:
+    """The image part of the ``blipFill`` in ``filled``: the target of its ``a:blip``'s ``r:embed``, or ``None``."""
+    blip = child(child(filled, "blipFill"), "blip")
+    rel = None if blip is None else rels.get(namespaced_attribute(blip, "embed"))
+    return None if rel is None else rel[1]
+
+
+def _is_sound(pic) -> bool:
+    """Whether a ``p:pic`` is the icon of a sound."""
+    properties = child(child(pic, "nvPicPr"), "nvPr")
+    return any(child(properties, name) is not None for name in ("audioFile", "wavAudioFile"))
+
+
+def _left_out(tree, rels: dict[str, tuple[str, str]], smartart: dict) -> _LeftOut:
+    """The pictures, charts and other objects of a slide. SmartArt counts, as an object, only when it gave no text."""
+    found = _LeftOut([])
+    for el in _shapes(tree):
+        name = local_name(el.tag)
+        if name == "pic":
+            if not _is_sound(el):
+                found.pictures.append(_image_part(el, rels))
+        elif name == "sp":
+            properties = child(el, "spPr")
+            if child(properties, "blipFill") is not None:
+                found.pictures.append(_image_part(properties, rels))
+        elif name == "graphicFrame":
+            if _graphic(el, "chart") is not None:
+                found.charts += 1
+            elif _graphic(el, "tbl") is None and not any(
+                piece.text.strip() for line in smartart.get(el, []) for piece in line
+            ):
+                found.objects += 1
+        elif name == "contentPart":  # ink
+            found.objects += 1
+    return found
+
+
+def _repeated_images(slides: list[_LeftOut]) -> set[str]:
+    """The image parts of a logo or a background: on at least three slides, and on more than half of them."""
+    shown_on = Counter(part for slide in slides for part in set(slide.pictures) if part is not None)
+    return {part for part, count in shown_on.items() if count >= 3 and count * 2 > len(slides)}
+
+
+def _unread(slide: _LeftOut, repeated: set[str]) -> dict | None:
+    """``Page.unread`` of one slide, its pictures without the ``repeated`` ones."""
+    pictures = sum(part not in repeated for part in slide.pictures)
+    counts = dict(zip(UNREAD_KINDS, (pictures, slide.charts, slide.objects)))
+    return counts if any(counts.values()) else None
+
+
+def unread_totals(pages: list[Page]) -> dict:
+    """``{kind: {"count": …, "pages": [n, …]}}`` over a deck, for each of ``UNREAD_KINDS``."""
+    totals = {}
+    for kind in UNREAD_KINDS:
+        counts = {p.n: p.unread.get(kind, 0) for p in pages if p.unread is not None}
+        totals[kind] = {"count": sum(counts.values()), "pages": sorted(n for n, count in counts.items() if count)}
+    return totals
+
+
 def _read_deck(pkg: OfficePackage) -> list[Page]:
     """Every slide of the deck, in the order of ``p:sldIdLst``, each ``r:id`` resolved through the relationships."""
     rels = pkg.relationships(_PRESENTATION)
@@ -329,6 +404,7 @@ def _read_deck(pkg: OfficePackage) -> list[Page]:
     if not ids:
         raise AcquireError(f"{pkg.name} has no slides")
     pages: list[Page] = []
+    left_out: list[_LeftOut] = []
     for n, sld_id in enumerate(ids, start=1):
         rel = rels.get(namespaced_attribute(sld_id, "id"))  # r:id; the unqualified id is not read
         slide = pkg.xml(rel[1], required=False) if rel is not None and rel[0].endswith("/slide") else None
@@ -349,6 +425,10 @@ def _read_deck(pkg: OfficePackage) -> list[Page]:
                     notes, _ = _shape_text(_sp_tree(notes_slide), lambda kind: kind == "body", {})
                 break
         pages.append(Page(n, None, text, None, notes, formulas=formulas or None))
+        left_out.append(_left_out(tree, slide_rels, smartart))
+    repeated = _repeated_images(left_out)
+    for page, slide_left_out in zip(pages, left_out):
+        page.unread = _unread(slide_left_out, repeated)
     return pages
 
 
@@ -356,6 +436,7 @@ def extract_pptx(pptx: Path, unit: Path) -> list[Page]:
     """Read every slide of ``pptx`` into the unit's pages.json: text (SmartArt too) and speaker notes, no images.
 
     Equations stand in the text as LaTeX between ``$`` signs; ``formulas`` counts a slide's.
+    ``unread`` counts the pictures, charts and objects that a slide's text leaves out.
 
     The whole deck is read before anything is created in the unit, so a broken file
     (not a zip, password-protected, a missing or damaged part) raises ``AcquireError``
@@ -604,7 +685,15 @@ def _page(d, k: int) -> Page:
     formulas = d.get("formulas")
     if formulas is not None and (isinstance(formulas, bool) or not isinstance(formulas, int) or formulas < 0):
         raise ValueError(f"{where}: formulas must be a whole number or null, got {formulas!r}")
-    return Page(d["n"], d["label"], d["text"], d.get("image"), d.get("notes"), time=time, formulas=formulas)
+    unread = d.get("unread")
+    if unread is not None and not (
+        isinstance(unread, dict)
+        and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in unread.values())
+    ):
+        raise ValueError(f"{where}: unread must be an object of counts or null, got {unread!r}")
+    return Page(
+        d["n"], d["label"], d["text"], d.get("image"), d.get("notes"), time=time, formulas=formulas, unread=unread
+    )
 
 
 # An equation in the text of a page that counts formulas. A backslash takes the next

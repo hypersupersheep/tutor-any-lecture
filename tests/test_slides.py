@@ -296,6 +296,42 @@ def test_pages_json_counts_formulas(tmp_path):
     assert page_words(pages[0]) == "Costs $5 and $10"
 
 
+def test_pages_json_records_what_is_left_out(tmp_path):
+    pages_json = UnitPaths(tmp_path).pages
+    pages_json.parent.mkdir(parents=True)
+
+    def store(entries):
+        pages_json.write_text(json.dumps(entries) + "\n", encoding="utf-8", newline="\n")
+
+    def stored():
+        return json.loads(pages_json.read_text(encoding="utf-8"))
+
+    counts = {"pictures": 2, "charts": 0, "objects": 0}
+    first = {"n": 1, "label": None, "text": "Results", "image": None, "notes": "", "unread": counts}
+    second = {"n": 2, "label": None, "text": "Summary", "image": None, "notes": ""}
+    store([first, second])
+    pages = load_pages(tmp_path)
+    assert [p.unread for p in pages] == [counts, None]
+    write_pages(pages_json, pages)
+    assert stored() == [first, second]
+    store([{**second, "unread": None}])
+    assert load_pages(tmp_path)[0].unread is None
+    for bad in (3, {"pictures": "2"}, {"pictures": True}, {"pictures": -1}, [1]):
+        store([second, {**first, "unread": bad}])
+        with pytest.raises(ValueError) as caught:
+            load_pages(tmp_path)
+        assert str(caught.value) == (
+            f"pages.json: entry 1: unread must be an object of counts or null, got {bad!r}"
+        )
+
+    # Text given to the page later changes nothing about what the deck's text leaves out.
+    store([first, second])
+    text = tmp_path / "page.txt"
+    text.write_text("Results of the test", encoding="utf-8", newline="\n")
+    set_page_text(tmp_path, 1, text, force=True)
+    assert stored() == [{**first, "text": "Results of the test"}, second]
+
+
 def test_page_words_leave_formulas_out():
     text = r"Costs \$5 or \$$x$ and C:\ $y$"
     assert page_words(Page(1, None, text, formulas=2)) == "Costs $5 or $  and C:\\  "
