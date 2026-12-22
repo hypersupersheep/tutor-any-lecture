@@ -74,7 +74,8 @@ def main(argv: list[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / NAME
     path.write_text(growth_svg(), encoding="utf-8", newline="\n")
-    print(json.dumps({"path": str(path)}))
+    # Non-ASCII is escaped only on Windows, where the console may not be UTF-8.
+    print(json.dumps({"path": str(path)}, ensure_ascii=sys.platform == "win32"))
     return 0
 
 

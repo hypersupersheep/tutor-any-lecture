@@ -1,6 +1,7 @@
 """The bundled handouts, English and Chinese, and the figure that both show."""
 import json
 import re
+import sys
 import xml.etree.ElementTree as ET
 from importlib import resources
 
@@ -34,6 +35,13 @@ def test_the_script_writes_the_figure(tmp_path, capsys):
     assert sample_figures.main(["--out", str(out)]) == 0
     assert json.loads(capsys.readouterr().out) == {"path": str(out / "growth.svg")}
     assert (out / "growth.svg").read_bytes() == sample_figures.growth_svg().encode("utf-8")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the line is escaped on Windows")
+def test_the_script_prints_the_path_as_it_is(tmp_path, capsys):
+    out = tmp_path / "课程 资料"
+    assert sample_figures.main(["--out", str(out)]) == 0
+    assert capsys.readouterr().out == f'{{"path": "{out / "growth.svg"}"}}\n'
 
 
 def test_the_figure_holds_no_words():
