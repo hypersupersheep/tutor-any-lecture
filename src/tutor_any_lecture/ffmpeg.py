@@ -156,9 +156,12 @@ def save_frame(path: Path, index: int, seconds: float, dst: Path) -> None:
     # An accurate seek would drop every picture before ``seconds``, and so save the next one.
     # -noaccurate_seek keeps the pictures from the key picture before ``seconds`` on, with times
     # below 0; the fps filter's first output, at 0, is then the last picture not after ``seconds``.
+    # tpad repeats the last picture of the file for as long as fps asks: when no picture is stored
+    # after ``seconds`` (the end of a sparse .avi), all times are below 0 and fps would put out nothing.
     proc = subprocess.run(
         [ffmpeg_exe(), "-hide_banner", "-nostdin", "-y", "-noaccurate_seek", "-ss", f"{seconds:.3f}",
-         "-i", str(path), "-map", f"0:{index}", "-vf", "fps=1:start_time=0:round=up",
+         "-i", str(path), "-map", f"0:{index}",
+         "-vf", "tpad=stop=-1:stop_mode=clone,fps=1:start_time=0:round=up",
          "-frames:v", "1", "-update", "1", "-q:v", "3", str(dst)],
         capture_output=True,
     )

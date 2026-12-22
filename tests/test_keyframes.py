@@ -450,6 +450,38 @@ def test_a_saved_frame_is_the_sampled_picture(tmp_path, ffmpeg_build, graph, cou
             assert abs(gray.getpixel((32, 32)) - sample[middle]) <= 3, f"frame saved at {2 * k} s"
 
 
+# Two pictures, dark on the left and from 28 s on dark at the top; one is stored every 7 s, the
+# last at 56 s of 63.
+TWO_PICTURES = (
+    "color=c=black:s=64x64:r=1:d=63,format=gray,"
+    "geq=lum='if(lt(if(lt(T,28),X,Y),32),40,220)',select='not(mod(n,7))'"
+)
+
+
+def test_the_end_of_a_sparse_avi_is_saved(tmp_path, ffmpeg_build, capsys):
+    video = tmp_path / "sparse.avi"
+    subprocess.run(
+        [ffmpeg_build, "-hide_banner", "-nostdin", "-f", "lavfi", "-i", TWO_PICTURES,
+         "-c:v", "mjpeg", "-q:v", "2", str(video)],
+        check=True, capture_output=True,
+    )
+    samples = sample_gray_frames(video, 0, 2.0)
+    # Two points that are dark and light in the second picture, light and dark in the first.
+    levels = {(48, 16): 40, (16, 48): 220}
+    for seconds in (60, 62):
+        saved = tmp_path / f"saved-{seconds}.jpg"
+        save_frame(video, 0, float(seconds), saved)
+        with Image.open(saved) as image, image.convert("L") as gray:
+            for (x, y), level in levels.items():
+                sampled = samples[seconds // 2][y * 64 + x]
+                assert abs(sampled - level) <= 3, f"sample at {seconds} s"
+                assert abs(gray.getpixel((x, y)) - sampled) <= 3, f"frame saved at {seconds} s"
+
+    assert main(["keyframes", "--video", str(video), "--unit", str(tmp_path / "unit")]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert (out["frames"], out["held"], out["filled"]) == (2, 2, [])
+
+
 def test_synthetic_scenes_keep_their_margins(ffmpeg_build, lecture_video):
     margins = scene_margins(lecture_video)
     # A picture is held while at most 7 of the 256 blocks change.
