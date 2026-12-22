@@ -16,7 +16,7 @@ from pathlib import Path
 from . import __version__
 from .office import OfficePackage, child, children, local_name, namespace, namespaced_attribute
 from .omml import to_latex
-from .pdfpage import FOOTER_RE, read_page
+from .pdfpage import FOOTER_RE, PageText, read_page
 from .plan import read_json
 from .source import SLIDE_PHOTO_SUFFIXES, SourceInfo, add_slide_digest, set_slide_digests, sha256_file
 from .textstats import cjk_runs, cjk_script
@@ -53,10 +53,24 @@ def _footer_label(text: str) -> str | None:
     return m.group(1) if m else None
 
 
+def _page_labels(read: list[PageText]) -> list[str | None]:
+    """The label of each page of a PDF: the page's own number, never the footer of a slide inside a handout.
+
+    When half the pages or more hold several slides and one of these has no number, no page gets a
+    label: the numbers of the other pages would count something else.
+    """
+    labels = [_footer_label(page.number_text) for page in read]
+    handout = [label for page, label in zip(read, labels) if page.slides > 1]
+    if None in handout and 2 * len(handout) >= len(read):
+        return [None] * len(read)
+    return labels
+
+
 def extract_pdf(pdf: Path, unit: Path, images: bool = False) -> list[Page]:
     """Read every page of ``pdf`` into the unit's pages.json (and page images when asked).
 
-    ``pdfpage.read_page`` reads a page: a line printed twice once, turned text in its own direction.
+    ``pdfpage.read_page`` reads a page: a line printed twice once, turned text in its own
+    direction, a handout with several slides a page slide by slide. One entry per page of the PDF.
 
     The PDF is opened and its text read before anything is created in the unit, so an
     unreadable file (not a PDF, damaged, encrypted) raises ``AcquireError`` and writes nothing.
@@ -92,7 +106,7 @@ def extract_pdf(pdf: Path, unit: Path, images: bool = False) -> list[Page]:
         slides_dir = paths.pages.parent
         slides_dir.mkdir(exist_ok=True)  # before the first page image or pages.json
         pages: list[Page] = []
-        for n, (page, found) in enumerate(zip(doc.pages, read), start=1):
+        for n, (page, found, label) in enumerate(zip(doc.pages, read, _page_labels(read)), start=1):
             image = None
             if images:
                 image = f"page-{n:03d}.png"
@@ -101,7 +115,7 @@ def extract_pdf(pdf: Path, unit: Path, images: bool = False) -> list[Page]:
                     page.to_image(resolution=110).save(slides_dir / image)
                 except Exception as e:
                     raise AcquireError(f"could not render page {n} of {pdf.name}") from e
-            pages.append(Page(n, _footer_label(found.number_text), found.text, image))
+            pages.append(Page(n, label, found.text, image))
 
     write_pages(paths.pages, pages)
     _record_deck(paths, pdf, {"pdfplumber": importlib.metadata.version("pdfplumber")})

@@ -1,13 +1,16 @@
-"""The text of one PDF page: a line printed twice is read once, turned text in its own direction.
+"""The text of one PDF page.
 
-An ordinary page is read with pdfplumber's own ``page.extract_text()``. The numbers below were
-settled on real lecture files.
+An ordinary page is read with pdfplumber's own ``page.extract_text()``. A line printed twice is
+read once, turned text in its own direction, and a handout that prints several slides on one page
+slide by slide. The numbers below were settled on real lecture files.
 
-A *letter* is an entry of ``page.chars`` whose text is not white space.
+A *letter* is an entry of ``page.chars`` whose text is not white space. A box *holds* a letter when
+the centre of the letter lies inside.
 """
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
 from collections import defaultdict
@@ -22,6 +25,12 @@ _UPWARD = {"line_dir": "ltr", "line_dir_rotated": "ltr", "char_dir": "btt", "cha
 _DOWNWARD = {"line_dir": "rtl", "line_dir_rotated": "rtl", "char_dir": "ttb", "char_dir_rotated": "ttb",
              "line_dir_render": "ttb", "char_dir_render": "ltr"}
 
+# Handouts are printed on paper, whichever way up: A4, Letter, Legal, A3. No usual slide has such a size.
+_PAPERS = ((595, 842), (612, 792), (612, 1008), (842, 1191))
+# On a handout a gap between two words is this share of the letters' size: pdfplumber's own fixed
+# gap of 3 points runs the small words of a shrunken slide together.
+_HANDOUT_GAP = {"x_tolerance_ratio": 0.2}
+
 
 class PageText(NamedTuple):
     """What ``read_page`` found on a page."""
@@ -34,7 +43,15 @@ class PageText(NamedTuple):
 def read_page(page) -> PageText:
     """Read a pdfplumber page. An ordinary one gives ``page.extract_text()`` and nothing else."""
     chars = _without_second_printings(page.chars)
-    if len(chars) == len(page.chars) and not any(_turn(char) for char in chars if not _is_blank(char)):
+    letters = [char for char in chars if not _is_blank(char)]
+    handout = None
+    if _is_paper(page):
+        handout = _split_by_frames(page, chars, letters) or _split_by_cells(page, chars, letters)
+    if handout is not None:
+        slides = [_read_part(page, slide, **_HANDOUT_GAP) for slide in handout.slides]
+        outside = _read_part(page, handout.outside, **_HANDOUT_GAP)
+        return PageText("\n\n".join(part for part in [*slides, outside] if part), outside, len(slides))
+    if len(chars) == len(page.chars) and not any(map(_turn, letters)):
         text = page.extract_text() or ""
     else:
         text = _read_part(page, chars)
@@ -158,6 +175,177 @@ def _without_second_printings(chars: list[dict]) -> list[dict]:
     return kept + chars[copied:]
 
 
+# ---- a page that holds several slides --------------------------------------------
+
+
+class _Handout(NamedTuple):
+    """The entries of ``page.chars`` on a page of several slides, each in exactly one of the lists."""
+
+    slides: list[list[dict]]  # row by row, each row from left to right
+    outside: list[dict]  # what belongs to no slide: a course name, the page's number
+
+
+def _is_paper(page) -> bool:
+    short, long = sorted((page.width, page.height))
+    return any(abs(short - a) <= 0.02 * a and abs(long - b) <= 0.02 * b for a, b in _PAPERS)
+
+
+def _centre(box: dict) -> tuple[float, float]:
+    return (box["x0"] + box["x1"]) / 2, (box["top"] + box["bottom"]) / 2
+
+
+def _holds(frame: dict, box: dict) -> bool:
+    x, y = _centre(box)
+    return frame["x0"] <= x <= frame["x1"] and frame["top"] <= y <= frame["bottom"]
+
+
+def _overlap(one: dict, other: dict) -> bool:
+    """Whether two frames overlap by more than 3 points in both directions."""
+    return (min(one["x1"], other["x1"]) - max(one["x0"], other["x0"]) > 3
+            and min(one["bottom"], other["bottom"]) - max(one["top"], other["top"]) > 3)
+
+
+def _are_frames(frames: list[dict], letters: list[dict]) -> bool:
+    """Whether ``frames``, all of one size, are the slides of a handout and not boxes on a slide."""
+    if len(frames) < 2 or any(_overlap(one, other) for one, other in itertools.combinations(frames, 2)):
+        return False
+    inside: list[float] = []
+    outside: list[float] = []
+    for letter in letters:
+        sizes = inside if any(_holds(frame, letter) for frame in frames) else outside
+        sizes.append(letter["size"])
+    if len(inside) < 0.8 * len(letters):
+        return False
+    # A slide's own title is larger than the text in its boxes; a handout has only small text outside.
+    return not outside or max(outside) <= 1.02 * max(inside)
+
+
+def _find_frames(page, letters: list[dict]) -> list[dict]:
+    """The frames of the slides on a page, in no order; empty when it has none."""
+    page_area = page.width * page.height
+    boxes = [box for box in page.rects if 0.04 * page_area <= box["width"] * box["height"] <= 0.6 * page_area]
+    boxes.sort(key=lambda box: -box["width"] * box["height"])
+    for width, height in dict.fromkeys((box["width"], box["height"]) for box in boxes):
+        frames: list[dict] = []
+        for box in boxes:
+            alike = abs(box["width"] - width) <= 0.02 * width and abs(box["height"] - height) <= 0.02 * height
+            # A box whose centre a frame holds is that frame drawn again, as a shadow is.
+            if alike and not any(_holds(frame, box) for frame in frames):
+                frames.append(box)
+        if _are_frames(frames, letters):
+            return frames
+    return []
+
+
+def _in_reading_order(frames: list[dict]) -> list[dict]:
+    rows: list[list[dict]] = []
+    for frame in sorted(frames, key=lambda frame: frame["top"]):
+        if rows and frame["top"] < rows[-1][0]["top"] + rows[-1][0]["height"] / 2:
+            rows[-1].append(frame)
+        else:
+            rows.append([frame])
+    return [frame for row in rows for frame in sorted(row, key=lambda frame: frame["x0"])]
+
+
+def _split_by_frames(page, chars: list[dict], letters: list[dict]) -> _Handout | None:
+    """The slides of a page that draws a frame around each; ``None`` for any other page."""
+    frames = _in_reading_order(_find_frames(page, letters))
+    if not frames:
+        return None
+    handout = _Handout([[] for _ in frames], [])
+    for char in chars:
+        place = next((k for k, frame in enumerate(frames) if _holds(frame, char)), None)
+        (handout.outside if place is None else handout.slides[place]).append(char)
+    return handout
+
+
+def _page_number(page, letters: list[dict]) -> tuple[list[dict], list[dict]]:
+    """``letters`` in two lists: the page's number, at most ten in the middle of the lowest line, and the others."""
+    lowest = max(letter["bottom"] for letter in letters)
+    number: list[dict] = []
+    others: list[dict] = []
+    for letter in letters:
+        (number if letter["bottom"] >= lowest - 3 else others).append(letter)
+    if len(number) > 10 or not all(_is_in_the_middle(page, letter) for letter in number):
+        return [], letters
+    return number, others
+
+
+def _is_in_the_middle(page, char: dict) -> bool:
+    return 0.45 * page.width <= _centre(char)[0] - page.bbox[0] <= 0.55 * page.width
+
+
+def _white_band(spans: list[tuple[float, float]], at: float, start: float, end: float) -> float:
+    """How wide the band around ``at`` is that no span enters, between ``start`` and ``end``; 0 if one crosses it."""
+    for low, high in spans:
+        if high <= at:
+            start = max(start, high)
+        elif low >= at:
+            end = min(end, low)
+        else:
+            return 0
+    return end - start
+
+
+def _cell_of(page, rows: int, char: dict) -> int:
+    """The number of the cell that holds ``char``, or is nearest to it; each of ``rows`` rows has two cells."""
+    x, y = _centre(char)
+    left, top, right, _ = page.bbox
+    row = min(max(math.floor((y - top) * rows / page.height), 0), rows - 1)
+    return 2 * row + (x >= (left + right) / 2)
+
+
+def _start_at_one_height(cells: list[list[dict]], page_top: float, cell_height: float) -> bool:
+    """Whether enough of the cells, two in a row, start at the same height, as the titles of slides do."""
+    starts = [
+        (place // 2, min(letter["top"] for letter in cell) - page_top - place // 2 * cell_height)
+        for place, cell in enumerate(cells) if len(cell) >= 10
+    ]
+    for _, height in starts:
+        rows = [row for row, other in starts if abs(other - height) <= 0.08 * cell_height]
+        if len(rows) < 3 or len(rows) < 0.6 * len(starts):
+            continue
+        # Four rows that start only in the first and the third are two rows, each slide cut in half.
+        if len(cells) != 8 or any(row % 2 for row in rows):
+            return True
+    return False
+
+
+def _split_by_cells(page, chars: list[dict], letters: list[dict]) -> _Handout | None:
+    """The slides of a page that sets them in two columns, without frames; ``None`` for any other page.
+
+    The columns of a document do not pass: a white band between the rows, and titles at one height
+    in them, are what slides of one deck have.
+    """
+    if not letters:
+        return None
+    number, others = _page_number(page, letters)
+    left, top, right, bottom = page.bbox
+    widths = [(letter["x0"], letter["x1"]) for letter in others]
+    if _white_band(widths, (left + right) / 2, left, right) < 0.02 * page.width:
+        return None
+    heights = [(letter["top"], letter["bottom"]) for letter in others]
+    for rows in (2,) if page.width > page.height else (4, 3, 2):
+        cell_height = page.height / rows
+        cuts = [top + cell_height * k for k in range(1, rows)]
+        if any(_white_band(heights, cut, top, bottom) < 0.03 * page.height for cut in cuts):
+            continue
+        cells: list[list[dict]] = [[] for _ in range(2 * rows)]
+        for letter in others:
+            cells[_cell_of(page, rows, letter)].append(letter)
+        if _start_at_one_height(cells, top, cell_height):
+            break
+    else:
+        return None
+    handout = _Handout([[] for _ in cells], [])
+    number_line = min((letter["bottom"] for letter in number), default=math.inf)
+    for char in chars:
+        # White space on the number's line, in its place, goes with the number.
+        of_number = char["bottom"] >= number_line and _is_in_the_middle(page, char)
+        (handout.outside if of_number else handout.slides[_cell_of(page, rows, char)]).append(char)
+    return handout
+
+
 # ---- reading a part of a page ----------------------------------------------------
 
 
@@ -167,15 +355,15 @@ def _extract(page, chars: list[dict], **options) -> str:
     return page.filter(lambda obj: id(obj) in wanted).extract_text(**options) or ""
 
 
-def _read_part(page, chars: list[dict]) -> str:
+def _read_part(page, chars: list[dict], **upright_options) -> str:
     """The text of ``chars``: the upright lines, then the turned ones, those that read upwards first.
 
-    A page number such as "3/12" stays the last line.
+    ``upright_options`` are pdfplumber's, for the upright lines. A page number such as "3/12" stays the last line.
     """
     by_turn: dict[int, list[dict]] = {0: [], 1: [], -1: []}
     for char in chars:
         by_turn[_turn(char)].append(char)
-    upright = _extract(page, by_turn[0])
+    upright = _extract(page, by_turn[0], **upright_options)
     turned = [_extract(page, by_turn[1], **_UPWARD), _extract(page, by_turn[-1], **_DOWNWARD)]
     above, _, last = upright.rpartition("\n")
     blocks = [above, *turned, last] if FOOTER_RE.match(last) else [upright, *turned]

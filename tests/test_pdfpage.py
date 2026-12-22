@@ -1,6 +1,7 @@
 """How one page of a slide PDF is read: ordinary pages, second printings, turned text, handouts."""
 
 import hashlib
+import json
 
 import pdfplumber
 import pytest
@@ -9,8 +10,10 @@ from fixtures.make_pdf import make_pdf, make_pdf_from_streams
 from tutor_any_lecture import pdfpage
 from tutor_any_lecture.pdfpage import read_page
 from tutor_any_lecture.slides import extract_pdf
+from tutor_any_lecture.unit import UnitPaths
 
 LETTER = (612, 792)
+A4 = (595, 842)
 
 
 def put(x, y, text, size=10, turn=0):
@@ -118,6 +121,19 @@ def test_letters_side_by_side_stay(tmp_path, line):
     assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == today(pdf)
 
 
+@pytest.mark.parametrize("stream", [
+    # Set so tight that every letter has the one three places before it as a twin, but none before a stretch.
+    ["-0.4 Tc", put(40, 300, "lijlijlijlij", 12)],
+    # The same word at two sizes.
+    [put(300, 200, "first", 8.5), put(300, 198, "first", 10)],
+    # Two stretches with two shifts: four letters with two different ones, and three letters.
+    [put(80, 300, "1100", 20), put(80, 260, "abc", 20), put(80.5, 300, "1100", 20), put(85.5, 260, "abc", 20)],
+], ids=["period", "two-sizes", "two-shifts"])
+def test_these_are_no_second_printings(tmp_path, stream):
+    pdf = make_pdf_from_streams(tmp_path, ["\n".join(stream)])
+    assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == today(pdf)
+
+
 def test_turned_text_is_read_in_its_own_direction(tmp_path):
     pdf = make_pdf_from_streams(tmp_path, [
         "\n".join([
@@ -150,9 +166,198 @@ def test_turned_blanks_alone_leave_an_ordinary_page(tmp_path, monkeypatch):
     assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == expected == [text("one")]
 
 
+def test_mirrored_text_is_not_turned(tmp_path):
+    mirrored = "BT /F1 12 Tf 0 1 1 0 100 120 Tm (Rate) Tj ET"
+    pdf = make_pdf_from_streams(tmp_path, ["\n".join([slide(50, 300, "one"), mirrored])])
+    assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == today(pdf)
+
+
 def test_a_cloud_of_points_is_looked_through_once(tmp_path, monkeypatch):
     # A plotting tool can draw every point as one and the same letter, thousands of them on top of each other.
     monkeypatch.setattr(pdfpage, "_stretch_end", None)  # no stretch of one letter alone is worth a try
     points = [put(100 + 7 * k % 90, 100 + 11 * k % 70, "o", 8) for k in range(400)]
     pdf = make_pdf_from_streams(tmp_path, ["\n".join([put(100, 60, "0 5 10"), *points])])
     assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == today(pdf)
+
+
+# ---- several slides on a page: in frames -----------------------------------------
+
+
+def framed(names, number=None):
+    # local helper: a Letter page of up to four slides, each in a frame drawn twice
+    parts = []
+    for name, (x, y) in zip(names, [(30, 410), (316, 410), (30, 40), (316, 40)]):
+        parts += [box(x, y, 266, 340), box(x + 1, y - 1, 266, 340), slide(x + 20, y + 300, name)]
+    if number is not None:
+        parts.append(put(300, 20, number))
+    return "\n".join(parts)
+
+
+def parts(*blocks):
+    return "\n\n".join(blocks)
+
+
+def test_framed_slides_are_read_one_by_one(tmp_path):
+    pdf = make_pdf_from_streams(tmp_path, [
+        "\n".join([framed(["one", "two", "three", "four"], "1/2"), put(40, 770, "Course notes")]),
+        framed(["five", "six"], "2/2"),
+    ], size=LETTER)
+    assert "Title one Title two" in today(pdf)[0]
+    unit = tmp_path / "unit"
+    pages = extract_pdf(pdf, unit)
+    assert texts_of(pages) == [
+        parts(text("one"), text("two"), text("three"), text("four"), "Course notes\n1/2"),
+        parts(text("five"), text("six"), "2/2"),
+    ]
+    assert labels_of(pages) == ["1", "2"]
+    assert slides_of(pdf) == [4, 2]
+    stored = json.loads(UnitPaths(unit).pages.read_text(encoding="utf-8"))
+    assert [sorted(entry) for entry in stored] == [["image", "label", "n", "text"]] * 2
+
+
+def test_small_frames_count(tmp_path):
+    pdf = make_pdf_from_streams(tmp_path, ["\n".join([
+        box(40, 600, 240, 160), box(315, 600, 240, 160), slide(60, 730, "one"), slide(335, 730, "two"),
+    ])], size=A4)
+    assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == [parts(text("one"), text("two"))]
+    assert slides_of(pdf) == [2]
+
+
+def test_turned_text_stays_in_its_frame(tmp_path):
+    stream = "\n".join([framed(["one", "two"], "1"), put(40, 500, "Rate", turn=90)])
+    pdf = make_pdf_from_streams(tmp_path, [stream], size=LETTER)
+    [page] = extract_pdf(pdf, tmp_path / "unit")
+    assert page.text == parts(text("one") + "\nRate", text("two"), "1")
+
+
+def test_frames_that_touch_share_no_letter(tmp_path):
+    # The centre of the "o" stands on the common edge (x 306) of the two frames.
+    shared = put(306 - 0.5 * 5.56, 600, "o")
+    pdf = make_pdf_from_streams(tmp_path, ["\n".join([
+        box(40, 410, 266, 340), box(306, 410, 266, 340), slide(60, 710, "one"), slide(326, 710, "two"), shared,
+    ])], size=LETTER)
+    assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == [parts(text("one") + "\no", text("two"))]
+
+
+SIDE_BY_SIDE = [slide(50, 700, "one"), slide(336, 700, "two")]
+TWO_BOXES_ON_A_SLIDE = [
+    put(60, 540, "Two kinds of error", 28), box(60, 120, 340, 340), box(440, 120, 340, 340),
+    *(put(75, 430 - 22 * k, "a false alarm is one of them here", 16) for k in range(6)),
+    *(put(455, 430 - 22 * k, "a missed case is another of them", 16) for k in range(6)),
+    put(780, 20, "3/9"),
+]
+
+
+@pytest.mark.parametrize("stream, size, label", [
+    ([box(30, 410, 266, 340), box(316, 410, 266, 320), *SIDE_BY_SIDE], LETTER, None),
+    ([box(30, 410, 300, 340), box(300, 410, 300, 340), *SIDE_BY_SIDE], LETTER, None),
+    ([box(30, 410, 540, 340), *SIDE_BY_SIDE], LETTER, None),
+    ([framed(["one", "two"])], (700, 792), None),
+    ([framed(["one", "two"]), put(40, 300, "A long paragraph that runs under both of the boxes on this page")],
+     LETTER, None),
+    (TWO_BOXES_ON_A_SLIDE, (842, 595), "3"),
+], ids=["two-heights", "overlap", "one-frame", "no-paper", "text-outside", "slide-with-boxes"])
+def test_these_are_no_frames(tmp_path, stream, size, label):
+    pdf = make_pdf_from_streams(tmp_path, ["\n".join(stream)], size=size)
+    pages = extract_pdf(pdf, tmp_path / "unit")
+    assert texts_of(pages) == today(pdf)
+    assert slides_of(pdf) == [1]
+    assert labels_of(pages) == [label]
+    if stream is not TWO_BOXES_ON_A_SLIDE:
+        assert "Title one Title two" in pages[0].text
+
+
+# ---- several slides on a page: without frames ------------------------------------
+
+
+def grid(rows, size, without=""):
+    # local helper: two columns of slides without frames, named a, b, c, ... row by row
+    width, height = size
+    slides = []
+    for number, name in enumerate("abcdefgh"[:2 * rows]):
+        row, column = divmod(number, 2)
+        if name not in without:
+            slides.append(slide(column * width / 2 + 30, height - row * height / rows - 40, name))
+    return "\n".join(slides)
+
+
+@pytest.mark.parametrize("rows, size, without, slides", [
+    (2, (792, 612), "d", 4),
+    (2, LETTER, "d", 4),
+    (3, A4, "def", 6),
+    (4, A4, "defgh", 8),
+])
+def test_slides_without_frames_are_read_one_by_one(tmp_path, rows, size, without, slides):
+    x = size[0] / 2 - 8
+    pdf = make_pdf_from_streams(tmp_path, [
+        "\n".join([grid(rows, size), put(x, 14, "1/2")]),
+        "\n".join([grid(rows, size, without), put(x, 14, "2/2")]),
+    ], size=size)
+    pages = extract_pdf(pdf, tmp_path / "unit")
+    assert texts_of(pages) == [
+        parts(*map(text, "abcdefgh"[:2 * rows]), "1/2"),
+        parts(*map(text, "abc"), "2/2"),
+    ]
+    assert labels_of(pages) == ["1", "2"]
+    assert slides_of(pdf) == [slides, slides]
+
+
+def test_two_rows_are_not_cut_into_four(tmp_path):
+    stream = "\n".join([grid(2, LETTER), put(30, 520, "A note low on slide a")])
+    pdf = make_pdf_from_streams(tmp_path, [stream], size=LETTER)
+    assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == [
+        parts(text("a") + "\nA note low on slide a", text("b"), text("c"), text("d"))
+    ]
+    assert slides_of(pdf) == [4]
+
+
+def test_a_page_need_not_start_at_0(tmp_path):
+    stream = "1 0 0 1 100 50 cm\n" + grid(2, LETTER)
+    pdf = make_pdf_from_streams(tmp_path, [stream], size=LETTER, origin=(100, 50))
+    assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == [parts(*map(text, "abcd"))]
+    assert slides_of(pdf) == [4]
+
+
+def test_small_words_keep_their_spaces(tmp_path):
+    stream = "\n".join([grid(3, A4), put(30, 680, "small", 6), put(46, 680, "words", 6)])
+    pdf = make_pdf_from_streams(tmp_path, [stream], size=A4)
+    assert "smallwords" in today(pdf)[0]
+    [page] = extract_pdf(pdf, tmp_path / "unit")
+    assert "small words" in page.text.split("\n")
+
+
+def rows_of(left, right, count, size, step):
+    return [
+        put(x, 580 - step * k, f"{words} {k}", size)
+        for k in range(count) for x, words in ((40, left), (440, right))
+    ]
+
+
+@pytest.mark.parametrize("stream, size", [
+    ([grid(2, (792, 612)), put(200, 596, "One title that runs across the whole of the page", 18)], (792, 612)),
+    (rows_of("left column line", "right column line", 38, 10, 14), (792, 612)),
+    (rows_of("Name of row", "Meaning of row", 23, 12, 24), (792, 612)),
+    ([put(30, y, "x" * 72) + "\n" + put(399, y, "right") for y in (570, 550, 530, 260, 240, 220)], (792, 612)),
+    ([slide(30, 570, "a"), slide(420, 480, "b"), slide(30, 260, "c"), slide(420, 180, "d")], (792, 612)),
+    ([grid(2, (792, 612), without="cd"), put(30, 266, "Fig 2", 14)], (792, 612)),
+    ([grid(2, (720, 540))], (720, 540)),
+    ([grid(3, A4, without="def"), slide(327, 461, "d"), slide(30, 141, "e"), slide(327, 101, "f")], A4),
+], ids=[
+    "title-across", "columns", "table", "narrow-gap", "titles-at-any-height", "two-cells", "no-paper",
+    "half-of-the-titles",
+])
+def test_these_are_no_cells(tmp_path, stream, size):
+    pdf = make_pdf_from_streams(tmp_path, ["\n".join(stream)], size=size)
+    assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == today(pdf)
+    assert slides_of(pdf) == [1]
+
+
+# ---- the page's number -----------------------------------------------------------
+
+
+def test_labels_of_a_handout(tmp_path):
+    a = "\n".join([framed(["one", "two"]), put(50, 415, "1/9", 8), put(340, 415, "2/9", 8)])
+    b = "\n".join([slide(50, 700, "nine"), put(50, 400, "9/9")])
+    for streams, labels in (([a, b], [None, None]), ([a, b, b], [None, "9", "9"])):
+        pdf = make_pdf_from_streams(tmp_path, streams, size=LETTER)
+        assert labels_of(extract_pdf(pdf, tmp_path / "unit")) == labels
