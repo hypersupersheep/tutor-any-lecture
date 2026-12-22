@@ -141,7 +141,7 @@ svg.fig .fn { font-family: KaTeX_Main, var(--serif); }
 .col > .m > .code { margin: 0 4.4mm 0 4.6mm; }
 .code pre { margin: 0; font: 400 var(--code)/1.42 var(--mono); white-space: pre; color: var(--ink); word-spacing: 0; }
 .code .cm { color: var(--mute); }
-.code .lang { position: absolute; right: 2.2mm; top: 1.9mm; font: 400 7.1pt/1 var(--sans); color: var(--mute); }
+.code .lang { position: absolute; right: 2.2mm; top: 0; transform: translateY(-50%); padding: 0 .9mm; border-radius: .8mm; background: var(--paper); font: 400 7.1pt/1 var(--sans); color: var(--mute); }
 ol.steps { list-style: none; margin: 0; padding: 0; counter-reset: st; }
 ol.steps li { counter-increment: st; display: grid; grid-template-columns: 5.2mm minmax(0, 1fr); align-items: baseline; margin: 0 0 .4mm; }
 ol.steps li::before { content: counter(st); font: 600 7.6pt/1 var(--sans); color: var(--mute); }

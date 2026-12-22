@@ -136,6 +136,11 @@ def _attributes(element: ET.Element, prefix: str) -> dict[str, str]:
     return found
 
 
+def _composed(text: str) -> str:
+    """``text`` composed (NFC), as the check of the characters reads it."""
+    return unicodedata.normalize("NFC", text)
+
+
 def _redrawn(element: ET.Element, prefix: str) -> ET.Element:
     """A copy of a figure's element that holds only what is drawn, in names an HTML parser reads."""
     copy = ET.Element(element.tag.rpartition("}")[2], _attributes(element, prefix))
@@ -149,6 +154,9 @@ def _redrawn(element: ET.Element, prefix: str) -> ET.Element:
             copy[-1].tail = (copy[-1].tail or "") + (child.tail or "")
         else:
             copy.text = (copy.text or "") + (child.tail or "")
+    copy.text = _composed(copy.text or "")
+    for child in copy:
+        child.tail = _composed(child.tail or "")
     return copy
 
 
@@ -184,8 +192,8 @@ _COMMENT_RE = re.compile(r"""((?:[^"'#]|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')*)(#
 
 
 def _escape(text: str) -> str:
-    """``text`` for the page, composed (NFC) as the check of the characters reads it."""
-    return html.escape(unicodedata.normalize("NFC", text), quote=False)
+    """``text`` for the page."""
+    return html.escape(_composed(text), quote=False)
 
 
 def _plain(nodes: list[Node]) -> str:

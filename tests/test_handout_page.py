@@ -409,6 +409,16 @@ def test_a_figure_brings_only_what_is_drawn(tmp_path):
                       '<text class="fm" xml:space="preserve">ab <tspan>c</tspan>de</text><g></g></svg>')
 
 
+def test_the_text_of_a_figure_is_composed(tmp_path):
+    inside = "<text>Erdo\u030bs<tspan>o\u030b</tspan>u\u030b<title>T</title>o<desc>D</desc>\u030b</text>"
+    pages = with_figures(tmp_path, svg(inside))
+    assert "<text>Erd\u0151s<tspan>\u0151</tspan>\u0171\u0151</text>" in pages
+    assert "\u030b" not in pages
+    for theme in ("ink", "pens"):
+        files = [face.file for face in handout_page.faces(theme, pages, "en", False)]
+        assert files == [*LATIN[theme], *extended(LATIN[theme])]
+
+
 def test_figure_ids_never_meet(tmp_path):
     clip = '<clipPath id="clip"><path d="M0 0"/></clipPath>'
     pages = with_figures(
@@ -482,6 +492,11 @@ def test_the_page_has_the_handout_language():
     assert rule(page, ":lang(zh)") == "--lh: 1.62;"
     selectors = [selector for selector, _ in rules(page)]
     assert selectors.index(":lang(zh)") > selectors.index(".theme-pens")  # both name the body: the later one wins
+
+
+def test_the_language_of_a_code_block_stands_on_its_border():
+    body = rule(page_of(HEAD), ".code .lang")
+    assert "top: 0; transform: translateY(-50%);" in body and "background: var(--paper);" in body
 
 
 @pytest.mark.parametrize("theme", ["ink", "pens"])
@@ -735,6 +750,26 @@ def test_edges_that_cross(measured):
     assert [(drawn["id"], drawn["nodes"], drawn["edges"]) for drawn in found.maps] == [("map1", 4, 2)]
 
 
+@pytest.mark.parametrize("grid", ["a b\nc d", "a . b\nc . d"])
+@pytest.mark.parametrize("labels", [("A", "B", "C", "D"), ("Set", "Map", "Sum", "Set two")])
+def test_edges_that_cross_in_a_symmetrical_map(measured, grid, labels):
+    """Nodes of one size: both edges have their middle at the crossing."""
+    m = map_of(dict(zip("abcd", labels)), [("a", "d", "needs"), ("b", "c", "gives")])
+    assert measured(*with_map(grid, m)).problems == [
+        (3, "edges a -> d and b -> c cross: swap two of these nodes in the grid, or drop one edge")]
+
+
+def test_a_diagonal_that_crosses_a_straight_edge(measured):
+    m = map_of({name: name.upper() for name in "abcdef"}, [("a", "d", "needs"), ("e", "f", "gives")])
+    crossing = (3, "edges e -> f and a -> d cross: swap two of these nodes in the grid, or drop one edge")
+    assert crossing in measured(*with_map("a e b\nc f d", m)).problems  # beside it: a relation word has no free place
+
+
+def test_edges_that_do_not_cross(measured):
+    m = map_of({name: name.upper() for name in "abcdef"}, [(a, b, "x") for a, b in ("ab", "ad", "ae", "be", "cf", "bc")])
+    assert measured(*with_map("a b c\nd e f", m)).problems == []
+
+
 def test_the_empty_top_left_corner_is_not_said_twice(measured):
     m = map_of({name: name.upper() for name in "abcde"}, [("a", "b", "x"), ("c", "d", "x"), ("d", "e", "x")])
     found = measured(*with_map(". . a\n. . b\nc d e", m))
@@ -750,6 +785,16 @@ def test_another_empty_corner_is_a_warning(measured):
 def test_a_formula_that_cannot_be_set(measured):
     found = measured(TOP + "::: definition Set\n$x$ and $\\bad$ here.\n:::\n")
     assert found.problems == [(7, "formula \\bad: Undefined control sequence")]
+
+
+def test_a_title_with_a_formula_is_reported_with_its_tex(measured, real_browser):
+    # like KaTeX, this stub leaves the formula's text more than once
+    stub = "window.katex = {render: (tex, el) => { el.innerHTML = `<i>x2</i><i>${tex}</i><i>x2</i>`; }};\n"
+    real_browser[sheet.KATEX_JS].write_text(stub, encoding="utf-8", newline="\n")
+    found = measured(TOP.replace("## A page", "## Growth of $x^2$") + definitions(14))
+    assert [page["title"] for page in found.pages] == ["Growth of x^2"]
+    [(line, text)] = found.problems
+    assert line == 4 and text.startswith('page 1 "Growth of x^2" is ')
 
 
 def test_a_font_that_did_not_load(measured, real_browser):

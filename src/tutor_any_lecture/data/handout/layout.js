@@ -87,6 +87,9 @@
 
   if (!window.katex) { say("error: KaTeX did not load"); return; }
   try {
+    // KaTeX leaves the text of a formula more than once: a title is reported as it was before
+    const titles = new Map([...document.querySelectorAll("h1")].map((h1) => [h1, h1.textContent]));
+
     // ---------- 1. formulas ----------
     const macros = {
       "\\why": "\\mathrel{\\overset{\\htmlClass{why}{\\textsf{#1}}\\rule[-0.28em]{0em}{0.28em}}{#2}}",
@@ -214,10 +217,12 @@
       const anchor = (n, s, off) => s === "R" ? [n.x + n.w, n.y + n.h / 2 + off] : s === "L" ? [n.x, n.y + n.h / 2 + off]
         : s === "T" ? [n.x + n.w / 2 + off, n.y] : [n.x + n.w / 2 + off, n.y + n.h];
       const routed = [];
+      // 13 and 41 pieces: both are prime, so no point of a sample lies at a simple fraction of its edge. Two
+      // symmetrical edges meet at one, and segSeg does not count two pieces that meet in an end point.
       const sample = (r) => {
         const pts = [];
-        if (!r.c0) for (let k = 0; k <= 12; k++) pts.push([r.p0[0] + (r.p1[0] - r.p0[0]) * k / 12, r.p0[1] + (r.p1[1] - r.p0[1]) * k / 12]);
-        else for (let k = 0; k <= 40; k++) pts.push(bez(r.p0, r.c0, r.c1, r.p1, k / 40));
+        if (!r.c0) for (let k = 0; k <= 13; k++) pts.push([r.p0[0] + (r.p1[0] - r.p0[0]) * k / 13, r.p0[1] + (r.p1[1] - r.p0[1]) * k / 13]);
+        else for (let k = 0; k <= 41; k++) pts.push(bez(r.p0, r.c0, r.c1, r.p1, k / 41));
         return pts;
       };
       function hits(e, pts) {
@@ -363,7 +368,7 @@
     // ---------- 4. content pages: side notes, dot grid, measurements ----------
     const BOXES = ".note, .rt, .bl, .bb, .blk, .proof, .rem, .figure, .tblwrap, .code, .node, .rel, .head, .foot";
     document.querySelectorAll(".page").forEach((pg) => {
-      const pline = +pg.dataset.line || 0, h1 = pg.querySelector("h1"), title = h1.textContent;
+      const pline = +pg.dataset.line || 0, h1 = pg.querySelector("h1"), title = titles.get(h1);
       const row = { page: +pg.dataset.page, title };
       const pr = pg.getBoundingClientRect();
       if (linesOf(h1) > 1) problem(pline, `the page title takes ${linesOf(h1)} lines; shorten it to one`);
