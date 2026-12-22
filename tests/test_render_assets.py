@@ -230,7 +230,9 @@ def test_the_browser_is_the_one_doctor_finds(monkeypatch):
 def test_chrome_argv():
     assert headless.chrome_argv("chrome", "/tmp/a profile", "file:///page.html", "--dump-dom") == [
         "chrome", "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-        "--disable-extensions", "--host-resolver-rules=MAP * ~NOTFOUND", "--user-data-dir=/tmp/a profile",
+        "--disable-extensions", "--use-mock-keychain", "--password-store=basic",
+        *(["--disable-features=MacAppCodeSignClone"] if sys.platform == "darwin" else []),
+        "--host-resolver-rules=MAP * ~NOTFOUND", "--user-data-dir=/tmp/a profile",
         "--virtual-time-budget=15000", "--dump-dom", "file:///page.html",
     ]
 

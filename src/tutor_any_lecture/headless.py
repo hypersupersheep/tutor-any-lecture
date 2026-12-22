@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -48,6 +49,13 @@ def chrome_argv(browser: str, profile: Path | str, url: str, *extra: str) -> lis
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-extensions",
+        # The profile is empty and thrown away: no password is kept in it, so none needs the system's keychain.
+        # Without a keychain in the home folder macOS would open a window and the browser would end with an error.
+        "--use-mock-keychain",
+        "--password-store=basic",
+        # On macOS each start clones the browser's program folder, and one that ends meanwhile can delete the clone.
+        # The browser obeys the last --disable-features alone: name another feature here, not in a second switch.
+        *(["--disable-features=MacAppCodeSignClone"] if sys.platform == "darwin" else []),
         "--host-resolver-rules=MAP * ~NOTFOUND",
         f"--user-data-dir={profile}",
         "--virtual-time-budget=15000",
@@ -56,14 +64,28 @@ def chrome_argv(browser: str, profile: Path | str, url: str, *extra: str) -> lis
     ]
 
 
-def run(argv: list[str], timeout: float = 60.0) -> str:
-    """The command's stdout. Raises HeadlessFailed, with a one-line message, when it does not end well."""
+def _start(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
     try:
-        proc = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+        return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise HeadlessFailed(f"the browser did not finish within {timeout:g} s") from None
     except OSError as e:
         raise HeadlessFailed(f"the browser could not start: {' '.join(str(e).split())}") from None
+
+
+def _died_at_its_start(proc: subprocess.CompletedProcess) -> bool:
+    """Whether a signal, or on Windows an exception (0x80000000 up), ended it before it wrote anything."""
+    return not proc.stdout and (proc.returncode < 0 or proc.returncode >= 0x80000000)
+
+
+def run(argv: list[str], timeout: float = 60.0) -> str:
+    """The command's stdout. Raises HeadlessFailed, with a one-line message, when it does not end well.
+
+    A browser that dies at its start is started once more; ``timeout`` holds for each start.
+    """
+    proc = _start(argv, timeout)
+    if _died_at_its_start(proc):
+        proc = _start(argv, timeout)
     if proc.returncode != 0:
         lines = (line.strip() for line in proc.stderr.decode("utf-8", errors="replace").splitlines())
         first = next((line for line in lines if line), "")
