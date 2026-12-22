@@ -122,6 +122,51 @@ def test_letters_side_by_side_stay(tmp_path, line):
     assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == today(pdf)
 
 
+def test_a_turned_line_printed_twice_is_read_once(tmp_path):
+    line = "Savings of a year"
+    pdf = make_pdf_from_streams(tmp_path, [
+        "\n".join([put(100, 120, line, 12, turn=90), put(x, y, line, size, turn=90)])
+        for x, y, size in ((101, 121, 12), (101, 121, 12.6), (100, 126, 12))
+    ])
+    assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == [line] * 3
+
+
+def test_the_shift_of_a_turned_line_may_drift(tmp_path):
+    # Between the words the shift grows by 2: under a fifth of the line's height, over a fifth of a letter's width.
+    first = [put(100, 120, "Savings", 12, turn=90), put(100, 170, "of", 12, turn=90)]
+    second = [put(100, 121, "Savings", 12, turn=90), put(100, 173, "of", 12, turn=90)]
+    pdf = make_pdf_from_streams(tmp_path, ["\n".join(first + second)])
+    assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == ["Savings of"]
+
+
+# How far Helvetica moves on after a letter, in thousandths of the size.
+ADVANCE = {"F": 611, "I": 278, "G": 778, "U": 722, "R": 722, "E": 667, " ": 278,
+           "o": 556, "n": 556, "e": 556, "a": 556, "b": 556, "c": 500, "u": 556, "l": 222}
+
+
+def struck(x, y, line, turn=0, again=((-0.6, 0.5),)):
+    # local helper: ``line`` at size 10, each character printed again at once, at each shift of ``again``
+    prints = []
+    for char in line:
+        prints += [put(round(x + dx, 2), round(y + dy, 2), char, turn=turn) for dx, dy in ((0, 0), *again)]
+        step = ADVANCE[char] / 100
+        x, y = (x, y + step) if turn else (x + step, y)
+    return "\n".join(prints)
+
+
+def test_letters_struck_twice_are_read_once(tmp_path):
+    pdf = make_pdf_from_streams(tmp_path, [
+        "\n".join([struck(100, 300, "FIGURE one"), struck(300, 100, "FIGURE one", turn=90)]),
+        struck(100, 300, "abc"),
+        struck(100, 300, "FIGURE one", again=((-0.6, 0.5), (0.6, -0.5))),
+        struck(100, 300, "Full bell"),
+    ])
+    assert "FFIIGG" in today(pdf)[0]
+    assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == [
+        "FIGURE one\nFIGURE one", "aabbcc", "FIGURE one", "Full bell",
+    ]
+
+
 @pytest.mark.parametrize("stream", [
     # Set so tight that every letter has the one three places before it as a twin, but none before a stretch.
     ["-0.4 Tc", put(40, 300, "lijlijlijlij", 12)],
@@ -129,7 +174,10 @@ def test_letters_side_by_side_stay(tmp_path, line):
     [put(300, 200, "first", 8.5), put(300, 198, "first", 10)],
     # Two stretches with two shifts: four letters with two different ones, and three letters.
     [put(80, 300, "1100", 20), put(80, 260, "abc", 20), put(80.5, 300, "1100", 20), put(85.5, 260, "abc", 20)],
-], ids=["period", "two-sizes", "two-shifts"])
+    # Each letter with a larger one at its place.
+    [put(x, y, char, size) for x, char in ((100, "F"), (110, "I"), (120, "G"), (130, "U"))
+     for y, size in ((300, 10), (299, 11.5))],
+], ids=["period", "two-sizes", "two-shifts", "a-larger-letter-on-each"])
 def test_these_are_no_second_printings(tmp_path, stream):
     pdf = make_pdf_from_streams(tmp_path, ["\n".join(stream)])
     assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == today(pdf)
@@ -175,10 +223,20 @@ def test_mirrored_text_is_not_turned(tmp_path):
 
 def test_a_cloud_of_points_is_looked_through_once(tmp_path, monkeypatch):
     # A plotting tool can draw every point as one and the same letter, thousands of them on top of each other.
-    monkeypatch.setattr(pdfpage, "_stretch_end", None)  # no stretch of one letter alone is worth a try
     points = [put(100 + 7 * k % 90, 100 + 11 * k % 70, "o", 8) for k in range(400)]
     pdf = make_pdf_from_streams(tmp_path, ["\n".join([put(100, 60, "0 5 10"), *points])])
-    assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == today(pdf)
+    stretch_end = pdfpage._stretch_end
+    tries = []
+
+    def counted(letters, twins, start):
+        tries.append(start)
+        return stretch_end(letters, twins, start)
+
+    monkeypatch.setattr(pdfpage, "_stretch_end", counted)
+    with pdfplumber.open(pdf) as doc:
+        [found] = [read_page(page).text for page in doc.pages]
+    assert [found] == today(pdf)
+    assert len(tries) == 0  # no stretch of one letter alone is worth a try
 
 
 # ---- several slides on a page: in frames -----------------------------------------
@@ -229,6 +287,16 @@ def test_turned_text_stays_in_its_frame(tmp_path):
     pdf = make_pdf_from_streams(tmp_path, [stream], size=LETTER)
     [page] = extract_pdf(pdf, tmp_path / "unit")
     assert page.text == parts(text("one") + "\nRate", text("two"), "1")
+
+
+def test_a_large_turned_title_outside_the_boxes_is_no_handout(tmp_path):
+    # Its letters are narrow, but its line is higher than the largest line in the boxes.
+    stream = "\n".join([framed(["one", "two"]), put(26, 500, "still", 24, turn=90)])
+    pdf = make_pdf_from_streams(tmp_path, [stream], size=LETTER)
+    [page] = extract_pdf(pdf, tmp_path / "unit")
+    assert page.text.startswith("Title one Title two\n")
+    assert page.text.endswith("\nstill")
+    assert slides_of(pdf) == [1]
 
 
 def test_frames_that_touch_share_no_letter(tmp_path):

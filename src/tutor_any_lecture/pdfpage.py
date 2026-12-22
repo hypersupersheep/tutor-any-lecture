@@ -1,11 +1,12 @@
 """The text of one PDF page.
 
-An ordinary page is read with pdfplumber's own ``page.extract_text()``. A line printed twice is
-read once, turned text in its own direction, and a handout that prints several slides on one page
-slide by slide. The numbers below were settled on real lecture files.
+An ordinary page is read with pdfplumber's own ``page.extract_text()``. What is printed twice, line
+by line or letter by letter, is read once, turned text in its own direction, and a handout that
+prints several slides on one page slide by slide. The numbers below were settled on real lecture
+files.
 
-A *letter* is an entry of ``page.chars`` whose text is not white space. A box *holds* a letter when
-the centre of the letter lies inside.
+A *letter* is an entry of ``page.chars`` whose text is not white space. Its *size* is the height of
+its line. A box *holds* a letter when the centre of the letter lies inside.
 """
 
 from __future__ import annotations
@@ -73,7 +74,47 @@ def _turn(char: dict) -> int:
     return 0
 
 
-# ---- a line that is in the file twice --------------------------------------------
+def _size(char: dict) -> float:
+    """The height of the character's line: pdfplumber's ``size`` of a turned character is its own width."""
+    return char["x1"] - char["x0"] if _turn(char) else char["size"]
+
+
+# ---- text that is in the file twice ----------------------------------------------
+
+
+def _can_be_a_stretch(letters: list[dict]) -> bool:
+    """Whether the letters are enough for a second printing: "ll" and "00" repeat nothing."""
+    return len(letters) >= 4 and len({letter["text"] for letter in letters}) >= 3
+
+
+def _strikes_again(first: dict, letter: dict) -> bool:
+    """Whether ``letter`` prints ``first`` again at its place. The next letter of a word is further away."""
+    if letter["text"] != first["text"]:
+        return False
+    size = _size(first)
+    return (abs(_size(letter) - size) <= 0.1 * size
+            and abs(letter["x0"] - first["x0"]) <= 0.1 * size and abs(letter["top"] - first["top"]) <= 0.1 * size)
+
+
+def _without_letters_struck_again(chars: list[dict]) -> list[dict]:
+    """``chars`` with one print of each letter where a stretch of letters is printed letter by letter twice or more.
+
+    The white space stays: a blank printed twice still parts two words once.
+    """
+    prints: list[list[dict]] = []  # for each letter its prints, the first one first
+    for char in chars:
+        if _is_blank(char):
+            continue
+        if prints and _strikes_again(prints[-1][0], char):
+            prints[-1].append(char)
+        else:
+            prints.append([char])
+    dropped: set[int] = set()
+    for is_struck_again, group in itertools.groupby(prints, key=lambda same: len(same) > 1):
+        stretch = list(group)
+        if is_struck_again and _can_be_a_stretch([same[0] for same in stretch]):
+            dropped.update(id(char) for same in stretch for char in same[1:])
+    return [char for char in chars if id(char) not in dropped]
 
 
 class _Twin(NamedTuple):
@@ -91,10 +132,11 @@ def _twins(letters: list[dict]) -> list[list[_Twin]]:
     grid's squares are as wide as the power of 2 above the letter's size, so a letter has to look
     in a few of them only, whatever its size.
     """
+    sizes = [_size(letter) for letter in letters]
     seen: defaultdict[tuple, list[int]] = defaultdict(list)
     twins: list[list[_Twin]] = []
     for index, letter in enumerate(letters):
-        text, size, x, y = letter["text"], letter["size"], letter["x0"], letter["top"]
+        text, size, x, y = letter["text"], sizes[index], letter["x0"], letter["top"]
         reach_x, reach_y = (0.3 * size, 0.6 * size) if _turn(letter) else (0.6 * size, 0.3 * size)
         found = []
         for level in {math.frexp(0.9 * size)[1], math.frexp(1.1 * size)[1]}:
@@ -105,7 +147,7 @@ def _twins(letters: list[dict]) -> list[list[_Twin]]:
                         other = letters[earlier]
                         dx, dy = x - other["x0"], y - other["top"]
                         if (abs(dx) <= reach_x and abs(dy) <= reach_y
-                                and abs(size - other["size"]) <= 0.1 * size):
+                                and abs(size - sizes[earlier]) <= 0.1 * size):
                             found.append(_Twin(earlier, dx, dy))
         twins.append(found)
         level = math.frexp(size)[1]
@@ -143,7 +185,7 @@ def _stretch_end(letters: list[dict], twins: list[list[_Twin]], start: int) -> i
         end += 1
         if end == len(letters):
             break
-        slack = 0.2 * letters[end]["size"]
+        slack = 0.2 * _size(letters[end])
         going = [
             twin for twin in twins[end] if twin.index < start
             and any(abs(twin.dx - last.dx) <= slack and abs(twin.dy - last.dy) <= slack for last in going)
@@ -152,11 +194,14 @@ def _stretch_end(letters: list[dict], twins: list[list[_Twin]], start: int) -> i
 
 
 def _without_second_printings(chars: list[dict]) -> list[dict]:
-    """``chars`` without each stretch of letters that prints earlier ones again, and the white space in it.
+    """``chars`` without the letters that print earlier ones again.
 
-    A file can hold a line twice, the second time hidden, or a little larger as a shadow. A stretch
-    has at least four letters, three of them different: "ll" and "00" repeat nothing.
+    A file can print each letter again at once, before the next one, as a shadow or to make it
+    bold. It can also hold a whole line twice, the second time hidden, or a little larger as a
+    shadow; such a stretch goes with the white space in it. Letters struck again go first: the
+    search for whole lines needs an earlier print of the whole stretch and finds none there.
     """
+    chars = _without_letters_struck_again(chars)
     places = [place for place, char in enumerate(chars) if not _is_blank(char)]
     letters = [chars[place] for place in places]
     twins = _twins(letters)
@@ -166,7 +211,7 @@ def _without_second_printings(chars: list[dict]) -> list[dict]:
     start = 0
     while start < len(letters):
         end = _stretch_end(letters, twins, start) if worth_a_try[start] else start
-        if end - start >= 4 and len({letter["text"] for letter in letters[start:end]}) >= 3:
+        if _can_be_a_stretch(letters[start:end]):
             kept += chars[copied:places[start]]
             copied = places[end - 1] + 1
             start = end
@@ -213,7 +258,7 @@ def _are_frames(frames: list[dict], letters: list[dict]) -> bool:
     outside: list[float] = []
     for letter in letters:
         sizes = inside if any(_holds(frame, letter) for frame in frames) else outside
-        sizes.append(letter["size"])
+        sizes.append(_size(letter))
     if len(inside) < 0.8 * len(letters):
         return False
     # A slide's own title is larger than the text in its boxes; a handout has only small text outside.
