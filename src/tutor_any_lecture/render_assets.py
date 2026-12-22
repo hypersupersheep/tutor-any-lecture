@@ -20,7 +20,11 @@ from pathlib import Path
 
 from .config import config_dir
 
-_PINNED_URL_RE = re.compile(r"https://.*@[0-9]+\.[0-9]+\.[0-9]+/.+")  # both applied with fullmatch
+# An npm address names the version after "@", a GitHub release address in its tag. All applied with fullmatch.
+_PINNED_URL_RE = re.compile(
+    r"https://.*@[0-9]+\.[0-9]+\.[0-9]+/.+"
+    r"|https://github\.com/[^/]+/[^/]+/releases/download/v[0-9]+\.[0-9]+(?:\.[0-9]+)?/.+"
+)
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 
@@ -31,7 +35,7 @@ class AssetUnavailable(Exception):
 @dataclass(frozen=True)
 class Asset:
     name: str
-    file: str     # its name in the cache
+    file: str     # its path in the cache, with "/" between folders
     url: str
     sha256: str
     licence: str

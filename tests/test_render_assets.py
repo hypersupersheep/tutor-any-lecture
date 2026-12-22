@@ -11,6 +11,7 @@ import pytest
 
 from tutor_any_lecture import doctor, headless, render_assets
 from tutor_any_lecture.render_assets import Asset, AssetUnavailable, cache_dir, ensure, load_manifest
+from tutor_any_lecture.sheet import SHEET_ASSETS
 
 ROOT = Path(__file__).resolve().parents[1]
 CDN = "https://cdn.jsdelivr.net/npm/"
@@ -34,10 +35,11 @@ BODIES = {
 
 def test_repository_manifest_pins_every_asset():
     assets = load_manifest()
-    assert [a.name for a in assets] == ["react", "react-dom", "excalidraw"]
-    assert [(a.name, a.file, a.url, a.sha256) for a in assets] == PINNED
-    assert [a.project for a in assets] == ["React", "React DOM", "Excalidraw"]
-    assert {a.licence for a in assets} == {"MIT"}
+    assert [a.name for a in assets] == ["react", "react-dom", "excalidraw", *SHEET_ASSETS]
+    first = assets[:3]
+    assert [(a.name, a.file, a.url, a.sha256) for a in first] == PINNED
+    assert [a.project for a in first] == ["React", "React DOM", "Excalidraw"]
+    assert {a.licence for a in first} == {"MIT"}
 
 
 def entry(**changes):
@@ -53,10 +55,13 @@ def entry(**changes):
     ([entry(), entry(name="two", licence=None)], "entry 2: missing licence"),
     ([entry(url="https://files.example.com/one@latest/one.js")], "entry 1: url does not pin a version"),
     ([entry(url="http://files.example.com/one@1.0.0/one.js")], "entry 1: url does not pin a version"),
+    ([entry(url="https://github.com/o/r/releases/download/latest/f.ttf")], "entry 1: url does not pin a version"),
+    ([entry(url="http://github.com/o/r/releases/download/v1.520/f.ttf")], "entry 1: url does not pin a version"),
+    ([entry(url="https://files.example.com/o/r/releases/download/v1.520/f.ttf")], "entry 1: url does not pin a version"),
     ([entry(sha256="0" * 63)], "entry 1: sha256 is not 64 lowercase hex characters"),
     ([entry(sha256="A" * 64)], "entry 1: sha256 is not 64 lowercase hex characters"),
     ([entry(), entry()], "entry 2: name one repeats"),
-], ids=["json", "shape", "missing", "latest", "http", "short-hash", "upper-hash", "repeat"])
+], ids=["json", "shape", "missing", "latest", "http", "release-latest", "release-http", "release-elsewhere", "short-hash", "upper-hash", "repeat"])
 def test_manifest_problems_are_named(tmp_path, text, message):
     path = tmp_path / "manifest.json"
     if not isinstance(text, str):
@@ -65,6 +70,14 @@ def test_manifest_problems_are_named(tmp_path, text, message):
     with pytest.raises(ValueError) as caught:
         load_manifest(path)
     assert str(caught.value) == f"render_assets.json: {message}"
+
+
+@pytest.mark.parametrize("version", ["v1.520", "v1.2.3"])
+def test_a_github_release_address_pins_a_version(tmp_path, version):
+    url = f"https://github.com/o/r/releases/download/{version}/f.ttf"
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps({"assets": [entry(url=url)]}), encoding="utf-8", newline="\n")
+    assert [a.url for a in load_manifest(path)] == [url]
 
 
 # ---- the cache (A2) ---------------------------------------------------------------------
@@ -121,6 +134,16 @@ def test_assets_are_fetched_once_then_used_offline(cjk_cfg, monkeypatch):
     second = use(monkeypatch, Download(error=OSError("offline")))
     assert ensure(["two", "one"], manifest) == paths
     assert second.urls == []
+
+
+def test_assets_in_subfolders_are_cached(cjk_cfg, monkeypatch):
+    url, body = "https://files.example.com/one@1.0.0/b/c.css", b"/* c */"
+    asset = Asset(name="a/b/c.css", file="a/b/c.css", url=url, sha256=hashlib.sha256(body).hexdigest(),
+                  licence="MIT", project="One")
+    use(monkeypatch, Download({url: body}))
+    assert ensure(["a/b/c.css"], [asset]) == [cache_dir() / "a" / "b" / "c.css"]
+    assert (cache_dir() / "a" / "b" / "c.css").read_bytes() == body
+    assert [p for p in cache_dir().rglob("*") if p.is_file()] == [cache_dir() / "a" / "b" / "c.css"]
 
 
 def test_a_damaged_cached_file_is_fetched_again(cjk_cfg, monkeypatch):

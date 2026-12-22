@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tutor_any_lecture import sheet
+from tutor_any_lecture import render_assets, sheet
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.palette import load_palette
 from tutor_any_lecture.unit import UnitPaths
@@ -311,3 +311,53 @@ def test_page_css_keeps_the_note_margin(build):
         assert text in page
     line = rule(page, ".page::after")
     assert "right: var(--margin);" in line and "border-left: 0.3mm solid var(--rule);" in line
+
+
+# ---- the pinned files (A1, A2) --------------------------------------------------------------
+
+
+PROJECTS = {
+    "KaTeX": ("MIT", "MIT License", "https://github.com/KaTeX/KaTeX"),
+    "Patrick Hand": ("OFL-1.1", "SIL Open Font License 1.1", "https://github.com/google/fonts/tree/main/ofl/patrickhand"),
+    "LXGW WenKai": ("OFL-1.1", "SIL Open Font License 1.1", "https://github.com/lxgw/LxgwWenKai"),
+    "Nanum Pen Script": ("OFL-1.1", "SIL Open Font License 1.1",
+                         "https://github.com/google/fonts/tree/main/ofl/nanumpenscript"),
+    "Xanh Mono": ("OFL-1.1", "SIL Open Font License 1.1", "https://github.com/google/fonts/tree/main/ofl/xanhmono"),
+}
+FACES = """AMS-Regular Caligraphic-Bold Caligraphic-Regular Fraktur-Bold Fraktur-Regular Main-Bold Main-BoldItalic
+    Main-Italic Main-Regular Math-BoldItalic Math-Italic SansSerif-Bold SansSerif-Italic SansSerif-Regular
+    Script-Regular Size1-Regular Size2-Regular Size3-Regular Size4-Regular Typewriter-Regular""".split()
+
+
+def test_sheet_assets_are_pinned_and_licensed():
+    names = ["katex-0.16.22/katex.min.js", "katex-0.16.22/katex.min.css",
+             *(f"katex-0.16.22/fonts/KaTeX_{face}.woff2" for face in FACES), *FONTS.values()]
+    assert len(names) == 26
+    assert list(sheet.SHEET_ASSETS) == names
+    assets = [a for a in render_assets.load_manifest() if a.name in names]
+    assert [a.name for a in assets] == names
+    assert [a.file for a in assets] == names
+    assert [a.project for a in assets] == ["KaTeX"] * 22 + list(FONTS)
+    assert all(a.licence == PROJECTS[a.project][0] for a in assets)
+    assert all(a.url.startswith("https://") and "xiaolai" not in a.url.lower() for a in assets)
+    notices = (Path(__file__).resolve().parents[1] / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    for project, (_, licence, source) in PROJECTS.items():
+        section = notices.split(f"\n## {project}\n", 1)[1].split("\n## ", 1)[0]
+        lines = section.splitlines()
+        assert f"- Source: {source}" in lines and f"- License: {licence}" in lines
+        fetched = lines[lines.index("- Fetched from:") + 1:]
+        urls = [a.url for a in assets if a.project == project]
+        assert fetched[:len(urls)] == [f"  - {url}" for url in urls]
+    assert "xiaolai" not in notices.lower()
+
+
+def test_fetch_maps_each_name_to_its_cached_file(monkeypatch):
+    asked = []
+
+    def ensure(names):
+        asked.append(names)
+        return [Path("cache") / name for name in names]
+
+    monkeypatch.setattr(render_assets, "ensure", ensure)
+    assert sheet.fetch_sheet_assets() == {name: Path("cache") / name for name in sheet.SHEET_ASSETS}
+    assert asked == [list(sheet.SHEET_ASSETS)]

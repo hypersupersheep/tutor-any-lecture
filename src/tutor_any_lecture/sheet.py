@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 
-from . import citations
+from . import citations, render_assets
 from .checks import CheckResult
 from .plan import read_text
 from .textstats import CJK_RE
@@ -275,6 +275,16 @@ FONTS = {  # family -> its file among the render assets
     "Nanum Pen Script": "fonts/NanumPenScript-Regular-latin.woff2",
     "Xanh Mono": "fonts/XanhMono-Regular-latin.woff2",
 }
+_KATEX_FACES = (
+    "AMS-Regular", "Caligraphic-Bold", "Caligraphic-Regular", "Fraktur-Bold", "Fraktur-Regular", "Main-Bold",
+    "Main-BoldItalic", "Main-Italic", "Main-Regular", "Math-BoldItalic", "Math-Italic", "SansSerif-Bold",
+    "SansSerif-Italic", "SansSerif-Regular", "Script-Regular", "Size1-Regular", "Size2-Regular", "Size3-Regular",
+    "Size4-Regular", "Typewriter-Regular",
+)
+# Every file the page loads; the KaTeX fonts lie beside its stylesheet, which names them by relative address.
+SHEET_ASSETS = (
+    KATEX_JS, KATEX_CSS, *(f"katex-0.16.22/fonts/KaTeX_{face}.woff2" for face in _KATEX_FACES), *FONTS.values(),
+)
 _INKS = {  # the page's CSS variable -> the palette's role
     "paper": "paper", "pen": "pen_ink", "pencil": "pencil", "red": "correction",
     "hl": "highlight", "src": "source", "grid": "grid", "rule": "margin_rule",
@@ -283,6 +293,11 @@ _CLASSES = {
     "tag": "tag", "title": "title", "h2": "row h2", "pagebreak": "pagebreak", "box": "dash", "empty": "row",
     "display": "fbox", "pitfall": "row pitfall", "red": "row red", "pencil": "row pencil", "li": "row li", "text": "row",
 }
+
+
+def fetch_sheet_assets() -> dict[str, Path]:
+    """Each name of SHEET_ASSETS and its cached file, fetched at the first use; AssetUnavailable when one cannot be had."""
+    return dict(zip(SHEET_ASSETS, render_assets.ensure(list(SHEET_ASSETS))))
 
 
 def _blank_width(answer: str) -> str:
