@@ -624,6 +624,15 @@ def _cmd_map_render(args) -> int:
     return EXIT_OK
 
 
+def _cmd_sheet_validate(args) -> int:
+    from . import conceptmap, sheet
+
+    # A missing review-sheet.md (FileNotFoundError) or one that is not UTF-8 (ValueError) goes to main: EXIT_FAIL.
+    results = sheet.validate_unit(Path(args.unit))
+    print(conceptmap.format_results(results))
+    return EXIT_FAIL if any(r.status == "FAIL" for r in results) else EXIT_OK
+
+
 def _cmd_cite_link(args) -> int:
     from .citations import link_unit
 
@@ -911,6 +920,11 @@ def build_parser() -> argparse.ArgumentParser:
     mr.add_argument("--no-png", action="store_true",
                     help="write the editable file only; needs no browser and no download")
     mr.set_defaults(func=_cmd_map_render)
+    sheet = sub.add_parser("sheet", help="check the review sheet")
+    sheet_sub = sheet.add_subparsers(dest="sheet_command", required=True)
+    shv = sheet_sub.add_parser("validate", help="check the markup of review-sheet.md and its one highlight per section")
+    shv.add_argument("--unit", type=_path, required=True, help="the unit folder")
+    shv.set_defaults(func=_cmd_sheet_validate)
     ver = sub.add_parser("verify", help="run the delivery gate on a unit and write verify.json")
     ver.add_argument("--unit", type=_path, required=True, help="the unit folder")
     ver.add_argument("--json", action="store_true", help="print the result as one JSON line instead of a table")

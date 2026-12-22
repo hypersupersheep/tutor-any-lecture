@@ -70,6 +70,18 @@ class UnitPaths:
         return self.root / "overview.mmd"
 
     @property
+    def review_sheet(self) -> Path:
+        return self.root / "review-sheet.md"
+
+    @property
+    def review_sheet_pdf(self) -> Path:
+        return self.root / "review-sheet.pdf"
+
+    @property
+    def review_sheet_cloze_pdf(self) -> Path:
+        return self.root / "review-sheet-cloze.pdf"
+
+    @property
     def verify(self) -> Path:
         return self.root / "verify.json"
 
