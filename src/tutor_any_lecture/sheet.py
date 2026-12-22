@@ -1,19 +1,24 @@
-"""The review sheet: ``review-sheet.md`` in light markup, checked.
+"""The review sheet: ``review-sheet.md`` in light markup, checked and laid out as a page.
 
 A line's first characters say what it is (a heading, a formula, a correction, a box);
 inside a line stand formulas, one highlight per section, answers and citations. The
-markup is read once, by ``_read``, for the check and for the page alike.
+markup is read once, by ``_read``, for the check and for the page alike. ``build_html``
+fills ``data/sheet/page.html``, whose script sets the formulas and cuts the sheet into A4
+pages: pen ink on squared paper, red for corrections only, a margin kept for notes.
 """
 
 from __future__ import annotations
 
+import html
 import re
 from dataclasses import dataclass, field
+from importlib import resources
 from pathlib import Path
 
 from . import citations
 from .checks import CheckResult
 from .plan import read_text
+from .textstats import CJK_RE
 from .unit import UnitPaths
 
 SHEET = "review-sheet.md"
@@ -258,3 +263,125 @@ def _read_sheet(unit: Path) -> str:
 def validate_unit(unit: Path) -> list[CheckResult]:
     """Validate the unit's review-sheet.md; a missing file raises FileNotFoundError."""
     return validate_sheet(_read_sheet(unit))
+
+
+# ---- the page ---------------------------------------------------------------------------
+
+KATEX_JS = "katex-0.16.22/katex.min.js"
+KATEX_CSS = "katex-0.16.22/katex.min.css"
+FONTS = {  # family -> its file among the render assets
+    "Patrick Hand": "fonts/PatrickHand-Regular-latin.woff2",
+    "LXGW WenKai": "fonts/LXGWWenKai-Regular.ttf",
+    "Nanum Pen Script": "fonts/NanumPenScript-Regular-latin.woff2",
+    "Xanh Mono": "fonts/XanhMono-Regular-latin.woff2",
+}
+_INKS = {  # the page's CSS variable -> the palette's role
+    "paper": "paper", "pen": "pen_ink", "pencil": "pencil", "red": "correction",
+    "hl": "highlight", "src": "source", "grid": "grid", "rule": "margin_rule",
+}
+_CLASSES = {
+    "tag": "tag", "title": "title", "h2": "row h2", "pagebreak": "pagebreak", "box": "dash", "empty": "row",
+    "display": "fbox", "pitfall": "row pitfall", "red": "row red", "pencil": "row pencil", "li": "row li", "text": "row",
+}
+
+
+def _blank_width(answer: str) -> str:
+    """The blank's width in em: 0.6 a character, 1.0 a CJK character, from 3 to 12."""
+    wide = len(CJK_RE.findall(answer))
+    return f"{min(12.0, max(3.0, 0.6 * (len(answer) - wide) + wide)):.1f}"
+
+
+class _Writer:
+    """Turns the pieces of the lines into HTML, in file order, and numbers the answers as they come."""
+
+    def __init__(self, cloze: bool) -> None:
+        self.cloze = cloze
+        self.answers: list[str] = []
+        self.shown: list[str] = []  # each answer as HTML, for the answers block
+
+    def inline(self, nodes: list[_Node], line: int) -> str:
+        return "".join(self._piece(node, line) for node in nodes)
+
+    def _piece(self, node: _Node, line: int) -> str:
+        if node.kind == "text":
+            return html.escape(node.text)
+        if node.kind == "dollar":
+            return '<span class="dollar">$</span>'
+        if node.kind == "formula":
+            return self.formula(node.children, line)
+        if node.kind == "a":
+            return f'<a href="{html.escape(node.text)}">{self.inline(node.children, line)}</a>'
+        inside = self.inline(node.children, line)
+        if node.kind != "answer":
+            return f'<span class="{node.kind}">{inside}</span>'
+        self.answers.append(node.text)
+        self.shown.append(inside)
+        if not self.cloze:
+            return inside
+        width = _blank_width(node.text)
+        return f'<span class="blank" style="width:{width}em"></span><sub class="bn">{len(self.answers)}</sub>'
+
+    def formula(self, nodes: list[_Node], line: int, display: bool = False) -> str:
+        tex = ""
+        for node in nodes:
+            if node.kind == "text":
+                tex += node.text
+                continue
+            self.answers.append(node.text)
+            self.shown.append(self._math(node.text, line))
+            if self.cloze:
+                blank = rf"\underline{{\hspace{{{_blank_width(node.text)}em}}}}"
+                tex += rf"\underset{{\scriptscriptstyle {len(self.answers)}}}{{{blank}}}"
+            else:
+                tex += f"{{{node.text}}}"
+        return self._math(tex, line, "m d" if display else "m")
+
+    @staticmethod
+    def _math(tex: str, line: int, classes: str = "m") -> str:
+        return f'<span class="{classes}" data-line="{line}">{html.escape(tex)}</span>'
+
+    def block(self, line: _Line) -> str:
+        if line.kind == "endbox":
+            return "</div>"
+        inside = self.formula(line.tex, line.number, display=True) if line.tex else ""
+        text = self.inline(line.nodes, line.number)
+        opening = f'<div class="{_CLASSES[line.kind]}{" star" if line.star else ""}">'
+        if line.kind == "box":
+            return opening + (f'\n<div class="row boxtitle">{text}</div>' if text else "")
+        if line.tex and text:
+            text = f'<span class="note">{text}</span>'
+        return f"{opening}{inside}{text}</div>"
+
+
+def _css(palette: dict[str, str], assets: dict[str, Path]) -> dict[str, str]:
+    faces = [f'@font-face {{ font-family: "{family}"; src: url("{_uri(assets[name])}"); }}'
+             for family, name in FONTS.items()]
+    inks = " ".join(f"--{name}: {palette[role]};" for name, role in _INKS.items())
+    return {"__FACES__": "\n".join(faces), "__INKS__": f":root {{ {inks} }}"}
+
+
+def _uri(path: Path) -> str:
+    return Path(path).absolute().as_uri()
+
+
+def build_html(text: str, *, cloze: bool, palette: dict[str, str], assets: dict[str, Path],
+               lang: str) -> tuple[str, list[str]]:
+    """The sheet's page and its answers in the order of the file; reads nothing but the page template.
+
+    With ``cloze`` each answer is a numbered blank, and the answers follow on a page of
+    their own. ``assets`` maps the names of KATEX_JS, KATEX_CSS and FONTS to files.
+    """
+    writer = _Writer(cloze)
+    lines = _read(text)
+    blocks = [writer.block(line) for line in lines]
+    if cloze and writer.answers:
+        heading = "答案" if lang.lower().startswith("zh") else "Answers"
+        rows = [f'<div class="row">{n}. {answer}</div>' for n, answer in enumerate(writer.shown, 1)]
+        blocks += ['<div class="pagebreak"></div>', '<div class="answers">',
+                   f'<div class="row h2">{heading}</div>', *rows, "</div>"]
+    parts = {
+        "__LANG__": html.escape(lang), "__KATEX_CSS__": _uri(assets[KATEX_CSS]), "__KATEX_JS__": _uri(assets[KATEX_JS]),
+        "__BLOCKS__": "\n".join(blocks), **_css(palette, assets),
+    }
+    template = resources.files("tutor_any_lecture").joinpath("data", "sheet", "page.html").read_text(encoding="utf-8")
+    return re.sub("|".join(parts), lambda m: parts[m.group()], template), writer.answers

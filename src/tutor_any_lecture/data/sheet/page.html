@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="__LANG__">
+<head>
+<meta charset="utf-8">
+<title>review-sheet</title>
+<link rel="stylesheet" href="__KATEX_CSS__">
+<style>
+__FACES__
+__INKS__
+:root {
+  --sq: 5mm;                      /* the square of the paper; a line of writing takes two */
+  --gutter: 15mm;                 /* the left column, for stars */
+  --margin: 50mm;                 /* the right column, kept empty for the learner's notes */
+  --rows: 54;                     /* the squares a page holds from top to bottom */
+}
+@page { size: A4; margin: 0; }
+html, body { margin: 0; }
+body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+#status { display: none; }
+
+.page {
+  position: relative; box-sizing: border-box; width: 210mm; height: 297mm; overflow: hidden; break-after: page;
+  padding: calc(3 * var(--sq)) calc(var(--margin) + var(--sq)) 0 var(--gutter);
+  background-color: var(--paper);
+  background-image: linear-gradient(to right, var(--grid) 0.2mm, transparent 0.2mm),
+                    linear-gradient(to bottom, var(--grid) 0.2mm, transparent 0.2mm);
+  background-size: var(--sq) var(--sq); background-position: 0 calc(0.4 * var(--sq));  /* the text stands on a line */
+  color: var(--pen);
+  font-family: "Patrick Hand", "LXGW WenKai";
+  font-size: 5mm; line-height: calc(2 * var(--sq)); overflow-wrap: anywhere;
+}
+.page:last-of-type { break-after: auto; }
+.page::after { content: ""; position: absolute; top: 0; bottom: 0; right: var(--margin); border-left: 0.3mm solid var(--rule); }
+.measure { position: absolute; left: -10000px; top: 0; }  /* the same column, off the screen, where blocks are measured */
+.tags, .pageno { position: absolute; right: calc(var(--margin) + var(--sq)); line-height: var(--sq); }
+.tags { top: var(--sq); text-align: right; }
+.tag { font-size: 0.75em; color: var(--pencil); }
+.pageno { bottom: var(--sq); font-size: 0.75em; color: var(--pencil); }
+
+.title, .row, .fbox, .dash { position: relative; box-sizing: border-box; }
+.title { min-height: calc(3 * var(--sq)); font-size: 1.6em; line-height: calc(3 * var(--sq)); }
+.row { min-height: calc(2 * var(--sq)); }
+.h2 { font-size: 1.25em; font-weight: bold; }
+.boxtitle { font-weight: bold; }
+.li { padding-left: var(--sq); }
+.li::before { content: "–"; position: absolute; left: 0.2em; color: var(--pen); }
+.star::before { content: "★"; position: absolute; left: calc(-2 * var(--sq)); color: var(--pen); }
+.pencil { color: var(--pencil); }
+.red { color: var(--red); font-family: "Nanum Pen Script", "LXGW WenKai"; }
+.pitfall { border: 0.4mm solid var(--pen); padding: calc(var(--sq) / 2 - 0.4mm) 3mm; }
+.dash { border: 0.4mm dashed var(--pencil); padding: calc(var(--sq) / 2 - 0.4mm) 3mm; }
+.em, .hl, .src, .m { line-height: 0; }  /* another font or size inside a line never makes the line taller */
+.em { text-decoration: underline; text-decoration-color: var(--pen); text-underline-offset: 0.2em; }
+.hl { background: var(--hl); padding: 0 0.15em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.src { color: var(--src); font-family: "Xanh Mono", "LXGW WenKai"; font-size: 0.8em; }
+.src a { color: inherit; text-decoration: none; }
+.blank { display: inline-block; max-width: 100%; border-bottom: 0.3mm solid var(--pen); }
+.bn { color: var(--pen); font-size: 0.6em; line-height: 0; }
+
+.fbox { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sq); min-height: calc(3 * var(--sq)); }
+.d { flex: none; padding: 0.2em 0.6em; border: 0.4mm solid var(--pen); border-radius: 2mm; line-height: 1.2; white-space: nowrap; }
+.d .katex-display { margin: 0; }
+.note { flex: 1 1 35mm; color: var(--pencil); }
+</style>
+</head>
+<body>
+<div id="status">running</div>
+<div class="page measure" id="src">
+__BLOCKS__
+</div>
+<script>
+const say = (text) => { document.getElementById("status").textContent = text.replace(/\s+/g, " "); };
+const wrong = (e) => say("error: " + String((e && e.message) || e));
+window.addEventListener("error", (event) => wrong(event.error || event.message));
+window.addEventListener("unhandledrejection", (event) => wrong(event.reason));
+</script>
+<script src="__KATEX_JS__"></script>
+<script>
+(async () => {
+  const src = document.getElementById("src");
+  const all = (selector) => [...src.querySelectorAll(selector)];
+  if (!window.katex) throw new Error("KaTeX did not load");
+
+  await Promise.allSettled([...document.fonts].map((face) => face.load()));
+  const missing = [...document.fonts].filter((face) => face.status === "error").map((face) => face.family.replace(/["']/g, ""));
+  if (missing.length) throw new Error("font(s) did not load: " + [...new Set(missing)].sort().join(", "));
+
+  for (const el of all(".m")) {
+    const tex = el.textContent;
+    try {
+      katex.render(tex, el, {displayMode: el.classList.contains("d"), throwOnError: true});
+    } catch (e) {
+      throw new Error(`line ${el.dataset.line}: KaTeX could not render ${tex}: ${(e && e.message) || e}`);
+    }
+  }
+  await document.fonts.ready;
+
+  let overflow = 0;
+  for (const el of all(".d")) {
+    const wide = () => el.getBoundingClientRect().width > el.parentElement.clientWidth + 1;
+    for (let size = 95; wide() && size >= 60; size -= 5) el.style.fontSize = size + "%";
+    if (wide()) overflow += 1;
+  }
+
+  // Heights in squares, rounded up, so that every block starts on a line of the paper.
+  const css = getComputedStyle(document.documentElement);
+  const ROWS = Number(css.getPropertyValue("--rows"));
+  const ruler = src.appendChild(document.createElement("div"));
+  ruler.style.height = "calc(100 * var(--sq))";
+  const square = ruler.getBoundingClientRect().height / 100;
+  ruler.remove();
+  const squares = (el) => Math.ceil(el.getBoundingClientRect().height / square - 0.05);
+  const fix = (el) => { const n = squares(el); el.style.height = `calc(${n} * var(--sq))`; return n; };
+
+  // A box that is taller than a page, or holds a page break, becomes one box per page.
+  const cut = (box) => {
+    if (squares(box) <= ROWS && !box.querySelector(".pagebreak")) return [box];
+    const parts = [];
+    let part = null;
+    for (const row of [...box.children]) {
+      if (row.matches(".pagebreak")) { parts.push(row); part = null; continue; }
+      if (part) {
+        part.append(row);
+        if (squares(part) <= ROWS) continue;
+      }
+      part = box.cloneNode(false);
+      part.append(row);
+      box.before(part);
+      parts.push(part);
+    }
+    box.remove();
+    return parts;
+  };
+
+  const tags = all(".tag");
+  tags.forEach((tag) => tag.remove());
+  all(".title, .row, .fbox").forEach(fix);
+  const blocks = [...src.children].flatMap((block) => (block.matches(".dash, .answers") ? cut(block) : [block]));
+
+  const pages = [];
+  let page = null, used = 0;
+  const turn = () => {
+    page = document.createElement("div");
+    page.className = "page";
+    src.before(page);
+    pages.push(page);
+    used = 0;
+  };
+  turn();
+  for (const block of blocks) {
+    if (block.matches(".pagebreak")) { if (used) page = null; continue; }
+    const n = fix(block);
+    if (n > ROWS) throw new Error(`a block is taller than a page, split it: ${block.textContent.trim().slice(0, 40)}`);
+    if (!page) turn();
+    if (used + n > ROWS) {
+      const last = page.lastElementChild;
+      const heading = last.matches(".h2") && last !== page.firstElementChild ? last : null;
+      turn();
+      if (heading) { page.append(heading); used = squares(heading); }  // a heading goes with what follows it
+    }
+    page.append(block);
+    used += n;
+  }
+  src.remove();
+
+  if (tags.length) {
+    const corner = document.createElement("div");
+    corner.className = "tags";
+    corner.append(...tags);
+    pages[0].append(corner);
+  }
+  pages.forEach((page, i) => {
+    const number = document.createElement("div");
+    number.className = "pageno";
+    number.textContent = `${i + 1} / ${pages.length}`;
+    page.append(number);
+  });
+  if (!document.getElementById("status").textContent.startsWith("error")) say(`done pages=${pages.length} overflow=${overflow}`);
+})();
+</script>
+</body>
+</html>
