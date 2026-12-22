@@ -1,0 +1,212 @@
+"""The documents on the typeset handout say what the code does: its writing contract, the skill, the
+other references, both READMEs and the changelog."""
+import json
+import re
+import statistics
+from pathlib import Path
+
+import pytest
+
+from conftest import fx
+from tutor_any_lecture import conceptmap, handout, handout_checks
+from tutor_any_lecture.cli import main
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILL = ROOT / "skills" / "tutor-any-lecture" / "SKILL.md"
+REFERENCES = SKILL.parent / "references"
+CONTRACT = REFERENCES / "handout.md"
+HEADINGS = [
+    "What it is, and when to make it",
+    "Order of work",
+    "The pages",
+    "The map page",
+    "What stands on a page",
+    "Lectures without formulas",
+    "Examples, derivations and answers",
+    "Side notes and corrections",
+    "Figures and numbers",
+    "Markup",
+    "Example",
+    "Render and look",
+]
+FENCE_RE = re.compile(r"\s*(`{3}|~{3})")
+CODE_SPAN_RE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
+CJK_RE = re.compile("[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]+")
+
+
+# ---- local helpers ----
+
+
+def read(path: Path) -> str:
+    return Path(path).read_text(encoding="utf-8")
+
+
+def sections(text: str) -> dict[str, str]:
+    """The H2 sections of ``text`` by their titles, in order; a heading inside a fence is none."""
+    found, title, fence = {}, None, None
+    for line in text.splitlines():
+        if mark := FENCE_RE.match(line):
+            fence = mark[1] if fence is None else None if mark[1] == fence else fence
+        elif fence is None and line.startswith("## "):
+            title = line[3:]
+            assert title not in found, title
+            found[title] = ""
+            continue
+        if title is not None:
+            found[title] += line + "\n"
+    return found
+
+
+def contract(*titles: str) -> str:
+    """Sections of the writing contract, one after the other."""
+    found = sections(read(CONTRACT))
+    return "\n".join(found[title] for title in titles)
+
+
+def missing(strings, text: str) -> list[str]:
+    return [s for s in strings if s not in text]
+
+
+def fenced(text: str, opening: str) -> str:
+    """What the one fence of ``text`` that opens with the line ``opening`` holds."""
+    lines = text.splitlines()
+    (start,) = [i for i, line in enumerate(lines) if line == opening]
+    end = lines.index(opening[:3], start + 1)
+    return "\n".join(lines[start + 1:end]) + "\n"
+
+
+# ---- the writing contract ----
+
+
+def test_handout_contract_has_its_sections():
+    text = read(CONTRACT)
+    assert text.splitlines()[0] == "# Writing contract for handout.md"
+    assert list(sections(text)) == HEADINGS
+    assert len(text.splitlines()) <= 200
+    assert set(CJK_RE.findall(text)) <= {"精排", "讲义"}
+
+
+def test_handout_contract_says_when_and_how_much():
+    text = contract("What it is, and when to make it", "Order of work", "The pages")
+    assert missing([
+        "The handout is for reading and writing on: the whole lecture by topic, typeset. "
+        "The review sheet is for recall: a page or two an hour, as handwriting.",
+        "not the order of the talk", "6 to 10 pages", "explanation.md", "needs map.json", "map validate",
+        "before map.json is written", "@lang TAG", "after the pretest", "精排", "the lecture's language",
+        f"{handout_checks.PAGE_WORDS} words", f"{handout_checks.MAX_PAGES} pages",
+    ], text) == []
+    assert (handout_checks.PAGE_WORDS, handout_checks.MAX_PAGES) == (190, 12)
+
+
+def test_handout_contract_covers_any_subject():
+    blocks = contract("What stands on a page")
+    assert handout.BLOCKS
+    assert [name for name in handout.BLOCKS if not re.search(rf"\b{name}\b", blocks)] == []
+    assert missing(["::: theorem Claim 1 | ", "::: proof Evidence", "history", "biology"],
+                   contract("Lectures without formulas")) == []
+    assert missing([
+        "{#id}", "pitfall", f"{handout_checks.MAX_COLUMNS} columns", f"{handout_checks.MAX_ROWS} rows",
+        f"{conceptmap.MAX_VIEW_NODES} nodes",
+    ], contract("The map page")) == []
+    assert (handout_checks.MAX_COLUMNS, handout_checks.MAX_ROWS, conceptmap.MAX_VIEW_NODES) == (5, 6, 12)
+
+
+def test_handout_contract_states_the_owners_rules():
+    assert missing(["names the principle", r"`\why{reason}{=}`"], contract("Examples, derivations and answers")) == []
+    assert missing([f"{handout_checks.NOTE_WORDS} words", r"`\fix{wrong}{right}`", "`~~wrong~~{{right}}`"],
+                   contract("Side notes and corrections")) == []
+    assert missing(["figures/", "viewBox", "code that ran"], contract("Figures and numbers")) == []
+    assert handout_checks.NOTE_WORDS == 34
+
+
+MARKUP = [
+    "@lang zh", "@label", "# TITLE (", "@map [VIEW]", "## PAGE TITLE (", "::: definition", "::: theorem NAME | TITLE",
+    "::: example PRINCIPLE | TITLE", "::: algorithm", "::: proof", "{#id}", "---", "> side note", ">> red pen note",
+    "!! key", "!! note", "!! exam", "![caption](figures/x.svg)", "{right}", "$$...$$", r"\why{reason}{=}",
+    r"\fix{wrong}{right}", "*term*", "**strong**", "==highlight==", "~~wrong~~{{right}}", "[text](#id)", r"\$",
+]
+
+
+def test_handout_markup_is_complete():
+    items = [line for line in contract("Markup").splitlines() if line.lstrip().startswith("- ")]
+    spans = [span for line in items for span in CODE_SPAN_RE.findall(line)]
+    assert [form for form in MARKUP if not any(form in span for span in spans)] == []
+
+
+# ---- its example ----
+
+QUOTATION = "The virus is the exam, not the teacher."
+
+
+def example_map() -> dict:
+    return json.loads(fenced(contract("Example"), "```json"))
+
+
+@pytest.fixture
+def example_unit(tmp_path) -> Path:
+    """The unit that the example of the contract belongs to: map, plan, nine slides and a transcript."""
+    unit = tmp_path / "课程 资料" / "第1周"
+    slides = unit / "sources" / "slides"
+    slides.mkdir(parents=True)
+    plan = json.loads(read(fx("units", "ok", "plan.json"))) | {"duration_s": 1180}
+    segments = [{"start": start, "end": end, "text": text} for start, end, text in (
+        (0.0, 485.0, "Today we ask where resistant bacteria come from."),
+        (485.0, 490.0, QUOTATION),
+        (490.0, 1178.0, "Then we look at the test of eighty years ago."))]
+    pages = [{"n": n, "label": str(n), "text": f"Resistance {n}", "image": None} for n in range(1, 10)]
+    for path, data in ((unit / "plan.json", plan), (unit / "map.json", example_map()), (slides / "pages.json", pages),
+                       (unit / "sources" / "transcript.json", {"language": "en", "segments": segments})):
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return unit
+
+
+def validate(unit: Path, text: str) -> int:
+    (unit / "handout.md").write_text(text, encoding="utf-8", newline="\n")
+    return main(["handout", "validate", "--unit", str(unit)])
+
+
+def test_handout_example_validates(example_unit, capsys):
+    text = fenced(contract("Example"), "~~~text")
+    assert validate(example_unit, text) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 6
+    assert [line for line in lines if not line.startswith("PASS")] == []
+
+    assert text.count(QUOTATION) == 1
+    assert validate(example_unit, text.replace(QUOTATION, QUOTATION.replace("exam", "test"))) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[lines.index("FAIL citations") + 1].startswith("  line 21: ")
+
+
+def test_handout_example_has_its_map():
+    m = example_map()
+    assert [(n["id"], n["type"], n["label"], n.get("order"), n.get("key")) for n in m["nodes"]] == [
+        ("resistance", "definition", "Resistant mutant", 1, None),
+        ("before", "theorem", "Mutants come first", 2, True),
+        ("fluct", "example", "The fluctuation test", None, None),
+        ("adapt", "pitfall", "Getting used to it", None, None),
+    ]
+    assert [(e["from"], e["verb"], e["to"]) for e in m["edges"]] == [
+        ("resistance", "arises as in", "before"), ("before", "tested by", "fluct"), ("before", "rules out", "adapt")]
+
+
+def test_handout_example_numbers_are_computed():
+    text = fenced(contract("Example"), "~~~text")
+    counts = [int(n) for n in re.findall(r"\d+", re.search(r"give ([\d, ]+ and \d+) survivors", text)[1])]
+    assert len(counts) == 5
+    assert (round(statistics.mean(counts), 1), round(statistics.variance(counts))) == (22.2, 2249)
+    assert f"The mean is {statistics.mean(counts):.1f}, the variance {statistics.variance(counts):.0f}:" in text
+
+
+def test_handout_contract_names_the_bundled_sample(tmp_path, capsys):
+    text = contract("Example")
+    assert "selftest --keep DIR" in text and "`--sample zh`" in text
+    kept = tmp_path / "kept"
+    assert main(["selftest", "--keep", str(kept)]) == 0
+    assert list(kept.rglob("handout.md"))
+    capsys.readouterr()
+
+
+def test_handout_contract_ends_with_a_look():
+    assert missing(["`tutor-any-lecture handout validate --unit DIR`", "`tutor-any-lecture handout render --unit DIR`",
+                    "--theme", "--force", "exit 3", "every page"], contract("Render and look")) == []
