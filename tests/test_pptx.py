@@ -224,21 +224,27 @@ def smartart(rel_id, strict=False):
     return frame(f'<dgm:relIds xmlns:dgm="{STRICT_DGM if strict else DGM}" r:dm="{rel_id}" r:lo="rId92"/>')
 
 
-def point(kind, *paragraphs):
+def point(kind, *paragraphs, model_id="1"):
     # local helper: one dgm:pt; kind None: no type attribute; no paragraphs: no dgm:t
     body = "".join(f"<a:p>{p}</a:p>" for p in paragraphs)
     text = f"<dgm:t><a:bodyPr/><a:lstStyle/>{body}</dgm:t>" if paragraphs else ""
     attribute = f' type="{kind}"' if kind else ""
-    return f'<dgm:pt modelId="1"{attribute}><dgm:prSet/>{text}</dgm:pt>'
+    return f'<dgm:pt modelId="{model_id}"{attribute}><dgm:prSet/>{text}</dgm:pt>'
 
 
-def data_model(*points, strict=False):
+def connection(source, target, order=None, kind=None):
+    # local helper: one dgm:cxn; without a kind it has no type attribute, which means parOf
+    attributes = "".join(f' {name}="{value}"' for name, value in (("srcOrd", order), ("type", kind)) if value is not None)
+    return f'<dgm:cxn modelId="{source}-{target}" srcId="{source}" destId="{target}"{attributes} destOrd="0"/>'
+
+
+def data_model(*points, strict=False, connections=()):
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<dgm:dataModel xmlns:dgm="{STRICT_DGM if strict else DGM}" xmlns:a="{STRICT_A if strict else A}" '
         'xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
         'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
-        f"<dgm:ptLst>{''.join(points)}</dgm:ptLst><dgm:cxnLst/></dgm:dataModel>"
+        f"<dgm:ptLst>{''.join(points)}</dgm:ptLst><dgm:cxnLst>{''.join(connections)}</dgm:cxnLst></dgm:dataModel>"
     )
 
 
@@ -291,6 +297,53 @@ def test_smartart_point_in_alternate_content_is_read(tmp_path):
     assert [p.text for p in pages] == ["Collect data\nRate $x$\nGrowth\nCheck", "$y$"]
     assert [p.formulas for p in pages] == [1, 1]
     assert [p.unread for p in pages] == [None, None]
+
+
+def tree_text(folder, points, connections):
+    # local helper: the text of a slide with one SmartArt; ``points``: (model id, type, text), None for no text
+    data = data_model(
+        *(point(kind, *([] if words is None else [a_run(words)]), model_id=model_id) for model_id, kind, words in points),
+        connections=connections,
+    )
+    deck = make_pptx(folder, [smartart("rId7")], related={1: [("rId7", "diagramData", DATA_PART, data)]})
+    [page] = extract_pptx(deck, folder / "unit")
+    return page.text
+
+
+STEPS = [
+    ("D", "doc", None), ("T", None, "Third"), ("F", None, "First"), ("S", "node", "Second"),
+    ("FD", None, "Detail of First"), ("L", None, "Loose"),
+]
+STEP_CONNECTIONS = [
+    connection("D", "T", 2), connection("D", "F", 0, "parOf"), connection("D", "S", 1), connection("F", "FD", 0),
+    connection("D", "L", 0, "presOf"),
+]
+
+
+def test_smartart_text_stands_in_the_order_of_the_tree(tmp_path):
+    text = tree_text(tmp_path, STEPS, STEP_CONNECTIONS)
+    assert text.split("\n") == ["First", "Detail of First", "Second", "Third", "Loose"]
+
+
+def test_a_circle_in_a_smartart_ends(tmp_path):
+    text = tree_text(tmp_path, STEPS, [*STEP_CONNECTIONS, connection("FD", "F", 0)])
+    assert text.split("\n") == ["First", "Detail of First", "Second", "Third", "Loose"]
+
+
+def test_smartart_order_is_a_number(tmp_path):
+    points = [("D", "doc", None), *((name, None, name) for name in "abcde")]
+    connections = [
+        connection("D", "a", 10), connection("D", "b", 9), connection("D", "c"), connection("D", "d", "x"),
+        connection("D", "e", 0), connection("D", "missing", 1),
+    ]
+    assert tree_text(tmp_path, points, connections).split("\n") == ["c", "d", "e", "b", "a"]
+
+
+def test_smartart_without_a_root_keeps_the_order_of_the_file(tmp_path):
+    points = [("D", None, "Top"), *STEPS[1:]]
+    assert tree_text(tmp_path, points, STEP_CONNECTIONS).split("\n") == [
+        "Top", "Third", "First", "Second", "Detail of First", "Loose",
+    ]
 
 
 @pytest.mark.parametrize("related", [

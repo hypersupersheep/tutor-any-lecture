@@ -296,11 +296,46 @@ def _points(container):
             yield el
 
 
+def _source_order(cxn) -> int:
+    """The place of a connection among those of its source; 0 when it names none that is a number."""
+    try:
+        return int(cxn.get("srcOrd", "0"))
+    except ValueError:
+        return 0
+
+
+def _points_in_tree_order(data) -> list:
+    """Every point of a SmartArt's data part once, in the order of the picture.
+
+    The ``doc`` point is the root, and each ``parOf`` connection (the type of one that names none)
+    makes a point the child of another. A point comes before its children, each with all below it.
+    Points the tree does not reach come last, in the order of the file.
+    """
+    points = list(_points(child(data, "ptLst")))
+    by_id: dict = {}
+    for pt in points:
+        by_id.setdefault(pt.get("modelId"), pt)
+    below: dict = {}
+    links = [cxn for cxn in children(child(data, "cxnLst"), "cxn") if cxn.get("type", "parOf") == "parOf"]
+    for cxn in sorted(links, key=_source_order):
+        if cxn.get("destId") in by_id:
+            below.setdefault(cxn.get("srcId"), []).append(by_id[cxn.get("destId")])
+    ordered: dict = {}  # used as an ordered set: a point under two others, or in a circle, comes once
+    stack = [pt for pt in points if pt.get("type") == "doc"][:1]
+    while stack:
+        pt = stack.pop()
+        if pt not in ordered:
+            ordered[pt] = None
+            stack += reversed(below.get(pt.get("modelId"), []))
+    return list(ordered | dict.fromkeys(points))
+
+
 def _smartart_lines(pkg: OfficePackage, rels: dict[str, tuple[str, str]], rel_ids) -> list[_Line]:
     """The text lines of a SmartArt diagram, from the data part that ``dgm:relIds`` names in ``r:dm``.
 
-    The points of the data part in document order, without the ``pres`` ones, which hold no text of
-    their own. A diagram whose data part is missing or broken has no text: it does not stop the deck.
+    The points of the data part in the order of its tree, without the ``pres`` ones, which hold no
+    text of their own. A diagram whose data part is missing or broken has no text: it does not stop
+    the deck.
     """
     rel = rels.get(namespaced_attribute(rel_ids, "dm"))
     if rel is None:
@@ -309,7 +344,7 @@ def _smartart_lines(pkg: OfficePackage, rels: dict[str, tuple[str, str]], rel_id
         data = pkg.xml(rel[1], required=False)
     except AcquireError:
         return []
-    points = _points(child(data, "ptLst"))
+    points = _points_in_tree_order(data)
     return [line for pt in points if pt.get("type") != "pres" for line in _body_lines(child(pt, "t"))]
 
 
