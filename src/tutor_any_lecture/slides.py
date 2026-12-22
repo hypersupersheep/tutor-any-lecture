@@ -94,7 +94,23 @@ def _draw_page(page) -> bytes | None:
     return out.getvalue()
 
 
-def extract_pdf(pdf: Path, unit: Path) -> list[Page]:
+def _is_text_lost(unit: Path, read: list[PageText], wordless: set[int]) -> bool:
+    """Whether the unit's pages hold text that was given to a page which ``read`` finds blank or in ``wordless``.
+
+    The PDF cannot give such text back. A pages.json that cannot be read holds none.
+    """
+    try:
+        old = load_pages(unit)
+    except ValueError:
+        return False
+    given = {p.n: p.text for p in old if p.text.strip() and not p.words_in_picture}
+    return any(
+        n in given and given[n] != found.text and (n in wordless or not found.text.strip())
+        for n, found in enumerate(read, start=1)
+    )
+
+
+def extract_pdf(pdf: Path, unit: Path, force: bool = False) -> list[Page]:
     """Read every page of ``pdf`` into the unit's pages.json and save a picture of each.
 
     ``pdfpage.read_page`` reads a page: a line printed twice once, turned text in its own
@@ -108,6 +124,8 @@ def extract_pdf(pdf: Path, unit: Path) -> list[Page]:
 
     The PDF is opened and its text read before anything is created in the unit, so an
     unreadable file (not a PDF, damaged, encrypted) raises ``AcquireError`` and writes nothing.
+    Text given to a page that is blank or a picture stops a rerun (``FileExistsError``) unless
+    ``force``.
 
     The PDF's sha256 goes into source.json's ``inputs_sha256``: a new slides-only
     source.json when the unit has none, else an entry added to the existing one (a
@@ -137,7 +155,10 @@ def extract_pdf(pdf: Path, unit: Path) -> list[Page]:
         except Exception as e:
             raise AcquireError(f"{pdf.name} is not a readable PDF") from e
 
-        paths = UnitPaths(unit).ensure()
+        paths = UnitPaths(unit)
+        if not force and _is_text_lost(unit, read, wordless):
+            raise FileExistsError(f"{paths.pages} already holds page text; rerun with --force to replace it")
+        paths.ensure()
         slides_dir = paths.pages.parent
         slides_dir.mkdir(exist_ok=True)  # before the first picture or pages.json
         for old in slides_dir.iterdir():
@@ -718,33 +739,54 @@ def _read_page_text(path: Path) -> str:
     return text
 
 
-def set_page_text(unit: Path, n: int, text_file: Path, time: float | None = None, force: bool = False) -> list[Page]:
+def set_page_text(
+    unit: Path, n: int | tuple[int, int], text_file: Path, time: float | None = None, force: bool = False
+) -> list[Page]:
     """Give page ``n`` of the unit's pages.json the text in ``text_file`` (and its ``time``, when given).
 
+    ``n`` may be a run of pages, ``(first, last)``: each gets the whole text, or none does.
     Any page may be given, from photos, a PDF or a deck. The page's ``formulas`` goes, because it
-    counts the equations of the text that is replaced; every other key of every entry stays.
-    A page that already has text is replaced only with ``force`` (else ``FileExistsError``).
+    counts the equations of the text that is replaced, and so does ``words_in_picture``; every
+    other key of every entry stays. A page that already has text is replaced only with ``force``
+    (else ``FileExistsError``); the few letters of a page with ``words_in_picture`` are no such text.
     Returns every page, as written.
     """
+    first, last = n if isinstance(n, tuple) else (n, n)
     text = _read_page_text(text_file)
     path = UnitPaths(unit).pages
     if not path.is_file():
         raise FileNotFoundError(f"{path} not found; run slides --photos or slides --pdf first")
     pages = load_pages(unit)
-    index = next((i for i, p in enumerate(pages) if p.n == n), None)
-    if index is None:
-        raise ValueError(f"pages.json has no page {n}")
-    if pages[index].text.strip() and not force:
-        raise FileExistsError(f"page {n} already has text; rerun with --force to replace it")
-    changes = {} if time is None else {"time": float(time)}
-    pages[index] = dataclasses.replace(pages[index], text=text, formulas=None, **changes)
+    by_number = {p.n: p for p in pages}
+    for number in range(first, last + 1):
+        if number not in by_number:
+            raise ValueError(f"pages.json has no page {number}")
+    given = [by_number[number] for number in range(first, last + 1)]
+    have_text = [p.n for p in given if p.text.strip() and not p.words_in_picture]
+    if have_text and not force:
+        named = f"page {have_text[0]} already has" if len(have_text) == 1 else (
+            f"pages {page_ranges(have_text)} already have")
+        raise FileExistsError(f"{named} text; rerun with --force to replace it")
+    for page in given:
+        page.text, page.formulas, page.words_in_picture = text, None, None
+        if time is not None:
+            page.time = float(time)
     write_pages(path, pages)
     return pages
 
 
 def remaining_pages(pages: list[Page]) -> list[int]:
-    """The ``n`` of the pages that have an image and no text yet, ascending."""
-    return sorted(p.n for p in pages if p.image is not None and not p.text.strip())
+    """The ``n`` of the pages that wait for the text an agent reads in their image, ascending.
+
+    These are the pages with ``words_in_picture``, and the photos and key frames without text. A
+    page of a PDF that has a picture but no text can be a blank one, so it does not wait.
+    """
+    return sorted(p.n for p in pages if p.words_in_picture or _is_unread_image(p))
+
+
+def _is_unread_image(page: Page) -> bool:
+    """Whether the page is a photo or a key frame that has no text yet."""
+    return page.image is not None and not PAGE_PICTURE_RE.fullmatch(page.image) and not page.text.strip()
 
 
 def load_pages(unit: Path) -> list[Page]:

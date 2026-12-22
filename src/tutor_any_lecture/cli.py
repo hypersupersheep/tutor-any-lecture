@@ -295,10 +295,10 @@ def _cmd_transcribe(args) -> int:
 
 
 _SLIDES_USAGE = (
-    "usage: tutor-any-lecture slides --pdf F --unit DIR"
+    "usage: tutor-any-lecture slides --pdf F --unit DIR [--force]"
     " | tutor-any-lecture slides --pptx F --unit DIR"
     " | tutor-any-lecture slides --photos <photo files> --unit DIR [--force]"
-    " | tutor-any-lecture slides text --unit DIR --page N --file F [--time S] [--force]"
+    " | tutor-any-lecture slides text --unit DIR --page N[-M] --file F [--time S] [--force]"
     " | tutor-any-lecture slides suspects --unit DIR"
 )
 # The suffix each deck flag reads.
@@ -352,8 +352,8 @@ def _cmd_slides(args) -> int:
             print(_SLIDES_USAGE, file=sys.stderr)
             return EXIT_USAGE
         return _slides_photos(args)
-    # Exactly one deck (--pdf or --pptx) and a unit; --force belongs to --photos.
-    if args.unit is None or (args.pdf is None) == (args.pptx is None) or args.force:
+    # Exactly one deck (--pdf or --pptx) and a unit; a .pptx takes no --force.
+    if args.unit is None or (args.pdf is None) == (args.pptx is None) or (args.force and args.pdf is None):
         print(_SLIDES_USAGE, file=sys.stderr)
         return EXIT_USAGE
     flag, deck = ("--pdf", Path(args.pdf)) if args.pdf is not None else ("--pptx", Path(args.pptx))
@@ -382,7 +382,8 @@ def _cmd_slides(args) -> int:
             "path": path,
         })
         return EXIT_OK
-    pages, failed = _input_error(lambda: extract_pdf(deck, Path(args.unit)))
+    # Text given to a page that is blank or a picture (FileExistsError) propagates to main: exit 3, one stderr line.
+    pages, failed = _input_error(lambda: extract_pdf(deck, Path(args.unit), args.force), needs_force=True)
     if failed is not None:
         return failed
     not_drawn = [p.n for p in pages if p.image is None]
@@ -422,6 +423,11 @@ def _cmd_slides_text(args) -> int:
         print(_SLIDES_USAGE, file=sys.stderr)
         return EXIT_USAGE
 
+    first, last = args.page
+    if args.time is not None and first != last:
+        print("slides text --time takes one page, not a run of pages", file=sys.stderr)
+        return EXIT_USAGE
+
     from .slides import remaining_pages, set_page_text
     from .unit import UnitPaths
 
@@ -431,8 +437,9 @@ def _cmd_slides_text(args) -> int:
     )
     if failed is not None:
         return failed
+    given = {"page": first} if first == last else {"pages": list(range(first, last + 1))}
     _print_json({
-        "status": "ok", "page": args.page, "remaining": remaining_pages(pages), "path": str(UnitPaths(args.unit).pages),
+        "status": "ok", **given, "remaining": remaining_pages(pages), "path": str(UnitPaths(args.unit).pages),
     })
     return EXIT_OK
 
@@ -788,6 +795,24 @@ def _seconds(value: str) -> float:
     return number
 
 
+_PAGE_RUN_RE = re.compile(r"([0-9]+)(?:-([0-9]+))?")
+
+
+def _page_run(value: str) -> tuple[int, int]:
+    """argparse type for slides text --page: a page N, or a run of pages N-M, as (first, last)."""
+    match = _PAGE_RUN_RE.fullmatch(value)
+    try:
+        if match is None:
+            raise ValueError
+        first = int(match[1])  # Python refuses thousands of digits with a ValueError
+        last = int(match[2] or first)
+        if not 1 <= first <= last:
+            raise ValueError
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a page N or a run of pages N-M") from None
+    return first, last
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The only place subcommands are registered. Builds a fresh parser on every call."""
     parser = argparse.ArgumentParser(
@@ -884,15 +909,18 @@ def build_parser() -> argparse.ArgumentParser:
                         help="three or more photos of slides (.jpg, .jpeg, .png), one page each in file-name order")
     slides.add_argument("--unit", type=_path, default=None, help="the unit folder")
     slides.add_argument("--force", action="store_true",
-                        help="with --photos: replace pages whose text was already given")
+                        help="with --pdf or --photos: replace pages even when text given to them is lost")
     slides.set_defaults(func=_cmd_slides)
     slides_sub = slides.add_subparsers(dest="slides_command")
-    text = slides_sub.add_parser("text", help="give one page the text read from its photo (or replace a page's text)")
+    text = slides_sub.add_parser("text", 
+                                 help="give a page, or a run of pages, the text read from its picture or photo "
+                                 "(or replace a page's text)")
     text.add_argument("--unit", type=_path, required=True, help="the unit folder")
-    text.add_argument("--page", type=int, required=True, metavar="N", help="the page's number n in pages.json")
+    text.add_argument("--page", type=_page_run, required=True, metavar="N[-M]",
+                      help="the page's number n in pages.json, or a run of pages that all get the text, such as 12-17")
     text.add_argument("--file", type=_path, required=True, metavar="F", help="a UTF-8 text file with the page's text")
     text.add_argument("--time", type=_seconds, default=None, metavar="S",
-                      help="the second of the recording at which the page is shown, when known")
+                      help="the second of the recording at which the page is shown, when known (one page only)")
     text.add_argument("--force", action="store_true", help="replace text the page already has")
     text.set_defaults(func=_cmd_slides_text)
     suspects = slides_sub.add_parser("suspects", help="flag transcript words that look like misheard slide terms")

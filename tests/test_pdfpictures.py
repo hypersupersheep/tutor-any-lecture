@@ -11,7 +11,7 @@ from fixtures.make_pdf import make_pdf_from_streams
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.pdfpage import read_page
 from tutor_any_lecture.pdfpictures import picture_pages
-from tutor_any_lecture.slides import Page, extract_pdf, load_pages
+from tutor_any_lecture.slides import Page, extract_pdf, load_pages, remaining_pages
 from tutor_any_lecture.unit import UnitPaths
 
 T1 = "Compound interest grows on interest already paid"
@@ -270,6 +270,132 @@ def test_the_object_says_which_pages_to_read(tmp_path, capsys):
     printed = json.loads(run_pdf(one, tmp_path / "one", capsys)[1])
     assert printed["warning"] == (
         "1 of 3 pages has its words only inside a picture, so its text is missing here: " + GIVE_TEXT)
+
+
+# ---- T1 to T3. slides text on such pages, one or a run ----
+
+def picture_unit(tmp_path, capsys):
+    """A unit made from ``deck_of``: pages 2 and 3 have their words only in a picture."""
+    unit = tmp_path / "unit"
+    assert run_pdf(deck_of(tmp_path), unit, capsys)[0] == 0
+    return unit
+
+
+def run_text(unit, page, text, capsys, *extra):
+    """``slides text`` with ``text`` in a file."""
+    file = unit.parent / "page.txt"
+    file.write_text(text + "\n", encoding="utf-8", newline="\n")
+    return run(["slides", "text", "--unit", unit, "--page", page, "--file", file, *extra], capsys)
+
+
+def test_slides_text_reads_a_page_that_is_a_picture(tmp_path, capsys):
+    unit = picture_unit(tmp_path, capsys)
+    code, out, err = run_text(unit, 2, "Discounting", capsys)
+    assert code == 0 and err == ""
+    assert json.loads(out) == {"status": "ok", "page": 2, "remaining": [3], "path": str(UnitPaths(unit).pages)}
+    assert stored_pages(unit)[1] == {
+        "n": 2, "label": None, "text": "Discounting", "image": "page-002.png", "has_picture": True}
+    before = UnitPaths(unit).pages.read_bytes()
+    code, out, err = run_text(unit, 2, "Annuities", capsys)
+    assert code == 3 and out == ""
+    assert err == "page 2 already has text; rerun with --force to replace it\n"
+    assert UnitPaths(unit).pages.read_bytes() == before
+
+
+def test_one_text_for_a_run_of_pages(tmp_path, capsys):
+    unit = picture_unit(tmp_path, capsys)
+    pages_json = UnitPaths(unit).pages
+    fresh = pages_json.read_bytes()
+
+    code, out, err = run_text(unit, "1-4", "Discounting", capsys)
+    assert code == 3 and out == ""
+    assert err == "pages 1, 4 already have text; rerun with --force to replace it\n"
+    for run_of_pages in ("3-5", "1-5"):
+        code, out, err = run_text(unit, run_of_pages, "Discounting", capsys)
+        assert code == 1 and err == ""
+        assert json.loads(out) == {"status": "error", "message": "pages.json has no page 5"}
+    code, out, err = run_text(unit, "2-3", "Discounting", capsys, "--time", "60")
+    assert code == 2 and out == "" and err == "slides text --time takes one page, not a run of pages\n"
+    assert pages_json.read_bytes() == fresh
+
+    code, out, err = run_text(unit, "2-3", "Discounting", capsys)
+    assert code == 0 and err == ""
+    assert json.loads(out) == {"status": "ok", "pages": [2, 3], "remaining": [], "path": str(pages_json)}
+    entries = stored_pages(unit)
+    assert [e["text"] for e in entries] == [T1, "Discounting", "Discounting", T1]
+    assert not any("words_in_picture" in e for e in entries)
+
+    assert run_text(unit, "1-4", "Annuities", capsys, "--force")[0] == 0
+    assert [e["text"] for e in stored_pages(unit)] == ["Annuities"] * 4
+    assert run_text(unit, "1-4", "Annuities", capsys)[2] == (
+        "pages 1-4 already have text; rerun with --force to replace it\n")
+    # A run of one page is that page: its object, its line and its time.
+    code, out, err = run_text(unit, "4-4", "Summary", capsys, "--time", "60", "--force")
+    assert code == 0 and json.loads(out)["page"] == 4 and stored_pages(unit)[3]["time"] == 60.0
+
+
+@pytest.mark.parametrize("value", ["3-2", "2-", "0", "x", "2-3-4", "0-2", "２", "1 - 2", "9" * 5000])
+def test_a_run_of_pages_is_written_n_m(tmp_path, capsys, value):
+    with pytest.raises(SystemExit) as caught:
+        main(["slides", "text", "--unit", str(tmp_path), "--page", value, "--file", str(tmp_path / "page.txt")])
+    assert caught.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.endswith(f"{value!r} is not a page N or a run of pages N-M\n")
+
+
+def test_a_blank_page_does_not_wait_for_text(tmp_path):
+    pages = extract_pdf(make_pdf_from_streams(tmp_path, [words(T1), "", scan(1)]), tmp_path / "unit")
+    assert pages[1].text == "" and pages[1].image == "page-002.png"
+    assert remaining_pages(pages) == [3]
+
+
+# ---- P6. a rerun does not lose the text that was given ----
+
+def test_a_rerun_keeps_the_text_that_was_given(tmp_path, capsys):
+    pdf = make_pdf_from_streams(tmp_path, [words(T1), scan(1), ""])
+    unit = tmp_path / "unit"
+    pages_json = UnitPaths(unit).pages
+
+    def rerun_is_stopped():
+        for picture in slides_dir(unit).glob("*.png"):
+            picture.write_bytes(b"as it was")
+        before = pages_json.read_bytes()
+        code, out, err = run_pdf(pdf, unit, capsys)
+        assert code == 3 and out == ""
+        assert err == f"{pages_json} already holds page text; rerun with --force to replace it\n"
+        assert pages_json.read_bytes() == before
+        assert pictures_in(unit) == ["page-001.png", "page-002.png", "page-003.png"]
+        assert all(picture.read_bytes() == b"as it was" for picture in slides_dir(unit).glob("*.png"))
+
+    assert run_pdf(pdf, unit, capsys)[0] == 0
+    fresh = pages_json.read_bytes()
+    assert run_pdf(pdf, unit, capsys)[0] == 0  # nobody has touched the text
+    assert pages_json.read_bytes() == fresh
+
+    assert run_text(unit, 2, "Discounting", capsys)[0] == 0
+    rerun_is_stopped()
+    code, out, err = run_pdf(pdf, unit, capsys, "--force")
+    assert code == 0 and err == "" and json.loads(out)["words_in_picture"] == [2]
+    assert pages_json.read_bytes() == fresh
+
+    assert run_text(unit, 3, "Drawn by hand", capsys)[0] == 0
+    rerun_is_stopped()
+    assert run_pdf(pdf, unit, capsys, "--force")[0] == 0
+
+    # Text in place of a page's own text comes from the PDF again.
+    assert run_text(unit, 1, "Annuities", capsys, "--force")[0] == 0
+    assert run_pdf(pdf, unit, capsys)[0] == 0
+    assert pages_json.read_bytes() == fresh
+
+
+def test_a_rerun_replaces_a_broken_pages_json(tmp_path, capsys):
+    unit = picture_unit(tmp_path, capsys)
+    pages_json = UnitPaths(unit).pages
+    fresh = pages_json.read_bytes()
+    pages_json.write_bytes(b"[{")
+    assert run_pdf(tmp_path / "slides.pdf", unit, capsys)[0] == 0
+    assert pages_json.read_bytes() == fresh
 
 
 # ---- D1. the documents ----
