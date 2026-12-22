@@ -5,7 +5,17 @@ import pytest
 from fixtures.make_pdf import make_pdf
 from tutor_any_lecture.acquire.importer import import_transcript
 from tutor_any_lecture.cli import main
-from tutor_any_lecture.slides import Page, extract_pdf, load_pages, max_label, slide_terms, term_list
+from tutor_any_lecture.slides import (
+    Page,
+    extract_pdf,
+    load_pages,
+    max_label,
+    page_words,
+    set_page_text,
+    slide_terms,
+    term_list,
+    write_pages,
+)
 from tutor_any_lecture.source import sha256_file
 from tutor_any_lecture.transcript import AcquireError
 from tutor_any_lecture.unit import UnitPaths
@@ -244,3 +254,55 @@ def test_cjk_slide_terms_are_runs_between_punctuation():
 def test_mixed_chunks_keep_latin_rules():
     page = Page(1, None, "GBM的定义 Black-Scholes模型 martingale鞅过程")
     assert term_list([page]) == ["GBM", "Black-Scholes", "的定义", "模型", "martingale", "鞅过程"]
+
+
+# ---- pages of a deck with equations -----------------------------------------------
+
+
+def test_pages_json_counts_formulas(tmp_path):
+    pages_json = UnitPaths(tmp_path).pages
+    pages_json.parent.mkdir(parents=True)
+
+    def store(entries):
+        pages_json.write_text(json.dumps(entries) + "\n", encoding="utf-8", newline="\n")
+
+    def stored():
+        return json.loads(pages_json.read_text(encoding="utf-8"))
+
+    first = {"n": 1, "label": None, "text": "$x$ and $y$", "image": None, "notes": "Ask", "formulas": 2}
+    second = {"n": 2, "label": None, "text": "Summary", "image": None}
+    third = {"n": 3, "label": None, "text": "$z$", "image": None, "formulas": 1}
+    store([first, second, third])
+    pages = load_pages(tmp_path)
+    assert [p.formulas for p in pages] == [2, None, 1]
+    write_pages(pages_json, pages)
+    assert stored() == [first, second, third]
+    store([{**second, "formulas": None}, {**second, "formulas": 0}])
+    assert [p.formulas for p in load_pages(tmp_path)] == [None, 0]
+    for bad, shown in (("2", "'2'"), (-1, "-1"), (True, "True"), (1.0, "1.0")):
+        store([{**first, "formulas": bad}])
+        with pytest.raises(ValueError) as caught:
+            load_pages(tmp_path)
+        assert str(caught.value) == (
+            f"pages.json: entry 0: formulas must be a whole number or null, got {shown}"
+        )
+
+    store([first, second, third])
+    text = tmp_path / "page.txt"
+    text.write_text("Costs $5 and $10", encoding="utf-8", newline="\n")
+    pages = set_page_text(tmp_path, 1, text, force=True)
+    assert stored() == [
+        {"n": 1, "label": None, "text": "Costs $5 and $10", "image": None, "notes": "Ask"}, second, third]
+    assert page_words(pages[0]) == "Costs $5 and $10"
+
+
+def test_page_words_leave_formulas_out():
+    text = r"Costs \$5 or \$$x$ and C:\ $y$"
+    assert page_words(Page(1, None, text, formulas=2)) == "Costs $5 or $  and C:\\  "
+    assert page_words(Page(1, None, text)) == text
+    prices = "Costs $5 and $10"
+    assert page_words(Page(1, None, prices, formulas=0)) == prices
+    assert page_words(Page(1, None, r"Fee $\text{5\% of \$3}$ due", formulas=1)) == "Fee   due"
+    text = r"Estimator $\text{under homoskedasticity}$ consistent"
+    assert term_list([Page(1, None, text, formulas=1)]) == ["Estimator", "consistent"]
+    assert term_list([Page(1, None, text)]) == ["Estimator", "homoskedasticity", "consistent"]

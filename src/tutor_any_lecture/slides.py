@@ -31,6 +31,8 @@ class Page:
     image: str | None = None
     notes: str | None = None  # a .pptx slide's speaker notes ("" for none); None for a PDF page
     time: float | None = None  # the second of the recording the page is shown at, when known
+    # How many equations ``text`` holds, as LaTeX between $ signs; None: none, or not known, so $ may be a price.
+    formulas: int | None = None
 
 
 def _last_nonempty_line(text: str) -> str | None:
@@ -102,13 +104,13 @@ def extract_pdf(pdf: Path, unit: Path, images: bool = False) -> list[Page]:
 
 
 # Keys left out of a pages.json entry when they are None, so a PDF's entries keep their four keys.
-_OMITTED_WHEN_NONE = ("notes", "time")
+_OMITTED_WHEN_NONE = ("notes", "time", "formulas")
 
 
 def write_pages(path: Path, pages: list[Page]) -> None:
     """Write ``pages`` to the pages.json at ``path``, creating its folder.
 
-    ``notes`` and ``time`` are written only where they are not ``None``. Every writer of
+    ``notes``, ``time`` and ``formulas`` are written only where they are not ``None``. Every writer of
     pages.json goes through this function.
     """
     path = Path(path)
@@ -438,7 +440,8 @@ def _read_page_text(path: Path) -> str:
 def set_page_text(unit: Path, n: int, text_file: Path, time: float | None = None, force: bool = False) -> list[Page]:
     """Give page ``n`` of the unit's pages.json the text in ``text_file`` (and its ``time``, when given).
 
-    Any page may be given, from photos, a PDF or a deck; the other keys of every entry stay.
+    Any page may be given, from photos, a PDF or a deck. The page's ``formulas`` goes, because it
+    counts the equations of the text that is replaced; every other key of every entry stays.
     A page that already has text is replaced only with ``force`` (else ``FileExistsError``).
     Returns every page, as written.
     """
@@ -452,8 +455,8 @@ def set_page_text(unit: Path, n: int, text_file: Path, time: float | None = None
         raise ValueError(f"pages.json has no page {n}")
     if pages[index].text.strip() and not force:
         raise FileExistsError(f"page {n} already has text; rerun with --force to replace it")
-    changes = {"text": text} if time is None else {"text": text, "time": float(time)}
-    pages[index] = dataclasses.replace(pages[index], **changes)
+    changes = {} if time is None else {"time": float(time)}
+    pages[index] = dataclasses.replace(pages[index], text=text, formulas=None, **changes)
     write_pages(path, pages)
     return pages
 
@@ -497,7 +500,26 @@ def _page(d, k: int) -> Page:
         if isinstance(time, bool) or not isinstance(time, (int, float)) or not math.isfinite(time) or time < 0:
             raise ValueError(f"{where}: time must be seconds (a number from 0) or null, got {time!r}")
         time = float(time)
-    return Page(d["n"], d["label"], d["text"], d.get("image"), d.get("notes"), time=time)
+    formulas = d.get("formulas")
+    if formulas is not None and (isinstance(formulas, bool) or not isinstance(formulas, int) or formulas < 0):
+        raise ValueError(f"{where}: formulas must be a whole number or null, got {formulas!r}")
+    return Page(d["n"], d["label"], d["text"], d.get("image"), d.get("notes"), time=time, formulas=formulas)
+
+
+# An equation in the text of a page that counts formulas. A backslash takes the next
+# character with it, so a \$ inside an equation does not end it.
+_FORMULA_RE = re.compile(r"(?<!\\)\$(?:\\.|[^$\\\n])+\$")
+
+
+def page_words(page: Page) -> str:
+    """The text of ``page`` as words: each equation one space, ``\\$`` a plain dollar sign.
+
+    Only for a page whose ``formulas`` is above 0; the text of any other page is returned as
+    it is, because its dollar signs may be prices.
+    """
+    if not page.formulas:
+        return page.text
+    return _FORMULA_RE.sub(" ", page.text).replace("\\$", "$")
 
 
 def max_label(pages: list[Page]) -> int:
@@ -561,13 +583,13 @@ def _chunk_terms(chunk: str) -> list[tuple[str, int]]:
 def term_list(pages: list[Page]) -> list[str]:
     """Distinctive slide terms, uncapped: class 1 in first-seen order, then class 2.
 
-    Each whitespace chunk is read as pieces (``_chunk_terms``), so a deck in Chinese,
+    Equations are left out (``page_words``). Each whitespace chunk is read as pieces (``_chunk_terms``), so a deck in Chinese,
     Japanese or Korean gives its runs of one script between punctuation as terms.
     """
     seen: set[str] = set()
     by_class: dict[int, list[str]] = {1: [], 2: []}
     for page in pages:
-        lines = page.text.split("\n")
+        lines = page_words(page).split("\n")
         # Skip the footer line ("3/12"), tested on the text itself rather than page.label.
         for i in range(len(lines) - 1, -1, -1):
             if lines[i].strip():

@@ -32,7 +32,7 @@ from .notecheck import (
     strip_marker_sections,
 )
 from .plan import load_plan, read_json, read_text
-from .slides import PHOTO_COPY_RE, load_pages, max_label
+from .slides import PHOTO_COPY_RE, load_pages, max_label, page_words
 from .source import SourceInfo
 
 # verify removes code exactly as check_note and units() do.
@@ -303,6 +303,14 @@ def _quote_parts(quote: str) -> list[str]:
     return parts
 
 
+def _without_formulas(quote: str) -> str:
+    """``quote`` with each $$…$$ and $…$ turned into an editorial mark; ``\\$`` is a currency sign."""
+    text = quote.replace("\\$", _DOLLAR_PLACEHOLDER)
+    for pattern in (DISPLAY_MATH_RE, INLINE_MATH_RE):
+        text = pattern.sub(" … ", text)
+    return text.replace(_DOLLAR_PLACEHOLDER, "\\$")
+
+
 def _part_at(part: str, text: str) -> int:
     """Where ``part`` starts in the normalised ``text``, or -1.
 
@@ -333,18 +341,21 @@ def _speaker_labels(segments) -> list[str | None] | None:
 
 
 class _QuoteSources:
-    """The transcript and the slides, normalised once for every quote of a note."""
+    """The transcript and the slides, normalised once for every quote of a note.
 
-    def __init__(self, transcript, pages) -> None:
+    ``slide_text`` gives the text of a page: all of it, or its words without equations.
+    """
+
+    def __init__(self, transcript, pages, slide_text=lambda page: page.text) -> None:
         self.segments = transcript.segments if transcript is not None else None
-        self.pages = pages
+        self.slides = [(_slide_number(p), slide_text(p)) for p in pages]
         if self.segments is not None:
             self.all_text, self.starts = _joined(s.text for s in self.segments)
             self.labels = _speaker_labels(self.segments)
         else:
             self.all_text, self.starts = "", []
             self.labels = None
-        self.slide_texts = [(_slide_number(p), _quote_norm(p.text)) for p in pages]
+        self.slide_texts = [(n, _quote_norm(text)) for n, text in self.slides]
 
     def _window(self, c) -> tuple[str, list[int], list[int]]:
         """The normalised transcript text around a time citation, where each segment starts
@@ -359,10 +370,14 @@ class _QuoteSources:
         """The text at one citation; None for a time when the unit has no transcript."""
         if c.kind == "slide":
             lo, hi = _span(c.start, c.end)
-            return _joined(p.text for p in self.pages if lo <= _slide_number(p) <= hi)[0]
+            return _joined(text for n, text in self.slides if lo <= n <= hi)[0]
         if self.segments is None:
             return None
         return self._window(c)[0]
+
+    def cited_all(self, cits) -> list[str]:
+        """The texts at a quote's citations, those that have one."""
+        return [text for text in map(self.cited, cits) if text is not None]
 
     def speaker(self, parts: list[str], cits) -> tuple[str, float] | None:
         """(label, segment start) of the speaker of a quote, or None when no label is in force.
@@ -424,14 +439,29 @@ def _checks_speakers(lang: str) -> bool:
     return _primary_subtag(lang) in SPEAKER_CHECK_LANGS
 
 
+def _cites_formulas(cits, pages) -> bool:
+    """A cited slide holds an equation."""
+    spans = [_span(c.start, c.end) for c in cits if c.kind == "slide"]
+    return any(p.formulas and lo <= _slide_number(p) <= hi for p in pages for lo, hi in spans)
+
+
+def _missing(parts: list[str], places: list[str]) -> list[str]:
+    return [part for part in parts if not any(_part_at(part, place) >= 0 for place in places)]
+
+
 def _check_quote_source(md: str, transcript, pages, lang: str) -> CheckResult:
     """Every cited quote is found at the place it cites (WARN when only elsewhere, FAIL when nowhere).
 
     A quote with no part long enough to check is a WARN, and so is an inline quote that the
     note gives to the wrong speaker (in an English or Chinese note, by the transcript's labels).
     A quote in a script the checks cannot split (``unsegmented``) is not looked up: WARN.
+
+    When a part is missing and a cited slide holds equations, the quote is read again without
+    its own equations, against the words of the slides (``page_words``): an equation can be
+    spelled in several ways, so the words around it decide.
     """
-    sources = _QuoteSources(transcript, pages)
+    whole = _QuoteSources(transcript, pages)
+    words = None  # the slides without equations, read when the first quote needs them
     details: list[str] = []
     worst = "PASS"
     quotes = cited_quotes(md)
@@ -439,8 +469,8 @@ def _check_quote_source(md: str, transcript, pages, lang: str) -> CheckResult:
     # The inline quotes are the last entries of cited_quotes, in the same order.
     contexts = [None] * (len(quotes) - len(inline)) + [(lead, tail) for _, _, lead, tail in inline]
     for (quote, cits), context in zip(quotes, contexts):
-        parts = _quote_parts(quote)
-        places = [t for t in (sources.cited(c) for c in cits) if t is not None]
+        sources, parts = whole, _quote_parts(quote)
+        places = sources.cited_all(cits)
         if not places:
             continue  # only times in a unit without a transcript
         shown = quote if len(quote) <= QUOTE_SHOWN_CHARS else quote[:QUOTE_SHOWN_CHARS] + "…"
@@ -448,12 +478,16 @@ def _check_quote_source(md: str, transcript, pages, lang: str) -> CheckResult:
             details.append(f"quote '{shown}': {NOT_APPLIED}")
             worst = max(worst, "WARN", key=SEVERITY.__getitem__)
             continue
+        missing = _missing(parts, places)
+        if missing and _cites_formulas(cits, pages):
+            words = words or _QuoteSources(transcript, pages, page_words)
+            sources, parts = words, _quote_parts(_without_formulas(quote))
+            missing = _missing(parts, sources.cited_all(cits))
         cited = ", ".join(_dedupe([CITATION_LINK_RE.sub(r"\1", c.raw) for c in cits]))
         if not parts:
             details.append(f"quote '{shown}' cited {cited} has no part of three words or six CJK characters to check")
             worst = max(worst, "WARN", key=SEVERITY.__getitem__)
             continue
-        missing = [part for part in parts if not any(_part_at(part, place) >= 0 for place in places)]
         if not missing:
             speaker = sources.speaker(parts, cits) if context is not None and _checks_speakers(lang) else None
             if speaker is not None and _wrong_speaker(*context, speaker[0]):
@@ -794,7 +828,7 @@ def run_verify(unit: Path) -> dict:
     lang = plan.note_language
     code_free, note_text = _code_and_math_free(md)
     cits = parse(code_free)
-    sources = "\n".join([transcript.text() if transcript is not None else ""] + [pg.text for pg in pages])
+    sources = "\n".join([transcript.text() if transcript is not None else ""] + [page_words(pg) for pg in pages])
 
     checks = [
         _check_citations(cits, pages, duration, transcript, slides_only, md, source, lang),

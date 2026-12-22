@@ -929,3 +929,77 @@ def test_quotes_with_newly_counted_cjk_characters_are_found(tmp_path):
     r = run_verify(u)
     assert [c["name"] for c in r["checks"] if c["status"] == "FAIL"] == []
     assert quote_source_details(r) == []
+
+
+# ---- slides with equations ----------------------------------------------------------
+
+
+def change_page(u, n, **changes):
+    """Local helper: change keys of page ``n`` of pages.json; a value of None removes the key."""
+    path = UnitPaths(u).pages
+    pages = _read_json(path)
+    page = next(p for p in pages if p["n"] == n)
+    page.update(changes)
+    for key in [k for k, v in changes.items() if v is None]:
+        del page[key]
+    _write_json(path, pages)
+    return page
+
+
+def test_terms_and_numbers_leave_formulas_out(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    text = next(p for p in _read_json(UnitPaths(u).pages) if p["n"] == 2)["text"]
+    change_page(u, 2, text=text + "\n" + r"Fee \$7 $\text{GrossRate over 5 years}$", formulas=1)
+    append_to_note(u, "\n\nIt moves the GrossRate (slide 2).\n")
+    r = run_verify(u)
+    assert "not in the transcript or slides: GrossRate" in entry(r, "terms")["details"]
+    numbers = entry(r, "numbers")["details"]
+    assert "in the sources, not in the note: $7" in numbers
+    assert not any("5 years" in d for d in numbers)
+    change_page(u, 2, formulas=None)
+    r = run_verify(u)
+    assert "not in the transcript or slides: GrossRate" not in entry(r, "terms")["details"]
+    assert "in the sources, not in the note: 5 years" in entry(r, "numbers")["details"]
+
+
+FORMULA_PAGE = r"If the $\hat{X}_{1}$ and $X_{2}$ are not too large then $R_{j}^{2}$ is small"
+OTHER_SPELLING = r"If the $\widehat{X}_1$ and $X_2$ are not too large then"
+NOT_FOUND = "is not in the transcript or the slides"
+
+
+@pytest.mark.parametrize("quote, formulas, status, message", [
+    ("are not too large then", 3, "PASS", None),
+    (r"If the $\hat{X}_{1}$ and $X_{2}$ are not too large then", 3, "PASS", None),
+    (OTHER_SPELLING, 3, "PASS", None),
+    ("If the and are not too large then", 3, "PASS", None),
+    (r"If the $X_1$ and $X_2$ are very large indeed", 3, "FAIL", NOT_FOUND),
+    (r"where $\beta_1$ is positive", 3, "WARN", "has no part of three words or six CJK characters to check"),
+    (r"are not too large, a fee of $5 and $10", 3, "FAIL", NOT_FOUND),
+    (OTHER_SPELLING, None, "FAIL", NOT_FOUND),
+    (OTHER_SPELLING, 0, "FAIL", NOT_FOUND),
+])
+def test_quotes_with_formulas(tmp_path, quote, formulas, status, message):
+    u = copy_fixture("ok", tmp_path)
+    if formulas is None:
+        change_page(u, 2, text=FORMULA_PAGE)
+    else:
+        change_page(u, 2, text=FORMULA_PAGE, formulas=formulas)
+    append_to_note(u, f'\n\nThe slide says "{quote}" (slide 2).\n')
+    r = run_verify(u)
+    details = quote_source_details(r)
+    assert entry(r, "citations")["status"] == status
+    if message is None:
+        assert details == []
+    else:
+        [detail] = details
+        assert message in detail
+        assert detail.startswith(f"quote '{quote[:40]}")
+
+
+def test_a_quote_with_formulas_from_another_slide_warns(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    change_page(u, 2, text=FORMULA_PAGE, formulas=3)
+    change_page(u, 3, text="The variance $\\sigma^{2}$ stays the same here", formulas=1)
+    append_to_note(u, '\n\nThe slide says "The variance $s^2$ stays the same here" (slide 2).\n')
+    assert quote_source_details(run_verify(u)) == [
+        "quote 'The variance $s^2$ stays the same here' is not at (slide 2); found on slide 3"]

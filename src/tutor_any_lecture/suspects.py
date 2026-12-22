@@ -11,7 +11,7 @@ import json
 import unicodedata
 from pathlib import Path
 
-from .slides import Page, load_pages, term_list
+from .slides import Page, load_pages, page_words, term_list
 from .textstats import cjk_runs, cjk_script
 from .transcript import Transcript
 from .unit import UnitPaths
@@ -95,7 +95,7 @@ def _cjk_nearest(window: str, form: str, index: CjkIndex) -> str | None:
 
 
 def flag_suspects(transcript: Transcript, pages: list[Page], lang: str) -> list[dict]:
-    """Transcript tokens close to, but not found in, the slides.
+    """Transcript tokens close to, but not found in, the slides (their words, without equations).
 
     Latin path: each run of letters of no CJK script (``cjk_runs``) is a token, compared
     after ``norm`` with every slide term; a ratio of ``THRESHOLD`` or more is a suspect. A
@@ -118,7 +118,7 @@ def flag_suspects(transcript: Transcript, pages: list[Page], lang: str) -> list[
     term_stems = set().union(*(_stems(norm(t)) for t in terms))
     # Token first, term second, as in SequenceMatcher(None, norm(token), norm(term), autojunk=False).
     matchers = [(t, difflib.SequenceMatcher(None, "", norm(t), autojunk=False)) for t in terms]
-    page_text = "\n".join(p.text for p in pages)
+    page_text = "\n".join(page_words(p) for p in pages)
     slide_text = norm(page_text)
     slide_nfkc = _nfkc(page_text)
     index = _cjk_index(terms)

@@ -133,3 +133,14 @@ def test_cli_suspects_on_a_chinese_deck(tmp_path, capsys):
     assert out["status"] == "ok" and out["suspects"] == 1
     assert json.loads(paths.suspects.read_text(encoding="utf-8")) == [ZH_SUSPECT]
     assert paths.transcript.read_bytes() == before
+
+
+def test_formulas_are_not_slide_terms():
+    text = r"Estimator $\text{under homoskedasticity}$ consistent"
+    transcript = Transcript([Segment(0.0, 4.0, "the homoskedastisity holds")], "en")
+    assert flag_suspects(transcript, [Page(1, None, text, formulas=1)], "en") == []
+    assert [s["heard"] for s in flag_suspects(transcript, [Page(1, None, text)], "en")] == ["homoskedastisity"]
+    # the words of a formula do not count as slide text either
+    heard = Transcript([Segment(0.0, 4.0, "a consistant estimate")], "en")
+    page = Page(1, None, r"consistent $\text{consistant}$", formulas=1)
+    assert [s["heard"] for s in flag_suspects(heard, [page], "en")] == ["consistant"]
