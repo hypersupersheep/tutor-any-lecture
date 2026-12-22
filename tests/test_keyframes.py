@@ -1,4 +1,3 @@
-import io
 import itertools
 import json
 import os
@@ -8,118 +7,21 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image
 
 from tutor_any_lecture import ffmpeg, keyframes
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.ffmpeg import Stream, sample_gray_frames, save_frame
 from tutor_any_lecture.keyframes import (
-    DUPLICATE_BITS,
     MAX_FRAMES,
     SAMPLE_SECONDS,
     changed_blocks,
     choose_frames,
     extract_keyframes,
-    frame_hash,
-    hamming,
-    select_frames,
 )
 from tutor_any_lecture.slides import load_pages
 from tutor_any_lecture.transcript import AcquireError
 from tutor_any_lecture.unit import UnitPaths
-
-# ---- K2: a perceptual hash written with Pillow ------------------------------------
-
-
-def slide_a():
-    # local helper: a title bar and three text-like bars
-    image = Image.new("RGB", (320, 240), (255, 255, 255))
-    draw = ImageDraw.Draw(image)
-    draw.rectangle([0, 0, 320, 50], fill=(20, 40, 120))
-    for y, width in ((80, 260), (125, 200), (170, 230)):
-        draw.rectangle([30, y, 30 + width, y + 20], fill=(90, 90, 90))
-    return image
-
-
-def slide_b():
-    # local helper: the same title bar, a figure and a block
-    image = Image.new("RGB", (320, 240), (255, 255, 255))
-    draw = ImageDraw.Draw(image)
-    draw.rectangle([0, 0, 320, 50], fill=(20, 40, 120))
-    draw.ellipse([170, 70, 300, 200], fill=(200, 60, 40))
-    draw.rectangle([30, 90, 140, 180], fill=(90, 90, 90))
-    return image
-
-
-def slide_c():
-    # local helper: a dark slide with a light triangle
-    image = Image.new("RGB", (320, 240), (30, 30, 30))
-    ImageDraw.Draw(image).polygon([(0, 240), (320, 0), (320, 240)], fill=(230, 230, 230))
-    return image
-
-
-def checkerboard():
-    # local helper: 64x48 pixels alternating between 100 and 110
-    image = Image.new("L", (64, 48))
-    image.frombytes(bytes(100 if (x + y) % 2 else 110 for y in range(48) for x in range(64)))
-    return image
-
-
-def test_frame_hash_ignores_size_and_jpeg_noise():
-    with slide_a() as a:
-        h = frame_hash(a)
-        with a.resize((640, 480)) as big:
-            assert hamming(h, frame_hash(big)) <= 2
-        buffer = io.BytesIO()
-        a.save(buffer, "JPEG", quality=30)
-    buffer.seek(0)
-    with Image.open(buffer) as jpeg:
-        assert hamming(h, frame_hash(jpeg)) <= 2
-
-
-def test_frame_hash_tells_different_slides_apart():
-    with slide_a() as a, slide_b() as b, slide_c() as c:
-        ha, hb, hc = frame_hash(a), frame_hash(b), frame_hash(c)
-    assert hamming(ha, hb) > 6
-    assert hamming(ha, hc) > 6
-    assert hamming(hb, hc) > 6
-
-
-def test_blank_frames_have_no_hash():
-    with Image.new("L", (64, 48), 0) as black:
-        assert frame_hash(black) is None
-    with Image.new("RGB", (64, 48), (250, 250, 250)) as white:
-        assert frame_hash(white) is None
-    with checkerboard() as board:
-        assert frame_hash(board) is None
-    with slide_a() as a:
-        h = frame_hash(a)
-    assert isinstance(h, int) and 0 <= h < 2**64
-
-
-# ---- K3: which candidates are kept ---------------------------------------------
-
-
-def test_near_duplicates_of_any_kept_frame_are_dropped():
-    assert DUPLICATE_BITS == 6
-    assert select_frames([(0.0, 0), (10.0, 2**64 - 1), (20.0, 7), (30.0, 127)]) == [0, 1, 3]
-
-
-def test_kept_frames_are_at_least_8_seconds_apart():
-    assert select_frames([(0.0, 0), (4.0, 2**64 - 1), (8.0, 2**64 - 1), (14.0, 2**32 - 1)]) == [0, 2]
-
-
-def test_blank_candidates_are_never_kept():
-    assert select_frames([(0.0, None), (10.0, 0), (20.0, None)]) == [1]
-
-
-def test_at_most_120_frames_spread_over_the_lecture():
-    rng = random.Random(13)
-    candidates = [(10.0 * k, rng.getrandbits(64)) for k in range(200)]
-    kept = select_frames(candidates)
-    assert kept == [round(i * 199 / 119) for i in range(120)]
-    assert kept[0] == 0 and kept[-1] == 199
-
 
 # ---- F2 to F6: which samples become key frames --------------------------------------
 
@@ -339,16 +241,14 @@ def picture(background, boxes, seconds):
     return f"color=c={background}:s=320x240:r=5:d={seconds}{fills}"
 
 
-# Slide-like pictures of flat boxes. Unlike ffmpeg's test patterns (rgbtestsrc and pal75bars
-# have DCT coefficients exactly at the hash's median, so a few bits flip from one ffmpeg build
-# to the next), none is symmetric and every coefficient sits well away from the median.
+# Slide-like pictures of flat boxes, any two of them different in far more blocks than the
+# limits of the choice, whichever ffmpeg build encodes and reads them.
 TITLE = (0, 0, 320, 50, "0x142878")
 TEXT = ("white", [TITLE, (20, 80, 250, 20, "gray"), (30, 135, 200, 20, "gray"), (20, 170, 230, 20, "gray")])
 FIGURE = ("white", [TITLE, (30, 90, 110, 90, "gray"), (170, 70, 130, 130, "0xC83C28")])
 # The synthetic lecture, (seconds, kind, background, boxes) in order: the text slide; the same
-# slide with a small box (a near-duplicate); a figure; a dark slide; a striped one. Every scene
-# lasts at least 12 s, so a frame kept up to 2 samples late is still 8 s from the next scene's,
-# and every cut falls at an odd second, between two samples.
+# slide with a small box (a near-duplicate, held on as one picture with the first); a figure; a
+# dark slide; a striped one. Every cut falls at an odd second, between two samples.
 SCENES = [
     (13, "distinct", *TEXT),
     (14, "duplicate", TEXT[0], [*TEXT[1], (270, 210, 20, 10, "gray")]),
@@ -439,44 +339,61 @@ def page_tuples(pages):
     return [(p.n, p.label, p.text, p.image, p.time) for p in pages]
 
 
+def held_spans():
+    # local helper: (start, end) of each picture that holds still: a distinct scene together with
+    # the near-duplicate that follows it
+    spans = []
+    for start, end, kind in SPANS:
+        if kind == "distinct":
+            spans.append((start, end))
+        else:
+            spans[-1] = (spans[-1][0], end)
+    return spans
+
+
 def assert_one_page_per_scene(pages):
-    # local helper: one page for each distinct scene, in order, taken at most 2 samples after the
-    # scene starts, and none for the near-duplicate; which source frame an ffmpeg build puts at a
-    # 2 s sample does not matter
+    # local helper: one page for each picture that holds still, in order, taken near its end;
+    # which source frame an ffmpeg build puts at a 2 s sample does not matter
     assert [(p.n, p.label, p.text, p.image) for p in pages] == EXPECTED
-    distinct = [(start, end) for start, end, kind in SPANS if kind == "distinct"]
-    assert len(pages) == len(distinct)
-    for page, (start, _) in zip(pages, distinct):
-        assert start <= page.time <= start + 2 * SAMPLE_SECONDS
-    duplicates = [(start, end) for start, end, kind in SPANS if kind == "duplicate"]
-    assert [p.time for p in pages if any(start <= p.time < end for start, end in duplicates)] == []
+    spans = held_spans()
+    assert len(pages) == len(spans)
+    for page, (_, end) in zip(pages, spans):
+        assert end - 3 * SAMPLE_SECONDS <= page.time < end
 
 
-def sampled_hashes(video, index):
-    # local helper: the hash of each candidate frame the package samples, in time order
-    hashes = []
-    for frame in sample_gray_frames(video, index, SAMPLE_SECONDS):
-        with Image.frombytes("L", (64, 64), frame) as image:
-            hashes.append(frame_hash(image))
-    return hashes
+def sampled_frames(video, index):
+    # local helper: the 128x128 gray frames the package samples, in time order
+    return sample_gray_frames(video, index, SAMPLE_SECONDS, 128)
+
+
+def saved_frame(unit, page):
+    # local helper: the saved JPEG of a page as a 128x128 gray frame
+    with Image.open(unit / "sources" / "slides" / page.image) as saved, saved.convert("L") as gray:
+        with gray.resize((128, 128), Image.Resampling.BOX) as small:
+            return small.tobytes()
+
+
+def distance(a, b):
+    # local helper: the number of blocks in which two frames differ
+    return sum(changed_blocks(a, b))
 
 
 def scene_margins(video):
-    # local helper: for the ffmpeg build in use, the largest distance between two samples of one
-    # scene, the largest between the first scene and its near-duplicate, and the smallest
-    # between two distinct scenes
+    # local helper: for the ffmpeg build in use, the most blocks changed between two samples of
+    # one scene, the most between the first scene and its near-duplicate, and the fewest between
+    # two distinct scenes
     by_scene = [[] for _ in SCENES]
-    for k, h in enumerate(sampled_hashes(video, 0)):
+    for k, frame in enumerate(sampled_frames(video, 0)):
         for i, (start, end, _) in enumerate(SPANS):
             if start <= k * SAMPLE_SECONDS < end:
-                by_scene[i].append(h)
+                by_scene[i].append(frame)
     assert all(by_scene), "every scene has a sample"
     distinct = [i for i, (_, _, kind) in enumerate(SPANS) if kind == "distinct"]
     duplicates = [i for i, (_, _, kind) in enumerate(SPANS) if kind == "duplicate"]
     return {
-        "same": max(hamming(a, b) for hashes in by_scene for a in hashes for b in hashes),
-        "duplicate": max(hamming(a, b) for i in duplicates for a in by_scene[0] for b in by_scene[i]),
-        "distinct": min(hamming(a, b) for i, j in itertools.combinations(distinct, 2)
+        "same": max(distance(a, b) for frames in by_scene for a in frames for b in frames),
+        "duplicate": max(distance(a, b) for i in duplicates for a in by_scene[0] for b in by_scene[i]),
+        "distinct": min(distance(a, b) for i, j in itertools.combinations(distinct, 2)
                         for a in by_scene[i] for b in by_scene[j]),
     }
 
@@ -535,15 +452,17 @@ def test_a_saved_frame_is_the_sampled_picture(tmp_path, ffmpeg_build, graph, cou
 
 def test_synthetic_scenes_keep_their_margins(ffmpeg_build, lecture_video):
     margins = scene_margins(lecture_video)
-    assert margins["same"] <= 2
-    assert margins["duplicate"] <= DUPLICATE_BITS - 2
-    assert margins["distinct"] >= DUPLICATE_BITS + 6
+    # A picture is held while at most 7 of the 256 blocks change.
+    assert margins["same"] <= 1
+    assert margins["duplicate"] <= 4
+    assert margins["distinct"] >= 32
 
 
 def test_keyframes_of_a_synthetic_lecture(ffmpeg_build, lecture):
     video, unit = lecture
-    pages, candidates = extract_keyframes(video, unit)
+    pages, candidates, filled = extract_keyframes(video, unit)
     assert_one_page_per_scene(pages)
+    assert filled == []
     assert page_tuples(load_pages(unit)) == page_tuples(pages)
     raw = json.loads(UnitPaths(unit).pages.read_text(encoding="utf-8"))
     assert [set(entry) for entry in raw] == [{"n", "label", "text", "image", "time"}] * 4
@@ -574,23 +493,54 @@ def test_keyframe_times_follow_the_file_when_the_video_starts_late(tmp_path, ffm
         check=True, capture_output=True,
     )
     unit = folder / "第1周"
-    pages, candidates = extract_keyframes(video, unit)
-    starts = (0.0, 15.0)
-    assert len(pages) == len(starts)
-    for page, start in zip(pages, starts):
-        assert start <= page.time <= start + 2 * SAMPLE_SECONDS
+    pages, candidates, filled = extract_keyframes(video, unit)
+    assert filled == []
+    spans = ((9, 15), (18, 24))  # near the end of each picture
+    assert len(pages) == len(spans)
+    for page, (start, end) in zip(pages, spans):
+        assert start <= page.time < end
     assert candidates in (12, 13)  # 0 s to the end of the video at 24 s, every 2 s
 
-    # Each saved frame shows the picture that was hashed for its time, and not the other one:
-    # it is closer to its own sample than to the other page's, by at least 6 bits.
-    sampled = sampled_hashes(video, 1)
+    # Each saved frame shows the picture sampled for its time, and not the other page's.
+    sampled = sampled_frames(video, 1)
     for page, other in zip(pages, reversed(pages)):
-        with Image.open(unit / "sources" / "slides" / page.image) as saved:
-            h = frame_hash(saved)
-        own = hamming(h, sampled[round(page.time / SAMPLE_SECONDS)])
-        elsewhere = hamming(h, sampled[round(other.time / SAMPLE_SECONDS)])
-        assert own < elsewhere
-        assert elsewhere - own >= 6
+        saved = saved_frame(unit, page)
+        assert distance(saved, sampled[round(page.time / SAMPLE_SECONDS)]) <= 1
+        assert distance(saved, sampled[round(other.time / SAMPLE_SECONDS)]) >= 32
+
+
+def test_each_saved_frame_shows_its_scene(ffmpeg_build, lecture):
+    video, unit = lecture
+    pages, _, _ = extract_keyframes(video, unit)
+    sampled = sampled_frames(video, 0)
+    assert len(pages) == 4
+    for page in pages:
+        assert distance(saved_frame(unit, page), sampled[round(page.time / SAMPLE_SECONDS)]) <= 1
+
+
+def test_keyframes_of_a_camera_recording(ffmpeg_build, lecture, monkeypatch, capsys):
+    video, unit = lecture
+
+    def run(frames, folder):
+        monkeypatch.setattr(keyframes, "sample_gray_frames", lambda *args, **kwargs: frames)
+        assert main(["keyframes", "--video", str(video), "--unit", str(folder)]) == 0
+        out = json.loads(capsys.readouterr().out)
+        assert list(out) == ["status", "frames", "candidates", "held", "filled", "path"]
+        return out, load_pages(folder)
+
+    # Nothing holds still: the calmest picture of the whole video, saved from the video itself.
+    out, pages = run(moving(34), unit)
+    assert (out["frames"], out["candidates"], out["held"], out["filled"]) == (1, 34, 0, [1])
+    assert [page.time for page in pages] == [32]
+    assert names(unit / "sources" / "keyframes") == FRAMES[:1]
+
+    # A long gap between two slides. The samples last longer than the video: nothing is read from it.
+    monkeypatch.setattr(keyframes, "save_frame", lambda path, index, seconds, dst: dst.write_bytes(b"jpeg"))
+    second = unit.parent / "第2周"
+    out, pages = run([A] * 3 + moving(60, 1) + still(10, 20) + moving(60, 2) + [B] * 3, second)
+    assert (out["frames"], out["candidates"], out["held"], out["filled"]) == (3, 129, 2, [2])
+    assert [page.time for page in pages] == [2, 128, 254]
+    assert names(second / "sources" / "keyframes") == FRAMES[:3]
 
 
 def test_keyframes_errors_name_the_video(ffmpeg_build, lecture, monkeypatch):
@@ -610,7 +560,7 @@ def test_keyframes_errors_name_the_video(ffmpeg_build, lecture, monkeypatch):
     assert str(e.value) == "no frames could be read from 第1周 lecture.mkv"
     assert_nothing_written(unit)
 
-    monkeypatch.setattr(keyframes, "sample_gray_frames", lambda *args, **kwargs: [bytes(4096)] * 3)
+    monkeypatch.setattr(keyframes, "sample_gray_frames", lambda *args, **kwargs: [bytes(16384)] * 3)
     with pytest.raises(AcquireError) as e:
         extract_keyframes(video, unit)
     assert str(e.value) == "every frame of 第1周 lecture.mkv is blank: no key frames to keep"
@@ -632,7 +582,7 @@ def test_keyframes_replace_only_with_force(ffmpeg_build, lecture):
 
     folder = unit / "sources" / "keyframes"
     (folder / "frame-099.jpg").write_bytes(b"stray")
-    pages, _ = extract_keyframes(video, unit, force=True)
+    pages, _, _ = extract_keyframes(video, unit, force=True)
     assert_one_page_per_scene(pages)
     assert names(folder) == FRAMES
 
@@ -646,7 +596,7 @@ def test_keyframes_replace_only_with_force(ffmpeg_build, lecture):
 
 def test_a_failed_run_changes_nothing(ffmpeg_build, lecture, monkeypatch):
     video, unit = lecture
-    pages, _ = extract_keyframes(video, unit)
+    pages, _, _ = extract_keyframes(video, unit)
     assert_one_page_per_scene(pages)
     pages_json = UnitPaths(unit).pages
     folder = unit / "sources" / "keyframes"
@@ -679,6 +629,7 @@ def test_cli_keyframes_prints_the_pages_path(ffmpeg_build, lecture, capsys):
     out = json.loads(lines[0])
     path = unit / "sources" / "slides" / "pages.json"
     assert out["status"] == "ok" and out["frames"] == 4 and out["candidates"] in CANDIDATES
+    assert out["held"] == 4 and out["filled"] == []
     assert out["path"] == str(path)
     assert_one_page_per_scene(load_pages(unit))
     assert Path(out["path"]).is_absolute() and Path(out["path"]).is_file()
@@ -743,3 +694,25 @@ def test_documents_name_keyframes():
     stale = [p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "skills").rglob("*.md"))
              if "keyframes-deferred" in read(p)]
     assert stale == []
+
+
+def test_documents_say_what_keyframes_keeps():
+    local = read(SKILL_DIR / "references" / "adapters" / "local.md")
+    for phrase in (
+        "keeps the pictures that hold still",
+        "it adds the calmest picture of about every three minutes",
+        '"held": H, "filled": […]',
+        "open every frame, one by one",
+        "Without the vision check, leave the text empty",
+    ):
+        assert phrase in local
+    for phrase in (
+        "drops blank frames and near-duplicates",
+        "at least 8 seconds apart",
+        "Otherwise leave the text empty",
+    ):
+        assert phrase not in local
+    assert "`frames`, `candidates`, `held` and `filled`" in read(SKILL_DIR / "references" / "gate.md")
+    assert "runs where `slides` would: see [local](references/adapters/local.md), step 3" in read(
+        SKILL_DIR / "SKILL.md"
+    )

@@ -445,9 +445,10 @@ def _cmd_keyframes(args) -> int:
     )
     if failed is not None:
         return failed
-    pages, candidates = result
+    pages, candidates, filled = result
     _print_json({
-        "status": "ok", "frames": len(pages), "candidates": candidates, "path": str(UnitPaths(args.unit).pages),
+        "status": "ok", "frames": len(pages), "candidates": candidates,
+        "held": len(pages) - len(filled), "filled": filled, "path": str(UnitPaths(args.unit).pages),
     })
     return EXIT_OK
 
