@@ -1,0 +1,86 @@
+"""The bundled handouts, English and Chinese, and the figure that both show."""
+import json
+import re
+import xml.etree.ElementTree as ET
+from importlib import resources
+
+import pytest
+
+from tools import sample_figures
+from tutor_any_lecture.handout import Block, read_handout
+
+# The bundled samples by note language, and each one's folder under data/.
+SAMPLES = {"en": "sample", "zh": "sample-zh"}
+DATA = resources.files("tutor_any_lecture").joinpath("data")
+FIGURE = DATA.joinpath("sample", "figures", "growth.svg")
+
+
+def sample_text(sample: str, name: str = "handout.md") -> str:
+    return DATA.joinpath(SAMPLES[sample], name).read_text(encoding="utf-8")
+
+
+# ---- S1. the figure ----
+
+
+def test_the_figure_is_the_scripts():
+    assert FIGURE.read_text(encoding="utf-8") == sample_figures.growth_svg()
+
+
+def test_the_script_writes_the_figure(tmp_path, capsys):
+    out = tmp_path / "课程 资料" / "figures"
+    assert sample_figures.main(["--out", str(out)]) == 0
+    assert json.loads(capsys.readouterr().out) == {"path": str(out / "growth.svg")}
+    assert (out / "growth.svg").read_bytes() == sample_figures.growth_svg().encode("utf-8")
+
+
+def test_the_figure_holds_no_words():
+    root = ET.fromstring(FIGURE.read_text(encoding="utf-8"))
+    assert [e.text for e in root.iter() if e.tag.endswith("}text")] == ["100", "0", "10", "150", "162.89"]
+    assert [e.tag for e in root.iter() if e.text and e.text.strip() and not e.tag.endswith("}text")] == []
+
+
+# ---- S2. the two texts ----
+
+
+def shape(sample: str) -> tuple:
+    """The parts of a handout that do not depend on its language."""
+    doc, problems = read_handout(sample_text(sample))
+    assert problems == []
+    grids = [(m.view, [row.cells for row in m.grid]) for m in doc.maps]
+    pages = [(page.source.raw, [(item.kind, item.ids if isinstance(item, Block) else []) for item in page.items])
+             for page in doc.pages]
+    return doc.source.raw, grids, pages
+
+
+def test_samples_have_the_same_shape():
+    source, grids, pages = shape("en")
+    assert (len(grids), len(pages)) == (1, 3)
+    assert shape("zh") == (source, grids, pages)
+
+
+def test_sample_numbers_are_computed():
+    def effective(times: int) -> float:
+        """The effective yearly rate, in per cent, of 12% paid ``times`` times a year."""
+        return 100 * ((1 + 0.12 / times) ** times - 1)
+
+    simple, compound = (lambda n: 100 * (1 + n * 0.05)), (lambda n: 100 * 1.05 ** n)
+    computed = [
+        f"{simple(2):.0f}", f"{compound(2):.2f}", f"{simple(10):.0f}", f"{compound(10):.2f}",
+        f"{compound(10) - simple(10):.2f}", *(f"{effective(m):.2f}" for m in (1, 4, 12, 365)),
+        f"{effective(365) - effective(12):.3f}",
+    ]
+    assert computed == ["110", "110.25", "150", "162.89", "12.89", "12.00", "12.55", "12.68", "12.75", "0.065"]
+    for sample in SAMPLES:
+        # whole numbers only: the 110 of 110.25 does not count
+        written = re.findall(r"\d+(?:\.\d+)?", sample_text(sample))
+        assert [number for number in computed if number not in written] == []
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_sample_main_line(sample):
+    graph = json.loads(sample_text(sample, "map.json"))
+    main_line = sorted((node["order"], node["id"]) for node in graph["nodes"] if "order" in node)
+    assert [order for order, _ in main_line] == [1, 2, 3, 4, 5, 6]
+    ids = [node_id for _, node_id in main_line]
+    joined = {frozenset((edge["from"], edge["to"])) for edge in graph["edges"]}
+    assert [pair for pair in zip(ids, ids[1:]) if frozenset(pair) not in joined] == []

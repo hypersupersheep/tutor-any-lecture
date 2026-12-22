@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="33mm" viewBox="0 0 50.0 33.0">
+<path d="M8.00 4.00V28.00H38.00" fill="none" stroke="var(--fig-c)" stroke-width="0.20"/>
+<polyline points="8.00,28.00 38.00,10.86" fill="none" stroke="var(--fig-b)" stroke-width="0.35" stroke-dasharray="1.2 0.9"/>
+<polyline points="8.00,28.00 11.00,26.29 14.00,24.49 17.00,22.60 20.00,20.61 23.00,18.53 26.00,16.34 29.00,14.04 32.00,11.63 35.00,9.10 38.00,6.44" fill="none" stroke="var(--fig-a)" stroke-width="0.50"/>
+<text x="7.00" y="28.91" font-size="2.60" text-anchor="end" fill="var(--mute)">100</text>
+<text x="8.00" y="30.82" font-size="2.60" text-anchor="middle" fill="var(--mute)">0</text>
+<text x="38.00" y="30.82" font-size="2.60" text-anchor="middle" fill="var(--mute)">10</text>
+<text x="39.00" y="11.77" font-size="2.60" text-anchor="start" fill="var(--mute)">150</text>
+<text x="39.00" y="7.35" font-size="2.60" text-anchor="start" fill="var(--ink)">162.89</text>
+</svg>

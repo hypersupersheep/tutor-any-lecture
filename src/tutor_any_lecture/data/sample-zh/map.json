@@ -46,7 +46,6 @@
       "id": "add_nr",
       "label": "把 n 年利息直接相加",
       "type": "pitfall",
-      "order": 7,
       "citation": "(6:48–7:12)"
     }
   ],
