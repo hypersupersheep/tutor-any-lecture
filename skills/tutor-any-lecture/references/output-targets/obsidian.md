@@ -21,4 +21,6 @@ Every time the note is copied, copy `figures/` beside it, under the same name: i
 
 Edits belong in the workspace copy. If the vault copy has changed since the last copy (the learner may have annotated it), ask before overwriting it.
 
+When a handout was made, copy `handout.pdf` beside the note in the vault after the pretest.
+
 For the map drawings of an obsidian unit, run `tutor-any-lecture map render --unit DIR --obsidian` and copy each `.excalidraw.md` it writes, and its `.png` when one was written, beside the note in the vault; the Excalidraw plugin opens the `.excalidraw.md`.

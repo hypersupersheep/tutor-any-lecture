@@ -1,6 +1,6 @@
 # Writing contract for explanation.md
 
-This file says what the explanation note looks like. Read it before writing and check the note against it afterwards. The note follows the lecture as it was given and keeps the lecturer's points and best explanations faithfully. It is not a preview note (a systematic text that lets someone skip the lecture); the two are different genres with different uses.
+This file says what the explanation note looks like. Read it before writing and check the note against it afterwards. The note follows the lecture as it was given and keeps the lecturer's points and best explanations faithfully. It is not a preview note (a systematic text that lets someone skip the lecture); the two are different genres with different uses. The handout is a third kind, the same lecture sorted by topic for print, with its own contract, [handout](handout.md).
 
 Why it looks like this: headings help recall only where the topic really changes (Hyönä and Lorch 2004), so forced sections hurt; self-explanation prompts work when they ask why, not what (Bisra et al. 2018); practice questions should match the format of the assessment (Dunlosky et al. 2013); and formatting is best steered by positive examples rather than bans. The rules were tuned on real lectures and revised once after a with-rules versus without-rules comparison.
 

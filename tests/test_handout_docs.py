@@ -2,14 +2,17 @@
 other references, both READMEs and the changelog."""
 import json
 import re
+import shlex
 import statistics
 from pathlib import Path
 
 import pytest
+import yaml
 
 from conftest import fx
 from tutor_any_lecture import conceptmap, handout, handout_checks
 from tutor_any_lecture.cli import main
+from tutor_any_lecture.profile import load_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "tutor-any-lecture" / "SKILL.md"
@@ -210,3 +213,85 @@ def test_handout_contract_names_the_bundled_sample(tmp_path, capsys):
 def test_handout_contract_ends_with_a_look():
     assert missing(["`tutor-any-lecture handout validate --unit DIR`", "`tutor-any-lecture handout render --unit DIR`",
                     "--theme", "--force", "exit 3", "every page"], contract("Render and look")) == []
+
+
+# ---- the skill ----
+
+
+def skill_section(title: str) -> str:
+    return sections(read(SKILL))[title]
+
+
+def line_starting(text: str, start: str) -> str:
+    (line,) = [line for line in text.splitlines() if line.startswith(start)]
+    return line
+
+
+def test_skill_offers_the_handout():
+    extras = skill_section("Optional extras")
+    assert missing(["handout validate --unit DIR", "handout render --unit DIR", "sheet render --unit DIR",
+                    "(references/handout.md)", "every page", "pretest"], extras) == []
+    assert "handout" in line_starting(skill_section("Pretest, then deliver"), "Only then deliver the files")
+    assert "unless a handout is made" in line_starting(skill_section("Write"), "For each output plan.json leaves out")
+
+
+def test_skill_description_names_the_handout():
+    description = yaml.safe_load(read(SKILL).split("---\n")[1])["description"]
+    assert missing(["lecture", "notes", "quiz"], description[:180].lower()) == []
+    assert missing(["handout", "精排"], description) == []
+    assert len(description) <= 1024
+
+
+# ---- the other references ----
+
+
+def table_row(text: str, first: str) -> str:
+    """The one table row whose first cell is ``first``."""
+    return line_starting(text, f"| {first} |")
+
+
+def test_references_name_the_handout():
+    assert "[handout](handout.md)" in read(REFERENCES / "writing.md")
+
+    teaching = sections(read(REFERENCES / "teaching.md"))
+    outputs = line_starting(teaching["plan.json"], "- `outputs`: a list of strings from")
+    assert missing(["review_sheet", "handout"], outputs) == []
+    assert "audio" not in outputs
+    assert "handout" in teaching["Overview map"]
+
+    profile = read(REFERENCES / "profile.md")
+    assert missing(["ink", "pens"], table_row(profile, "`handout_theme`")) == []
+    assert "handout" not in table_row(profile, "`outputs`").split("|")[2]
+    members = line_starting(profile, "  - for `outputs`, a value that is not a YAML list")
+    assert missing(["review_sheet", "handout"], members) == []
+    assert "audio" not in members
+
+    gate = read(REFERENCES / "gate.md")
+    codes = sections(gate)["Exit codes"]
+    assert missing(["`handout validate`", "`handout render`"], table_row(codes, "1")) == []
+    assert "`handout render`" in table_row(codes, "3")
+    assert '{"path", "pages", "theme", "warnings"}' in line_starting(gate, "**Commands that write a file**")
+    assert "every page of a handout or review sheet" in sections(gate)["The visual check"]
+
+    markdown = sections(read(REFERENCES / "output-targets" / "markdown.md"))
+    for name, writer in (("handout.md", "you"), ("figures/", "you"), ("handout.pdf", "`handout render`")):
+        assert writer in table_row(markdown["Unit folder"], f"`{name}`").split("|")[2], name
+    assert "handout.pdf" in markdown["Delivering"]
+
+    assert missing(["handout.pdf", "after the pretest"], read(REFERENCES / "output-targets" / "obsidian.md")) == []
+    assert "tutor-any-lecture handout render" in read(REFERENCES / "agents" / "generic.md")
+
+
+def test_profile_suggestions_run(tmp_cfg, capsys):
+    paragraph = line_starting(read(REFERENCES / "profile.md"), "**First run asks nothing.**")
+    commands = [span for span in CODE_SPAN_RE.findall(paragraph) if "KEY VALUE" not in span and "profile set" in span]
+    assert commands == [
+        'tutor-any-lecture profile set outputs "[explanation, pretest, quiz, cards, map, handout]"',
+        "tutor-any-lecture profile set handout_theme pens",
+    ]
+    for command in commands:
+        assert main(shlex.split(command)[1:]) == 0
+    capsys.readouterr()
+    profile = load_profile()
+    assert "handout" in profile.outputs
+    assert profile.handout_theme == "pens"

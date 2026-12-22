@@ -14,7 +14,7 @@ Every unit lives at `<workspace>/courses/<course>/<unit>/` with fixed file names
 | `sources/slides/pages.json` | `slides --pdf`, `slides --pptx`, `slides --photos` or `keyframes` | slide text by page, with the numbers printed on the slides; equations as LaTeX (`$…$`) and speaker notes for a .pptx, and, per page, the number of pictures, charts and objects the text leaves out; for a PDF, `has_picture` on a page that holds a picture and `words_in_picture` on one whose words stand only in a picture and are not read yet; or one page per key frame, with its time |
 | `sources/slides/page-NNN.png` | `slides --pdf` | a picture of every page of the slide PDF, `page-001.png` onward |
 | `sources/keyframes/` | `keyframes` | the key frames of a video without slides, `frame-001.jpg` onward |
-| `figures/` | `slides figure`; you | the pictures the note shows |
+| `figures/` | `slides figure`; you | the pictures the note shows, and the SVG figures of the handout |
 | `sources/suspects.json` | `slides suspects` | words that may be mis-heard, one entry per pair with the nearest slide term, a count and the first times |
 | `plan.json` | you | what the unit teaches (see [teaching](../teaching.md)) |
 | `explanation.md` | you | the note (see [writing](../writing.md)) |
@@ -32,6 +32,8 @@ Every unit lives at `<workspace>/courses/<course>/<unit>/` with fixed file names
 | `review-sheet.md` | you | the review sheet in light markup, when the learner asks for one |
 | `review-sheet.pdf` | `sheet render` | the review sheet as a PDF on squared paper |
 | `review-sheet-cloze.pdf` | `sheet render --cloze` | the same sheet with numbered blanks, the answers on the last page |
+| `handout.md` | you | the handout in light markup, when plan.outputs lists it or the learner asks for one (see [handout](../handout.md)) |
+| `handout.pdf` | `handout render` | the handout as a PDF: a map of the ideas, then one idea a page |
 | `verify.json` | `verify` | the gate's result |
 
 Progress is per course, outside the unit folders:
@@ -48,6 +50,6 @@ Progress is per course, outside the unit folders:
 
 ## Delivering
 
-After verify passes and the pretest is done (see SKILL.md), tell the learner where the unit folder is and what to open: `explanation.md` to read, `cards.tsv` to import into Anki (File, Import), and the map in any Mermaid viewer: each `overview-<view>.mmd` when the map has views, otherwise `overview.mmd`. `figures/` goes with the note: keep it beside `explanation.md` when the note is moved or sent, or its pictures do not show. The drawings open in Excalidraw (excalidraw.com or the desktop app), where the learner can move and edit them: each `map-<view>.excalidraw` when the map has views, otherwise `map.excalidraw`. The PNG of the same name, `map-<view>.png` or `map.png`, shows the drawing in any image viewer.
+After verify passes and the pretest is done (see SKILL.md), tell the learner where the unit folder is and what to open: `explanation.md` to read, `cards.tsv` to import into Anki (File, Import), and the map in any Mermaid viewer: each `overview-<view>.mmd` when the map has views, otherwise `overview.mmd`. `figures/` goes with the note: keep it beside `explanation.md` when the note is moved or sent, or its pictures do not show. The drawings open in Excalidraw (excalidraw.com or the desktop app), where the learner can move and edit them: each `map-<view>.excalidraw` when the map has views, otherwise `map.excalidraw`. The PNG of the same name, `map-<view>.png` or `map.png`, shows the drawing in any image viewer. When a handout or a review sheet was made, name `handout.pdf` or `review-sheet.pdf` too, to print or to write on.
 
 **Notion** (`output_target: notion`): plan.json says markdown, and the files are the same. The learner imports `explanation.md` with Notion's Markdown import; alerts arrive as quotes and `<details>` blocks may need re-folding by hand. Look at the pictures after the import, and add a missing one by hand from `figures/`.

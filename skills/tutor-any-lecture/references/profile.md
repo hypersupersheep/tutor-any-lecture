@@ -17,7 +17,7 @@ The same folder holds `cli-path`. A missing or empty file means every default. T
   `note_language`, `lecture_language`, `workspace` and `obsidian_vault` take any text.
 - Every command also checks profile.yaml when it reads it: an unknown key, a text field whose value is not text (an unquoted yes, no, true or false is read as a boolean), a value outside its set, an `outputs` without explanation, or a `public_video_audio_consent` that is not a date is a `ProfileError` (exit 1; for an acquisition command, an `error` object).
 
-**First run asks nothing.** Infer what you can from the conversation, use the defaults for the rest, and deliver. After delivery, invite the learner to set what matters to them, one line per suggestion with the exact `tutor-any-lecture profile set KEY VALUE` command.
+**First run asks nothing.** Infer what you can from the conversation, use the defaults for the rest, and deliver. After delivery, invite the learner to set what matters to them, one line per suggestion with the exact `tutor-any-lecture profile set KEY VALUE` command. To a learner who prints notes or writes on them, suggest a handout for every unit, `tutor-any-lecture profile set outputs "[explanation, pretest, quiz, cards, map, handout]"`; to one who has a handout and would like a colour for each kind of block, suggest `tutor-any-lecture profile set handout_theme pens`.
 
 ## Fields
 

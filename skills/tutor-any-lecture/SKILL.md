@@ -1,6 +1,6 @@
 ---
 name: tutor-any-lecture
-description: Use when the user wants to learn from a lecture, recorded class, talk or course video, or from slides alone, and wants explanation notes, a pretest, a quiz, Anki cards or an overview map made from it (e.g. "teach me this lecture", "quiz me on week 4", "把这节课讲给我"). Works with local files, YouTube/Bilibili links, Panopto/Moodle pages, transcripts, PDFs and PowerPoint decks.
+description: Use when the user wants to learn from a lecture, recorded class, talk or course video, or from slides alone, and wants explanation notes, a pretest, a quiz, Anki cards, an overview map or a typeset handout made from it (e.g. "teach me this lecture", "quiz me on week 4", "make a handout of it", "把这节课讲给我", "精排"). Works with local files, YouTube/Bilibili links, Panopto/Moodle pages, transcripts, PDFs and PowerPoint decks.
 ---
 
 # Tutor Any Lecture
@@ -70,7 +70,7 @@ Follow [writing](references/writing.md) (the note contract) and [teaching](refer
 3. write the rest of the note with plain time citations such as `(13:42)`, then always run `tutor-any-lecture cite link --unit DIR`, again after every edit: it links each time to its second where the video's address allows, and otherwise changes nothing and says why;
 4. write cards.json and map.json for the outputs listed in plan.json.
 
-For each output plan.json leaves out, skip its artefact and its step: no "cards": cards.json, `cards export` and `cards add-misses`; no "map": map.json and `map mermaid`; no "pretest": the pretest section and the pretest in chat (with "quiz" listed, the gate then warns `pretest_complete`); no "quiz": the `tal:check` sections and every quiz in chat (pretest, post quiz, reviews, practice), so nothing is logged for that unit; neither "pretest" nor "quiz": items.json and `items assign` too. explanation.md is always written: the gate reads it.
+For each output plan.json leaves out, skip its artefact and its step: no "cards": cards.json, `cards export` and `cards add-misses`; no "map": map.json (unless a handout is made) and `map mermaid`; no "pretest": the pretest section and the pretest in chat (with "quiz" listed, the gate then warns `pretest_complete`); no "quiz": the `tal:check` sections and every quiz in chat (pretest, post quiz, reviews, practice), so nothing is logged for that unit; neither "pretest" nor "quiz": items.json and `items assign` too; no "handout" or no "review_sheet": that one is not made unless the learner asks for it. explanation.md is always written: the gate reads it.
 
 A command that finds plan.json, items.json, assignment.json, cards.json or map.json malformed exits 1 with one stderr line that starts with the file's name: fix that file, then rerun the command.
 
@@ -83,7 +83,7 @@ Run `tutor-any-lecture cite link --unit DIR` first, then `tutor-any-lecture card
 After the gate passes, when "quiz" and "pretest" are in plan.outputs, run the pretest in chat before the learner sees the note: the `items` of `tutor-any-lecture items next --unit DIR --phase pre`, one at a time. Ask how sure the learner is before you say whether the answer was right; then grade; then log both with `tutor-any-lecture progress log --unit DIR --item ID --phase pre --score S --confidence K`. Say that a low pretest score is normal. After the last item, tell the learner which sections to read closely ([teaching](references/teaching.md), Pretest).
 
 Map drawing: with "map" in plan.outputs, after the gate run `tutor-any-lecture map render --unit DIR` (add `--obsidian` when output_target is obsidian); per view it writes an editable Excalidraw file and a PNG, and keeps existing ones unless you add `--force`, which you never do once the learner may have edited one. The PNG needs a Chromium-family browser and, the first time, the network. Exit 3 names what is missing: tell the learner, and rerun with `--no-png` for the editable file alone.
-Only then deliver the files: explanation.md, cards.tsv and the map files (`overview-<view>.mmd` for each view, or `overview.mmd`, and the drawings of map render); where they go per `output_target` is in [markdown](references/output-targets/markdown.md) and [obsidian](references/output-targets/obsidian.md). With "quiz" listed, ask the learner to read the note and to tell you when they have.
+Only then deliver the files: explanation.md, cards.tsv, the map files (`overview-<view>.mmd` for each view, or `overview.mmd`, and the drawings of map render) and, when they were made, the handout and the review sheet; where they go per `output_target` is in [markdown](references/output-targets/markdown.md) and [obsidian](references/output-targets/obsidian.md). With "quiz" listed, ask the learner to read the note and to tell you when they have.
 
 ## Post quiz
 
@@ -106,7 +106,7 @@ Reviews are counted from the day the post quiz is complete, that is, when every 
 
 Extras are optional and never part of the gate.
 - The audio lesson is experimental in this version (Apple Silicon only, its rules are written in Chinese) and is not offered unless the learner asks. Then follow the [audio script rules](references/audio-script-rules.md) and run `scripts/tts_synthesize.py` directly with any Python that has `mlx-audio` and numpy installed, with ffmpeg and ffprobe on PATH; `<python>` in that file means that interpreter. If mlx-audio is missing, tell the user to install it (`pip install mlx-audio`); never install it silently.
-- Review sheet: write `review-sheet.md` as the handwritten-notes-pdf skill says, then run `tutor-any-lecture sheet render --unit DIR` (`--cloze` for the fill-in-the-blank version); it needs a browser and fetches its fonts and KaTeX once; on exit 3 tell the learner what is missing.
+- Handout and review sheet: make each when plan.outputs lists it ("handout", "review_sheet") or the learner asks for it. The handout is the whole lecture by topic, typeset, for reading and writing on; the review sheet is a page or two an hour, as handwriting, for recall. Handout: write `handout.md` as [handout](references/handout.md) says, run `tutor-any-lecture handout validate --unit DIR`, then `tutor-any-lecture handout render --unit DIR`. Review sheet: write `review-sheet.md` as the handwritten-notes-pdf skill says, then run `tutor-any-lecture sheet render --unit DIR` (`--cloze` for the fill-in-the-blank version). Each needs a browser and fetches its fonts and KaTeX once; on exit 3 tell the learner what is missing. Look at every page before you deliver it, and deliver it after the pretest, because it shows the answers.
 
 ## Guardrails
 
