@@ -1,5 +1,7 @@
 import argparse
+import errno
 import json
+import os
 import re
 import shutil
 import signal
@@ -9,6 +11,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from tutor_any_lecture import cli
 from tutor_any_lecture.cli import main
@@ -77,6 +80,39 @@ def test_a_file_given_as_the_unit_is_one_line(tmp_path, capsys, command):
     captured = capsys.readouterr()
     assert captured.out == "" and len(captured.err.splitlines()) == 1
     assert unit.name in captured.err
+
+
+@pytest.mark.parametrize("command", ["import", "photos"])
+def test_a_file_given_as_the_unit_is_error_json_on_windows_too(tmp_path, monkeypatch, capsys, command):
+    # Windows reports a folder made inside a file as "not found", so Path.mkdir(parents=True)
+    # goes on to make the file itself a folder and ends in the system's FileExistsError.
+    # That one is no "rerun with --force" of the tool. (Python 3.10's pathlib does not see
+    # the patch; there the system's own error is what this test reads.)
+    real_mkdir = os.mkdir
+
+    def windows_mkdir(path, *args, **kwargs):
+        if Path(path).parent.is_file():
+            raise FileNotFoundError(errno.ENOENT, "The system cannot find the path specified", str(path))
+        return real_mkdir(path, *args, **kwargs)
+
+    unit = tmp_path / "课程 资料.txt"
+    unit.write_text("a file, not a folder\n", encoding="utf-8", newline="\n")
+    if command == "import":
+        captions = tmp_path / "lecture.srt"
+        captions.write_text("1\n00:00:01,000 --> 00:00:04,000\nWelcome back.\n", encoding="utf-8", newline="\n")
+        argv = ["acquire", "import", "--file", str(captions)]
+    else:
+        photos = [tmp_path / f"slide-{k}.png" for k in (1, 2, 3)]
+        for photo in photos:
+            Image.new("RGB", (40, 30)).save(photo)
+        argv = ["slides", "--photos", *map(str, photos)]
+    monkeypatch.setattr(os, "mkdir", windows_mkdir)
+    assert main([*argv, "--unit", str(unit)]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == "" and len(captured.out.splitlines()) == 1
+    out = json.loads(captured.out)
+    assert out["status"] == "error" and unit.name in out["message"]
+    assert unit.read_text(encoding="utf-8") == "a file, not a folder\n"
 
 
 def test_main_prints_a_mapped_error_on_one_line(monkeypatch, capsys):

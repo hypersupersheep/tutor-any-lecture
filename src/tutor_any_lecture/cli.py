@@ -154,6 +154,15 @@ _PARTLY_CHECKED = {
 }
 
 
+def _is_force_guard(e: Exception) -> bool:
+    """Whether ``e`` is the tool's own "already exists; rerun with --force".
+
+    The operating system raises ``FileExistsError`` too, with an ``errno``: on Windows a file
+    given as ``--unit`` ends that way. ``--force`` does not help there.
+    """
+    return isinstance(e, FileExistsError) and e.errno is None
+
+
 def _run_acquire(call, extra=None) -> int:
     """Run one acquisition and print its one-line JSON result.
 
@@ -163,18 +172,19 @@ def _run_acquire(call, extra=None) -> int:
     health was only partly checked (``_PARTLY_CHECKED``). A ``ValueError`` (an empty transcript, malformed or non-UTF-8
     input), an ``AcquireError`` (a failed tool or ASR backend), a ``ProfileError`` (a
     malformed profile.yaml) or an ``OSError`` (a missing or unreadable input, a folder
-    given as a file) becomes ``{"status": "error", ...}`` with exit 1. ``FileExistsError``
-    (rerun with ``--force``) and the other requests for action propagate to the caller
-    and then to ``main``, which maps them through ``EXIT_BY_ERROR``.
+    given as a file, a file given as the unit) becomes ``{"status": "error", ...}`` with
+    exit 1. The tool's own ``FileExistsError`` (rerun with ``--force``) and the other
+    requests for action propagate to the caller and then to ``main``, which maps them
+    through ``EXIT_BY_ERROR``.
     """
     from .profile import ProfileError
     from .transcript import AcquireError
 
     try:
         h = call()
-    except FileExistsError:
-        raise
     except (ValueError, AcquireError, ProfileError, OSError) as e:
+        if _is_force_guard(e):
+            raise
         _print_json({"status": "error", "message": str(e)})
         return EXIT_FAIL
     status = "ok" if h.ok else "unhealthy"
@@ -315,15 +325,15 @@ def _input_error(call, needs_force=False):
     Returns ``(result, None)``, or ``(None, EXIT_FAIL)`` after printing
     ``{"status": "error", "message": ...}`` for a ``ValueError`` (a malformed pages.json,
     transcript.json or source.json), an ``AcquireError`` (an unreadable PDF, PPTX or photo)
-    or an ``OSError`` (a missing deck, photo or transcript). With ``needs_force``, a
-    ``FileExistsError`` (rerun with ``--force``) propagates to ``main``, as in ``_run_acquire``.
+    or an ``OSError`` (a missing deck, photo or transcript). With ``needs_force``, the tool's
+    own ``FileExistsError`` (rerun with ``--force``) propagates to ``main``, as in ``_run_acquire``.
     """
     from .transcript import AcquireError
 
     try:
         return call(), None
     except (ValueError, AcquireError, OSError) as e:
-        if needs_force and isinstance(e, FileExistsError):
+        if needs_force and _is_force_guard(e):
             raise
         _print_json({"status": "error", "message": str(e)})
         return None, EXIT_FAIL
