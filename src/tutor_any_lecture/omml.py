@@ -7,6 +7,7 @@ is not known here still prints what it holds.
 
 from __future__ import annotations
 
+import itertools
 import re
 import unicodedata
 
@@ -79,6 +80,10 @@ _ACCENTS = {
     }.items()},
 }
 _NEGATION_SLASH = "\u0338"
+# KaTeX refuses these signs inside \text{...}, and every combining mark of the block U+0300 to U+036F
+# but the ones of _TEXT_ACCENTS.
+_NOT_IN_TEXT = frozenset("·≠≔∉⟂⟦⟧") | frozenset(_OPERATORS)
+_TEXT_ACCENTS = frozenset("\u0300\u0301\u0302\u0303\u0304\u0306\u0307\u0308\u030a\u030b\u030c\u0327")
 
 # ---- structures ----
 
@@ -235,7 +240,7 @@ def _runs(runs: list, aligned: bool = False) -> str:
         elif text:
             merged.append([properties, text])
     if not aligned:
-        return _join(_run(text, *properties) for properties, text in merged)
+        return _print_runs(merged)
     # Cut at each "&"; the white space beside one goes, in the run before or after it too.
     cells: list[list] = [[]]
     for properties, text in merged:
@@ -249,7 +254,18 @@ def _runs(runs: list, aligned: bool = False) -> str:
             cell[0][1] = cell[0][1].lstrip()
         if cell and k < len(cells) - 1:
             cell[-1][1] = cell[-1][1].rstrip()
-    return "&".join(_join(_run(text, *properties) for properties, text in cell) for cell in cells)
+    return "&".join(map(_print_runs, cells))
+
+
+def _print_runs(runs: list) -> str:
+    """Neighbouring ``[properties, text]`` runs: text runs one by one, the runs between them together."""
+    pieces: list[str] = []
+    for is_text, group in itertools.groupby(runs, key=lambda run: run[0][0]):
+        if is_text:
+            pieces += [_text_run(text) for _, text in group]
+        else:
+            pieces.append(_math_runs([(text, sty, scr) for (_, sty, scr), text in group]))
+    return _join(pieces)
 
 
 def _run_properties(run) -> tuple[bool, str, str]:
@@ -273,29 +289,57 @@ def _plain(ch: str) -> str:
     return chr(int(code, 16)) if kind == "<font>" else ch
 
 
-def _run(text: str, is_text: bool = False, sty: str = "", scr: str = "") -> str:
-    """The characters of one run, as text (``m:nor``) or as letters and signs."""
-    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
-    if is_text:
-        text = re.sub(r"\s+", " ", "".join(map(_plain, text)))
-        return rf"\text{{{''.join(_TEXT_ESCAPES.get(c, c) for c in text)}}}" if text else ""
-    return _math_run(text, sty, scr)
+def _without_format(text: str) -> str:
+    return "".join(c for c in text if unicodedata.category(c) != "Cf")
 
 
-def _math_run(text: str, sty: str, scr: str) -> str:
-    run_style = _style_words(scr.upper(), "BOLD" if sty in ("b", "bi") else "")
-    groups: list[tuple[str, list[str]]] = []  # (style command, pieces): neighbours of one style together
+def _text_run(text: str) -> str:
+    r"""One ``m:nor`` run as ``\text{...}``, interrupted by each sign that KaTeX refuses in there.
+
+    A combining mark is kept where KaTeX reads it: right after a character that prints as itself.
+    """
+    pieces: list[str] = []
+    words, takes_mark = "", False
+    for ch in re.sub(r"\s+", " ", "".join(map(_plain, _without_format(text)))):
+        if ch in _NOT_IN_TEXT:
+            pieces += [rf"\text{{{words}}}" if words else "", _SIGNS.get(ch, ch)]
+            words, takes_mark = "", False
+        elif unicodedata.category(ch) == "Mn":
+            if takes_mark and (ch in _TEXT_ACCENTS or not "\u0300" <= ch <= "\u036f"):
+                words += ch
+        else:
+            words += _TEXT_ESCAPES.get(ch, ch)
+            takes_mark = ch != " " and ch not in _TEXT_ESCAPES
+    return _join([*pieces, rf"\text{{{words}}}" if words else ""])
+
+
+def _run(text: str) -> str:
+    """Characters without run properties, as letters and signs."""
+    return _math_runs([(text, "", "")])
+
+
+def _math_runs(runs: list[tuple[str, str, str]]) -> str:
+    """Neighbouring runs (text, sty, scr) of letters and signs, none of them ``m:nor``.
+
+    White space, combining marks and primes are read across the runs; a style command ends with its run.
+    """
+    groups: list[tuple[int, str, list[str]]] = []  # (run, style command, pieces): neighbours of one style together
     after_letter = space = False
-    for ch, marks in _with_marks(text):
+    # Whether a superscript stands right before: KaTeX refuses a prime there (a "double superscript").
+    # True at the start, where a structure with a superscript may stand before these runs.
+    raised, after_prime = True, False
+    for k, ch, marks in _with_marks([_without_format(text) for text, _, _ in runs]):
         if ch.isspace():
             space = True
             continue
         is_letter = _is_letter_or_digit(ch)
         if is_letter and after_letter and space:
-            groups.append(("", [r"\ "]))
+            groups.append((k, "", [r"\ "]))
         after_letter, space = is_letter, False
         style = ""
         if is_letter:
+            _, sty, scr = runs[k]
+            run_style = _style_words(scr.upper(), "BOLD" if sty in ("b", "bi") else "")
             style, printed = _letter(ch, run_style, upright=sty == "p")
             accents = [_ACCENTS[mark][0] for mark in marks if mark in _ACCENTS]
             if accents and _is_latin_or_greek(ch):
@@ -304,25 +348,35 @@ def _math_run(text: str, sty: str, scr: str) -> str:
                     printed = f"{accent}{{{printed}}}"
         else:
             printed = _sign(ch, marks)
-            # x^{2}' is an error in KaTeX, and so is a prime right after a degree sign.
-            if printed.startswith("'") and (not groups or groups[-1][1][-1] == _DEGREE):
+        script = unicodedata.decomposition(ch).partition(" ")[0]
+        if printed.startswith("'"):
+            if raised and not after_prime:
                 printed = "{}" + printed
-        if style and groups and groups[-1][0] == style:
-            groups[-1][1].append(printed)
+            raised = after_prime = True
         else:
-            groups.append((style, [printed]))
-    return _join(_styled(style, pieces) for style, pieces in groups)
+            # A subscript character leaves the superscript before it in place.
+            raised = script == "<super>" or printed == _DEGREE or (script == "<sub>" and raised)
+            after_prime = False
+        if style and groups and groups[-1][:2] == (k, style):
+            groups[-1][2].append(printed)
+        else:
+            groups.append((k, style, [printed]))
+    return _join(_styled(style, pieces) for _, style, pieces in groups)
 
 
-def _with_marks(text: str) -> list[tuple[str, str]]:
-    """Each character with the combining marks (Mn) right after it; marks with nothing to stand on go."""
-    found: list[tuple[str, str]] = []
-    for ch in text:
-        if unicodedata.category(ch) != "Mn":
-            found.append((ch, ""))
-        elif found:
-            base, marks = found[-1]
-            found[-1] = (base, marks + ch)
+def _with_marks(texts: list[str]) -> list[tuple[int, str, str]]:
+    """Each character as (index of its text, character, the combining marks (Mn) right after it).
+
+    Marks at the start of a text belong to the last character before it; with none before, they go.
+    """
+    found: list[tuple[int, str, str]] = []
+    for k, text in enumerate(texts):
+        for ch in text:
+            if unicodedata.category(ch) != "Mn":
+                found.append((k, ch, ""))
+            elif found:
+                at, base, marks = found[-1]
+                found[-1] = (at, base, marks + ch)
     return found
 
 

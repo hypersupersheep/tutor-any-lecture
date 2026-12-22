@@ -97,6 +97,41 @@ def test_omml_uses_only_the_standard_library():
     ([r("x", ("nor", "on"))], r"\text{x}"),
     (["<mc:AlternateContent><mc:Choice>" + r("𝑎") + "</mc:Choice><mc:Choice>" + r("𝑏")
       + "</mc:Choice><mc:Fallback>" + r("𝑐") + "</mc:Fallback></mc:AlternateContent>", "𝑑"], "ad"),
+    # White space between two letters, in a run of its own or at the edge of one.
+    ([p("Real"), " ", p("GDP")], r"\mathrm{Real}\ \mathrm{GDP}"),
+    ([p("Real GDP")], r"\mathrm{Real}\ \mathrm{GDP}"),
+    ([p("Real "), "x"], r"\mathrm{Real}\ x"),
+    ([p("Real"), " x"], r"\mathrm{Real}\ x"),
+    ([p("Real "), " ", " x"], r"\mathrm{Real}\ x"),
+    ([p("Real"), " ", "="], r"\mathrm{Real}="),
+    (["=", p(" "), "x"], "=x"),
+    (["a", " ", "b"], r"a\ b"),
+    ([" ", p("a"), " "], r"\mathrm{a}"),
+    ([p("Real "), FRACTION, " ", p("GDP")], r"\mathrm{Real}\frac{a}{b}\mathrm{GDP}"),
+    ([p("Real "), nor("x"), " ", p("GDP")], r"\mathrm{Real}\text{x}\mathrm{GDP}"),
+    ([struct("eqArr", e=p("Real") + r(" ") + p("GDP &") + r(" 𝑥"))],
+     r"\begin{aligned}\mathrm{Real}\ \mathrm{GDP}&x\end{aligned}"),
+    # The negation slash at the start of a run belongs to the sign before it.
+    (["=", p("\u0338")], r"\neq"),
+    (["𝑥∈", p("\u0338") + r("𝐴")], r"x\notin A"),
+    ([p("\u0338"), "="], "="),
+    (["=", FRACTION, p("\u0338")], r"=\frac{a}{b}"),
+    # KaTeX refuses a prime right after a superscript.
+    (["𝑥²′"], "x²{}'"),
+    (["𝑥²", p("′")], "x²{}'"),
+    (["𝑥²₁′"], "x²₁{}'"),
+    (["𝑥′₁′"], "x'₁{}'"),
+    (["𝑥₁′′+𝑦²𝑧′"], "x₁''+y²z'"),
+    # Signs and combining marks that KaTeX refuses inside \text.
+    ([nor("m·s")], r"\text{m}\cdot\text{s}"),
+    ([nor("·s")], r"\cdot\text{s}"),
+    ([nor("x∉A")], r"\text{x}\notin\text{A}"),
+    ([nor("x≠0")], r"\text{x}\neq\text{0}"),
+    ([nor("a ≔ b")], r"\text{a }\coloneqq\text{ b}"),
+    ([nor("⟦a⟂b⟧")], r"⟦\text{a}\perp\text{b}⟧"),
+    ([nor("total ∑"), "𝑥"], r"\text{total }\sum x"),
+    ([nor("\u0302x\u0302\u0338\u0360 \u0302y%\u0302")], "\\text{x\u0302 y\\%}"),
+    ([nor("x\u0332·\u0302"), "𝑦"], r"\text{x}\cdot y"),
 ])
 def test_runs(parts, expected):
     assert latex(*parts) == expected
