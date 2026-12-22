@@ -1,11 +1,11 @@
 """Run the bundled sample unit through the offline pipeline, up to the delivery gate.
 
 ``run_selftest`` copies one bundled sample into a unit folder and runs import → slides →
-items assign → cards export → map mermaid → verify on it: ``en`` (the default), the
-English note in ``data/sample/``, or ``zh``, a Chinese note of the same lecture in
-``data/sample-zh/``, which shares the lecture and the slides of ``data/sample/``. It
-needs no ASR, no network, no profile and no config dir, so it also runs from an
-installed wheel on a fresh machine.
+items assign → cards export → map mermaid → handout validate → verify on it: ``en``
+(the default), the English note in ``data/sample/``, or ``zh``, a Chinese note of the
+same lecture in ``data/sample-zh/``, which shares the lecture, the slides and the
+handout's figure of ``data/sample/``. It needs no ASR, no network, no profile and no
+config dir, so it also runs from an installed wheel on a fresh machine.
 """
 
 from __future__ import annotations
@@ -18,16 +18,20 @@ from shutil import rmtree
 from .acquire.importer import import_transcript
 from .cards import export_tsv
 from .conceptmap import export_mermaid
+from .handout import validate_unit as validate_handout
 from .items import assign_unit
 from .plan import load_plan
 from .slides import extract_pdf
 from .unit import UnitPaths
 from .verify import run_verify
 
-# Sample files copied to the unit root, and the inputs copied to <unit>/sources/.
-ROOT_FILES = ("plan.json", "explanation.md", "items.json", "cards.json", "map.json")
+# Sample files copied to the unit root, the inputs copied to <unit>/sources/, and the
+# handout's figure, copied to the same path in the unit.
+ROOT_FILES = ("plan.json", "explanation.md", "items.json", "cards.json", "map.json", "handout.md")
 SOURCE_FILES = ("lecture.vtt", "slides.pdf")
-# Each sample's folder under data/; every sample takes its SOURCE_FILES from data/sample/.
+FIGURE_FILES = ("figures/growth.svg",)
+SHARED_FILES = SOURCE_FILES + FIGURE_FILES
+# Each sample's folder under data/; every sample takes its SHARED_FILES from data/sample/.
 SAMPLES = {"en": "sample", "zh": "sample-zh"}
 
 
@@ -38,13 +42,13 @@ def _check_sample(sample: str) -> None:
 
 def _read_sample(sample: str = "en") -> dict[str, bytes]:
     """Every file of one sample, its bytes by name: the root files from the sample's folder,
-    the source files from data/sample/. Raises ValueError for an unknown sample and
+    the shared files from data/sample/. Raises ValueError for an unknown sample and
     FileNotFoundError when a file is missing."""
     _check_sample(sample)
     data = resources.files("tutor_any_lecture").joinpath("data")
     out: dict[str, bytes] = {}
-    for name in SOURCE_FILES + ROOT_FILES:
-        folder = SAMPLES["en"] if name in SOURCE_FILES else SAMPLES[sample]
+    for name in SHARED_FILES + ROOT_FILES:
+        folder = SAMPLES["en"] if name in SHARED_FILES else SAMPLES[sample]
         f = data.joinpath(folder, name)
         if not f.is_file():
             raise FileNotFoundError(f"sample file missing from the package: data/{folder}/{name}")
@@ -53,15 +57,16 @@ def _read_sample(sample: str = "en") -> dict[str, bytes]:
 
 
 def _copy_sample(files: dict[str, bytes], unit: Path) -> None:
-    (unit / "sources").mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
         target = unit / "sources" / name if name in SOURCE_FILES else unit / name
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
 
 
 def _run_steps(unit: Path) -> list[dict]:
-    """Run the six steps in order and stop at the first one that fails. "items assign" and
-    "map mermaid" call the functions behind those commands, so the map is validated too."""
+    """Run the steps in order and stop at the first one that fails. "items assign", "map
+    mermaid" and "handout validate" call the functions behind those commands, so the map is
+    validated too."""
     paths = UnitPaths(unit)
 
     def import_step() -> tuple[bool, str]:
@@ -89,6 +94,10 @@ def _run_steps(unit: Path) -> list[dict]:
         written = written if isinstance(written, list) else [written]
         return all(path.is_file() for path in written), ", ".join(path.name for path in written)
 
+    def handout_step() -> tuple[bool, str]:
+        failed = [r.name for r in validate_handout(unit) if r.status == "FAIL"]
+        return not failed, paths.handout.name + (f" FAIL: {', '.join(failed)}" if failed else "")
+
     def verify_step() -> tuple[bool, str]:
         result = run_verify(unit)
         ok = result["overall"] == "PASS"
@@ -103,6 +112,7 @@ def _run_steps(unit: Path) -> list[dict]:
         ("items assign", assign_step),
         ("cards export", cards_step),
         ("map mermaid", map_step),
+        ("handout validate", handout_step),
         ("verify", verify_step),
     ):
         try:
@@ -118,7 +128,8 @@ def _run_steps(unit: Path) -> list[dict]:
 def _run(files: dict[str, bytes], unit: Path) -> dict:
     _copy_sample(files, unit)
     steps = _run_steps(unit)
-    return {"ok": len(steps) == 6 and all(s["ok"] for s in steps), "steps": steps}
+    # A step that fails is the last one listed: all of them are ok only when every step ran.
+    return {"ok": all(s["ok"] for s in steps), "steps": steps}
 
 
 def run_selftest(tmp: Path | None = None, sample: str = "en") -> dict:

@@ -7,7 +7,9 @@ from importlib import resources
 import pytest
 
 from tools import sample_figures
-from tutor_any_lecture.handout import Block, read_handout
+from tutor_any_lecture.cli import main
+from tutor_any_lecture.handout import CHECKS, Block, read_handout, validate_unit
+from tutor_any_lecture.selftest import run_selftest
 
 # The bundled samples by note language, and each one's folder under data/.
 SAMPLES = {"en": "sample", "zh": "sample-zh"}
@@ -40,6 +42,26 @@ def test_the_figure_holds_no_words():
 
 
 # ---- S2. the two texts ----
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_samples_validate_clean(tmp_path, capsys, sample):
+    unit = tmp_path / "课程 资料" / "unit"
+    assert run_selftest(unit, sample=sample)["ok"] is True
+    capsys.readouterr()
+    assert main(["handout", "validate", "--unit", str(unit)]) == 0
+    printed = capsys.readouterr()
+    assert printed.out.splitlines() == [f"PASS {name}" for name in CHECKS]
+    assert (len(CHECKS), printed.err) == (6, "")
+
+
+def test_sample_handouts_are_really_read(tmp_path):
+    unit = tmp_path / "unit"
+    assert run_selftest(unit)["ok"] is True
+    text = (unit / "handout.md").read_text(encoding="utf-8")
+    assert text.count("the base is bigger") == 1
+    (unit / "handout.md").write_text(text.replace("bigger", "larger", 1), encoding="utf-8", newline="\n")
+    assert [r.name for r in validate_unit(unit) if r.status == "FAIL"] == ["citations"]
 
 
 def shape(sample: str) -> tuple:

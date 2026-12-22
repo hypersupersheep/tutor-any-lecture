@@ -13,7 +13,7 @@ from tutor_any_lecture.selftest import run_selftest
 
 SAMPLE_FILES = [
     "lecture.vtt", "slides.pdf", "plan.json", "explanation.md",
-    "items.json", "cards.json", "map.json",
+    "items.json", "cards.json", "map.json", "handout.md", "figures/growth.svg",
 ]
 GATE_ENTRIES = ["citations", "coverage", "items", "cards", "map"]
 
@@ -34,8 +34,8 @@ def test_sample_in_package():
     assert [n for n in SAMPLE_FILES if not data.joinpath("sample", n).is_file()] == []
     zh = data.joinpath("sample-zh")
     assert [n for n in ROOT_NAMES if not zh.joinpath(n).is_file()] == []
-    # the Chinese sample shares the lecture and the slides with data/sample/
-    assert [n for n in SOURCE_NAMES if zh.joinpath(n).is_file()] == []
+    # the Chinese sample shares the lecture, the slides and the figure with data/sample/
+    assert [n for n in (*SOURCE_NAMES, *FIGURE_NAMES) if zh.joinpath(n).is_file()] == []
 
 
 def test_sample_gate_entries_pass(tmp_path):
@@ -43,7 +43,7 @@ def test_sample_gate_entries_pass(tmp_path):
     result = run_selftest(unit)
     assert result["ok"] is True
     assert [s["name"] for s in result["steps"]] == [
-        "import", "slides", "items assign", "cards export", "map mermaid", "verify",
+        "import", "slides", "items assign", "cards export", "map mermaid", "handout validate", "verify",
     ]
     checks = json.loads((unit / "verify.json").read_text(encoding="utf-8"))["checks"]
     status = {c["name"]: c["status"] for c in checks}
@@ -64,7 +64,8 @@ SAMPLE_TOPICS = ["Simple and compound interest", "Growth over n years", "Compoun
 # The bundled samples by note language, and each one's folder under data/.
 SAMPLES = {"en": "sample", "zh": "sample-zh"}
 SOURCE_NAMES = ("lecture.vtt", "slides.pdf")
-ROOT_NAMES = ("plan.json", "explanation.md", "items.json", "cards.json", "map.json")
+FIGURE_NAMES = ("figures/growth.svg",)
+ROOT_NAMES = ("plan.json", "explanation.md", "items.json", "cards.json", "map.json", "handout.md")
 
 
 def sample_text(sample: str, name: str) -> str:
@@ -442,8 +443,8 @@ def test_read_sample_names_a_missing_chinese_file(monkeypatch):
 def test_read_sample_takes_the_sources_from_the_english_sample():
     files = selftest._read_sample("zh")
     data = resources.files("tutor_any_lecture").joinpath("data")
-    assert sorted(files) == sorted(SOURCE_NAMES + ROOT_NAMES)
-    for name in SOURCE_NAMES:
+    assert sorted(files) == sorted(SOURCE_NAMES + FIGURE_NAMES + ROOT_NAMES)
+    for name in SOURCE_NAMES + FIGURE_NAMES:
         assert files[name] == data.joinpath("sample", name).read_bytes()
     for name in ROOT_NAMES:
         assert files[name] == data.joinpath("sample-zh", name).read_bytes()
@@ -482,7 +483,7 @@ def test_readmes_and_writing_follow_the_samples():
 
 # ---- failure paths and cleanup ----
 
-STEP_NAMES = ["import", "slides", "items assign", "cards export", "map mermaid", "verify"]
+STEP_NAMES = ["import", "slides", "items assign", "cards export", "map mermaid", "handout validate", "verify"]
 
 
 def fail_cards_export(monkeypatch, seen: list | None = None) -> None:
@@ -577,6 +578,38 @@ def test_selftest_map_step_validates_the_map(monkeypatch, tmp_path):
     result = run_selftest(tmp_path / "unit")
     assert result["steps"][-1] == {"name": "map mermaid", "ok": False, "detail": "MapInvalid: map.json failed validation"}
     assert result["ok"] is False
+
+
+# ---- the handout (Task 15cb) ----
+
+
+def test_selftest_validates_the_handout(monkeypatch, tmp_path, tmp_cfg, capsys):
+    real = selftest._read_sample
+
+    def broken_handout(*args, **kwargs):
+        files = real(*args, **kwargs)
+        files["handout.md"] += b"===\n"
+        return files
+
+    monkeypatch.setattr("tutor_any_lecture.selftest._read_sample", broken_handout)
+    monkeypatch.setattr(doctor, "run_doctor", lambda: doctor_report(True))
+    unit = tmp_path / "unit"
+    assert main(["selftest", "--keep", str(unit)]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[lines.index("doctor: ready") - 1] == "FAIL  handout validate: handout.md FAIL: markup"
+    assert not (unit / "verify.json").exists()
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_selftest_leaves_the_handout_and_its_figure(monkeypatch, tmp_path, capsys, sample):
+    monkeypatch.setattr(doctor, "run_doctor", lambda: doctor_report(True))
+    unit = tmp_path / "课程 资料" / "unit"
+    assert main(["selftest", "--keep", str(unit), "--sample", sample]) == 0
+    assert "ok    handout validate: handout.md" in capsys.readouterr().out.splitlines()
+    data = resources.files("tutor_any_lecture").joinpath("data")
+    assert (unit / "handout.md").read_bytes() == data.joinpath(SAMPLES[sample], "handout.md").read_bytes()
+    figure = unit / "figures" / "growth.svg"
+    assert figure.read_bytes() == data.joinpath("sample", "figures", "growth.svg").read_bytes()
 
 
 # ---- the doctor line ----
