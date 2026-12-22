@@ -299,6 +299,7 @@ _SLIDES_USAGE = (
     " | tutor-any-lecture slides --pptx F --unit DIR"
     " | tutor-any-lecture slides --photos <photo files> --unit DIR [--force]"
     " | tutor-any-lecture slides text --unit DIR --page N[-M] --file F [--time S] [--force]"
+    " | tutor-any-lecture slides figure --unit DIR --page N [--box LEFT,TOP,RIGHT,BOTTOM] --name NAME [--force]"
     " | tutor-any-lecture slides suspects --unit DIR"
 )
 # The suffix each deck flag reads.
@@ -441,6 +442,25 @@ def _cmd_slides_text(args) -> int:
     _print_json({
         "status": "ok", **given, "remaining": remaining_pages(pages), "path": str(UnitPaths(args.unit).pages),
     })
+    return EXIT_OK
+
+
+def _cmd_slides_figure(args) -> int:
+    if args.pdf is not None or args.pptx is not None or args.photos is not None:
+        # "slides --pdf F figure": two commands in one; run neither.
+        print(_SLIDES_USAGE, file=sys.stderr)
+        return EXIT_USAGE
+
+    from .cutout import WHOLE_PICTURE, cut_picture
+
+    box = args.box if args.box is not None else WHOLE_PICTURE
+    # An existing picture (FileExistsError) propagates to main: exit 3, one stderr line.
+    cut, failed = _input_error(
+        lambda: cut_picture(Path(args.unit), args.page, args.name, box, args.force), needs_force=True
+    )
+    if failed is not None:
+        return failed
+    _print_json({"status": "ok", **cut})
     return EXIT_OK
 
 
@@ -813,6 +833,33 @@ def _page_run(value: str) -> tuple[int, int]:
     return first, last
 
 
+def _box(value: str) -> tuple[float, float, float, float]:
+    """argparse type for slides figure --box: LEFT,TOP,RIGHT,BOTTOM in percent of the picture."""
+    try:
+        left, top, right, bottom = (float(part) for part in value.split(","))
+        if not (0 <= left < right <= 100 and 0 <= top < bottom <= 100):  # also false for nan
+            raise ValueError
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"not such a box: {value!r}; --box is LEFT,TOP,RIGHT,BOTTOM in percent of the picture, such as 10,20,90,80"
+        ) from None
+    return left, top, right, bottom
+
+
+_PICTURE_NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
+def _picture_name(value: str) -> str:
+    """argparse type for slides figure --name: a file name without its suffix, safe on every system."""
+    from .plan import WINDOWS_DEVICE_NAMES
+
+    if not _PICTURE_NAME_RE.fullmatch(value) or value in WINDOWS_DEVICE_NAMES:
+        raise argparse.ArgumentTypeError(
+            f"not such a name: {value!r}; --name takes lower-case letters, digits and hyphens, such as demand-curve"
+        )
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The only place subcommands are registered. Builds a fresh parser on every call."""
     parser = argparse.ArgumentParser(
@@ -923,6 +970,16 @@ def build_parser() -> argparse.ArgumentParser:
                       help="the second of the recording at which the page is shown, when known (one page only)")
     text.add_argument("--force", action="store_true", help="replace text the page already has")
     text.set_defaults(func=_cmd_slides_text)
+    figure = slides_sub.add_parser("figure", help="cut a picture out of a page into figures/, for the note to show")
+    figure.add_argument("--unit", type=_path, required=True, help="the unit folder")
+    figure.add_argument("--page", type=int, required=True, metavar="N", help="the page's number n in pages.json")
+    figure.add_argument("--box", type=_box, default=None, metavar="LEFT,TOP,RIGHT,BOTTOM",
+                        help="what to cut, in percent of the page's width and height, such as 10,20,90,80 "
+                        "(default: the whole page); edges of one colour go by themselves")
+    figure.add_argument("--name", type=_picture_name, required=True, metavar="NAME",
+                        help="the file's name in figures/ without its suffix, such as demand-curve")
+    figure.add_argument("--force", action="store_true", help="replace an existing picture of that name")
+    figure.set_defaults(func=_cmd_slides_figure)
     suspects = slides_sub.add_parser("suspects", help="flag transcript words that look like misheard slide terms")
     suspects.add_argument("--unit", type=_path, required=True, help="the unit folder")
     suspects.set_defaults(func=_cmd_slides_suspects)

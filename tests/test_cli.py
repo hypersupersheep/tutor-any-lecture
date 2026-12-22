@@ -364,6 +364,19 @@ def setup_slides_suspects(tmp_path):
     return ["slides", "suspects", "--unit", str(ok_unit(tmp_path))]
 
 
+def setup_slides_figure(tmp_path):
+    from PIL import Image
+
+    slides = tmp_path / "unit" / "sources" / "slides"
+    slides.mkdir(parents=True)
+    page = Image.new("RGB", (400, 300), (255, 255, 255))
+    page.paste((30, 30, 60), (100, 100, 300, 200))
+    page.save(slides / "page-001.png")
+    entry = {"n": 1, "label": None, "text": "", "image": "page-001.png"}
+    (slides / "pages.json").write_text(json.dumps([entry]) + "\n", encoding="utf-8", newline="\n")
+    return ["slides", "figure", "--unit", str(tmp_path / "unit"), "--page", "1", "--name", "chart"]
+
+
 def setup_progress_render(tmp_path):
     from tutor_any_lecture.progress import Attempt, log_attempt
 
@@ -389,6 +402,7 @@ WRITERS = {
     "slides-photos": setup_slides_photos,
     "slides-text": setup_slides_text,
     "slides-suspects": setup_slides_suspects,
+    "slides-figure": setup_slides_figure,
     "progress-render": setup_progress_render,
 }
 
