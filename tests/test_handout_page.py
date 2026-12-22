@@ -193,6 +193,29 @@ def test_an_element_at_the_right_cuts_no_list():
     assert '</div><div class="rt" data-line="6"><table class="tbl"' in pages
 
 
+@pytest.mark.parametrize("element, shown", [
+    ("| a |\n|:--|\n| cell |\n{right}", '<table class="tbl" data-line="6">'),
+    ("![A *plot*](0.svg) {right}", '<div class="rfig" data-line="6"><svg'),
+    ("```python {right}\nx = 1\n```", '<div class="code" data-line="6">'),
+])
+@pytest.mark.parametrize("label, qed", [("", '<span class="qed"></span>'), (" Idea", "")])
+def test_an_element_at_the_right_of_a_proof(tmp_path, element, shown, label, qed):
+    (tmp_path / "0.svg").write_text(svg(), encoding="utf-8", newline="\n")
+    pages = pages_of(f"{HEAD}::: proof{label}\nIt holds.\n{element}\nSo it ends.\n:::\n", unit=tmp_path).html
+    assert (f'<div class="proof" data-line="4"><div class="blk split"><div class="bl"><p data-line="5">'
+            f'<span class="kind">{label.strip() or "Proof"}</span>It holds.</p>') in pages
+    assert f'So it ends.</p>{qed}</div><div class="rt" data-line="6">{shown}' in pages  # the square ends the text
+    assert pages.count("qed") == bool(qed)
+
+
+@pytest.mark.parametrize("opening, word", [
+    ("::: proof", "Proof"), ("::: proof Idea", "Idea"), ("::: example Lemma 4 | Ten years\nHow?\n---", "Solution")])
+def test_an_element_at_the_right_alone_keeps_the_kind_word(opening, word):
+    pages = pages_of(f"{HEAD}{opening}\n```python {{right}}\nx = 1\n```\n:::\n").html
+    assert re.search(rf'<p data-line="\d"><span class="kind">{word}</span></p>', pages)
+    assert "<pre>x = 1</pre>" in pages
+
+
 def test_a_page_of_the_handout():
     pages = pages_of(in_block("x")).html
     assert re.findall(r'<section [^>]*>', pages) == [
@@ -643,6 +666,23 @@ def test_words_and_highlights_are_no_problem(measured):
     text = TOP + definitions(1) + f"> {' '.join(['a set'] * 20)}\n!! key ==One== and ==two==.\n"
     found = measured(text)
     assert found.problems == found.warnings == []
+
+
+def test_an_element_stands_beside_the_text_of_a_proof(measured):
+    def height(text):
+        found = measured(f"{TOP}::: proof\n{text}:::\n")
+        assert found.problems == found.warnings == []
+        return found.pages[0]["used_mm"]
+
+    text, code = "It holds.\n" * 8, "x = 1\n" * 4 + "```\n"
+    assert height(text + "```python {right}\n" + code) == height(text)  # no room of its own, and no box around it
+    assert height(text + "```python\n" + code) > height(text) + 10
+
+
+def test_an_element_that_leaves_a_proof_no_room(measured):
+    found = measured(f"{TOP}::: proof\nIt holds.\n```python {{right}}\n{'wide ' * 17}\n```\n:::\n")
+    assert [line for line, _ in found.problems] == [8]
+    assert found.problems[0][1].startswith("the element at the right leaves ")
 
 
 def test_an_overfull_page_is_one_problem(measured):

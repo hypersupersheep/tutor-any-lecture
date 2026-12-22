@@ -388,7 +388,10 @@ class _Writer:
         body, right = self._body(block)
         if block.kind == "proof":
             qed = "" if block.label else '<span class="qed"></span>'  # an idea or a sketch does not end a proof
-            return f'<div class="proof" data-line="{block.line}">{body}{qed}</div>'
+            body += qed
+            if right:  # the columns of a block; the square ends the text, not the element
+                body = f'<div class="blk split"><div class="bl">{body}</div>{right}</div>'
+            return f'<div class="proof" data-line="{block.line}">{body}</div>'
         word = self.words[block.kind]
         if block.kind == "theorem":
             head = f'<span class="chip">{self.inline(block.name.nodes)}</span>'
@@ -441,6 +444,8 @@ class _Writer:
             flow.append(f'<div class="math display" data-line="{part.line}">{self.tex(part.tex)}</div>'
                         if isinstance(part, Display) else self.element(part))
         close_steps()
+        if right and label:  # nothing but the element at the right follows: the word stands alone
+            flow.append(f'<p data-line="{block.line}"><span class="kind">{label}</span></p>')
         return "".join(flow) + ("</div>" if solution else ""), right
 
     def page(self, number: int, page: Page) -> str:
