@@ -162,7 +162,9 @@ No. Speech recognition uses mlx-whisper on Apple Silicon and faster-whisper else
 
 ### How do I get the cards into Anki?
 
-Import `cards.tsv` with Anki's File, Import. The cards keep stable ids, so importing the file again updates them without losing their review history.
+Import `cards.tsv` with Anki's File, Import. Look at the note type in the import window: it is the one with the two fields Front and Back (Basic in an English Anki; 问答题, with 正面 and 背面, in a Chinese one). In another language Anki may not find it by its name and then takes, without a word, the type you used last, which can break every card.
+
+Importing the file again keeps the cards' due dates and review history, but it replaces their text and tags, so your own wording and your own tags on these cards are lost. To keep them, choose in the import window to leave existing notes as they are; new cards come in all the same.
 
 ### When are reviews due?
 

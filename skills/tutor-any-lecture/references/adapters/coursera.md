@@ -2,7 +2,7 @@ Adapter: Coursera. A lecture video in a Coursera course, read in the browser: th
 
 ## Platform
 
-Coursera, an online course site: a course is a set of modules under "Course Material", and a lecture is a video that opens in the site's player ([Watch video lectures](https://www.coursera.support/s/article/209818643-Watch-video-lectures)). A subtitle or transcript file the learner saved goes to `tutor-any-lecture acquire import --file F --unit DIR [--force]` (see [import](import.md)); a lecture video the learner downloaded goes to `tutor-any-lecture acquire local --file F --unit DIR` (see [local](local.md)); a slide PDF from the course goes to `tutor-any-lecture slides --pdf F --unit DIR`.
+Coursera, an online course site: a course is a set of modules under "Course Material", and a lecture is a video that opens in the site's player ([Watch video lectures](https://www.coursera.support/s/article/learner-000001245?language=en_US)). A subtitle or transcript file the learner saved goes to `tutor-any-lecture acquire import --file F --unit DIR [--force]` (see [import](import.md)); a lecture video the learner downloaded goes to `tutor-any-lecture acquire local --file F --unit DIR` (see [local](local.md)); a slide PDF from the course goes to `tutor-any-lecture slides --pdf F --unit DIR`.
 
 ## URL patterns
 
@@ -12,7 +12,7 @@ Its public documentation does not list the address of a course or a lecture. Wri
 
 ## Where transcripts/captions live
 
-In the Downloads section below the video player, which offers the lecture video, Subtitles (a WebVTT file) and Transcript (the subtitles as a text file to read) ([Download videos](https://www.coursera.support/s/article/learner-000001476?language=en_US)). Lecture videos carry closed-caption subtitles in the course's own language ([Accommodations for learners with disabilities](https://www.coursera.support/s/article/learner-000001416?language=en_US)). The player's gear icon, then Subtitles, picks the language; a language marked "auto" was translated automatically ([Change video settings](https://www.coursera.support/s/article/learner-000001308?language=en_US)). Translated subtitles and transcripts can be downloaded too ([Translations for course content](https://www.coursera.support/s/article/learner-000002049?language=en_US)): take the lecture's own language, never an "auto" one.
+In the Downloads section below the video player, which offers the lecture video, Subtitles (a WebVTT file) and Transcript (the subtitles as a text file to read) ([Download videos](https://www.coursera.support/s/article/learner-000001476?language=en_US)). Lecture videos carry closed-caption subtitles in the course's own language ([Accommodations for learners with disabilities](https://www.coursera.support/s/article/learner-000001416?language=en_US)). The player's gear icon, then Subtitles, picks the language; a language marked "auto" was translated automatically ([Change video settings](https://www.coursera.support/s/article/learner-000001308?language=en_US)). Translated subtitles and transcripts can be downloaded too ([Download videos](https://www.coursera.support/s/article/learner-000001476?language=en_US)): take the lecture's own language, never an "auto" one.
 
 The learner saves the `.vtt` file and the agent gives it to `tutor-any-lecture acquire import --file F --unit DIR`. This adapter reads no transcript off the page: when the player shows subtitles but no download is offered, stop and offer the ways below; never have the agent copy or retype them.
 
@@ -37,17 +37,13 @@ This adapter does not download the recording; it reads a caption or transcript f
 
 - Its public documentation does not say whether the Transcript text file carries times; without `[m:ss]` stamps `acquire import` finds no timed segments, so prefer the WebVTT Subtitles file.
 - A language marked "auto" in the subtitle menu is a machine translation ([Change video settings](https://www.coursera.support/s/article/learner-000001308?language=en_US)); its mistakes would pass into the note, so take the lecture's own language.
-- A translated language is listed for a course only once most of its video subtitles are translated ([Translations for course content](https://www.coursera.support/s/article/learner-000002049?language=en_US)); a missing language is not a missing file.
 
 ## Verified by (name/date) or "experimental"
 
 experimental
 
-Written from public documentation read on 2026-11-26; not yet run on a real lecture:
+Written from public documentation read on 2026-12-22; not yet run on a real lecture:
 - [Download videos](https://www.coursera.support/s/article/learner-000001476?language=en_US)
-- [Watch video lectures](https://www.coursera.support/s/article/209818643-Watch-video-lectures)
+- [Watch video lectures](https://www.coursera.support/s/article/learner-000001245?language=en_US)
 - [Change video settings](https://www.coursera.support/s/article/learner-000001308?language=en_US)
 - [Accommodations for learners with disabilities](https://www.coursera.support/s/article/learner-000001416?language=en_US)
-- [Translations for course content](https://www.coursera.support/s/article/learner-000002049?language=en_US)
-
-These pages could be read only through search-engine extracts, because they could not be opened directly: https://www.coursera.support/s/article/learner-000001476?language=en_US, https://www.coursera.support/s/article/209818643-Watch-video-lectures, https://www.coursera.support/s/article/learner-000001308?language=en_US, https://www.coursera.support/s/article/learner-000001416?language=en_US, https://www.coursera.support/s/article/learner-000002049?language=en_US.

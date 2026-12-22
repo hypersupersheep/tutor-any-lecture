@@ -41,11 +41,9 @@ This adapter does not download the recording; it reads a caption or transcript f
 
 experimental
 
-Written from public documentation read on 2026-11-26; not yet run on a real lecture:
+Written from public documentation read on 2026-12-22; not yet run on a real lecture:
 - [Downloading Notes, Resources and Transcripts in the Lumina Media Player](https://support.yuja.com/hc/en-us/articles/360048657534-Downloading-Notes-Resources-and-Transcripts-in-the-Lumina-Media-Player)
 - [Downloading Captions Files for Lumina Media](https://support.yuja.com/hc/en-us/articles/360051103814-Downloading-Captions)
 - [Using Settings and Menu Bar Options](https://support.yuja.com/hc/en-us/articles/360049339513-Using-Settings-and-Menu-Bar-Options)
 - [Configuring Lumina Media Downloads](https://support.yuja.com/hc/en-us/articles/360047304953-Configuring-Downloading-for-Media-Content)
 - [Using the Video Compliance Player](https://support.yuja.com/hc/en-us/articles/40335053746071-Using-the-Video-Compliance-Player)
-
-These pages could be read only through search-engine extracts, because they could not be opened directly: https://support.yuja.com/hc/en-us/articles/360048657534-Downloading-Notes-Resources-and-Transcripts-in-the-Lumina-Media-Player, https://support.yuja.com/hc/en-us/articles/360051103814-Downloading-Captions, https://support.yuja.com/hc/en-us/articles/360049339513-Using-Settings-and-Menu-Bar-Options, https://support.yuja.com/hc/en-us/articles/360047304953-Configuring-Downloading-for-Media-Content, https://support.yuja.com/hc/en-us/articles/40335053746071-Using-the-Video-Compliance-Player.

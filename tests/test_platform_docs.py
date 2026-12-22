@@ -245,10 +245,7 @@ def test_cited_pages_are_not_institution_pages(path):
 EXTRACTS = "These pages could be read only through search-engine extracts, because they could not be opened directly: "
 # adapter -> the host whose cited pages were read only through search-engine extracts
 EXTRACT_HOSTS = {
-    "coursera": "www.coursera.support",
-    "edx": "support.edx.org",
     "xuetangx": "www.xuetangx.com",
-    "yuja": "support.yuja.com",
 }
 
 
@@ -261,6 +258,34 @@ def test_pages_read_through_search_extracts_are_named():
         named = sentence[len(EXTRACTS):-1].split(", ")
         # every cited page of that host is named, and only pages the adapter cites
         assert named == [u for u in cited if u.startswith(f"https://{host}/")], stem
+    assert {p.stem for p in all_adapters() if "search-engine extract" in read(p)} == set(EXTRACT_HOSTS)
+
+
+def test_no_address_has_its_language_twice():
+    assert [p.name for p in sorted((ROOT / "skills").rglob("*.md")) if "/en/en/" in read(p)] == []
+
+
+# what each corrected adapter must cite or say, and what it must no longer
+CORRECTED = {
+    "canvas": (["https://community.instructure.com/en/kb/articles/662841-how-do-i-view-course-files", "Download"],
+               ["662843"]),
+    "chaoxing": (["超星教师发展", "has nothing to do with"], []),
+    "edx": (["https://docs.openedx.org/en/latest/learners/index.html"], ["front_matter/index.html"]),
+    "coursera": (["https://www.coursera.support/s/article/learner-000001245"],
+                 ["209818643", "learner-000002049", "only once most"]),
+    "zoom": (["Since 2026-05-18, closed captions can no longer be saved or downloaded"], ["no longer offered"]),
+    "teams": (["Can't download, which prevents the download of the transcript"], ["which hides"]),
+}
+
+
+@pytest.mark.parametrize("stem", CORRECTED)
+def test_adapters_say_what_the_cited_pages_say(stem):
+    said, gone = CORRECTED[stem]
+    text = adapter(stem)
+    for s in said:
+        assert s in text, s
+    for s in gone:
+        assert s not in text, s
 
 
 # ---- A10. a public link is tried with acquire url --info first ----

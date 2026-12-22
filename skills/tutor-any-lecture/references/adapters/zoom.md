@@ -12,7 +12,7 @@ Its public documentation does not show the address form of a shared recording. W
 
 ## Where transcripts/captions live
 
-- A cloud recording with audio transcription has a separate VTT file, "Audio transcript", in the host's list of recordings, and the transcript beside the video on the playback page ([Using audio transcription for cloud recordings](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064927)). Closed captions are another file, `CC.VTT` ([Understanding recording file formats](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064394)).
+- A cloud recording with audio transcription has a separate VTT file, "Audio transcript", in the host's list of recordings, and the transcript beside the video on the playback page ([Using audio transcription for cloud recordings](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064927)). Closed captions are another file, `CC.VTT` ([Understanding recording file formats](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064394)), which can no longer be downloaded (see Known pitfalls); one saved earlier still imports.
 - In a meeting with Meeting transcripts on, More, then Transcript opens the panel, and Save transcript saves a `.txt` into the learner's `Documents/Zoom` folder ([Using Meeting transcripts](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0085682)).
 
 A viewer of a shared recording sees the transcript only when the host's account allows it; its public documentation does not say whether that viewer can download the transcript file. The way in is a `.vtt` or `.txt` the learner saved (or received from the host), given to `tutor-any-lecture acquire import --file F --unit DIR`. This adapter reads no transcript off the page: when the playback page shows a transcript but no download is offered, stop and offer the ways below; never have the agent copy or retype it.
@@ -36,7 +36,7 @@ This adapter does not download the recording; it reads a caption or transcript f
 
 ## Known pitfalls
 
-- Since 2026-05-18, saved closed captions are no longer offered; only Meeting transcripts keep the text after the meeting ([Saving closed captions in a meeting](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0063899)).
+- Since 2026-05-18, closed captions can no longer be saved or downloaded; they still show during the meeting and when a recording is played, so look for a saved meeting transcript or a recording's audio transcript instead ([Saving closed captions in a meeting](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0063899)).
 - The audio transcript arrives after the recording, announced by a second email; a new recording may not have one yet.
 - The transcript is made in English unless the host changes the recording's language and makes it again; a lecture in another language may need that first.
 - Viewers can see the transcript and the chat only on recordings made after the host allowed it.
@@ -45,7 +45,7 @@ This adapter does not download the recording; it reads a caption or transcript f
 
 experimental
 
-Written from public documentation read on 2026-11-26; not yet run on a real lecture:
+Written from public documentation read on 2026-12-22; not yet run on a real lecture:
 - [Using audio transcription for cloud recordings](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064927)
 - [Understanding recording file formats](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064394)
 - [Managing cloud recording settings](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0065362)

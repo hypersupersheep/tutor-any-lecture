@@ -494,6 +494,19 @@ def test_governance_files_say_what_they_must():
         assert "CONTRIBUTING.md" in links and "SECURITY.md" in links, readme.name
 
 
+@pytest.mark.parametrize("path, question, said", [
+    (README, "How do I get the cards into Anki?",
+     ["keeps the cards' due dates and review history", "replaces their text and tags", "leave existing notes as they are",
+      "note type", "Front and Back", "问答题", "正面", "背面"]),
+    (README_ZH, "卡片怎么导入 Anki?",
+     ["到期日和复习记录", "文字和标签会被替换", "保留已有笔记不变", "笔记模板", "正面", "背面", "问答题"]),
+], ids=["en", "zh"])
+def test_anki_answer_says_what_an_import_replaces(path, question, said):
+    text = read(path)
+    answer = text.split(f"### {question}\n", 1)[1].split("\n### ", 1)[0]
+    assert [s for s in said if s not in answer] == []
+
+
 # ---- W1. no milestone names; W3. the companion skills name the current skill ----
 
 MILESTONE = re.compile(r"(?<![A-Za-z0-9])M[12](?![A-Za-z0-9])")

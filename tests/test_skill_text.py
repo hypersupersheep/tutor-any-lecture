@@ -530,6 +530,13 @@ def test_skill_names_the_render_commands():
         assert f"| `{s}` |" in markdown, s
 
 
+def test_delivery_says_what_an_import_into_anki_replaces():
+    delivering = section(read(REFERENCES / "output-targets" / "markdown.md"), "Delivering")
+    said = ["Front and Back", "正面", "背面", "due dates and review history", "text and tags",
+            "leave existing notes as they are"]
+    assert [s for s in said if s not in delivering] == []
+
+
 def test_changelog_names_the_review_sheet():
     entry = section(read(Path("CHANGELOG.md")), "2.0.0-dev.0")
     (bullet,) = [line for line in entry.splitlines() if line.startswith("- ") and "review sheet" in line]

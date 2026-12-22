@@ -32,7 +32,7 @@ This adapter does not download the recording; it reads a caption or transcript f
 
 ## Known pitfalls
 
-- Watching counts: on one of Chaoxing's own live courses, a chapter's "任务点" (task point) turns green once its video is watched, and viewing time counts toward the score ([Common questions of a Chaoxing live course](https://mooc1.chaoxing.com/mooc-ans/nodedetailcontroller/visitnodedetail?courseId=227592166&knowledgeId=631346824)); its public documentation does not say whether every course works this way, so the agent never plays a video for the learner.
+- Watching counts: on a live course that Chaoxing runs itself (超星教师发展), a chapter's "任务点" (task point) turns green once its video is watched, but the green mark has nothing to do with the score of a live lecture, which counts the time watched ([Common questions of a Chaoxing live course](https://mooc1.chaoxing.com/mooc-ans/nodedetailcontroller/visitnodedetail?courseId=227592166&knowledgeId=631346824)); its public documentation does not say whether every course works this way, so the agent never plays a video for the learner.
 - The same page says that on that course the computer and WeChat versions do not record study data accurately, a computer records only viewing time, and the app is recommended ([Common questions of a Chaoxing live course](https://mooc1.chaoxing.com/mooc-ans/nodedetailcontroller/visitnodedetail?courseId=227592166&knowledgeId=631346824)); what the agent sees in the browser may differ from the app.
 - Its public documentation does not say whether a school's site and the main site show a course the same way; ask the learner for the address they use.
 
@@ -40,6 +40,6 @@ This adapter does not download the recording; it reads a caption or transcript f
 
 experimental
 
-Written from public documentation read on 2026-11-26; not yet run on a real lecture:
+Written from public documentation read on 2026-12-22; not yet run on a real lecture:
 - [学习通 app page](https://app.chaoxing.com/)
 - [Common questions of a Chaoxing live course, 常见问题](https://mooc1.chaoxing.com/mooc-ans/nodedetailcontroller/visitnodedetail?courseId=227592166&knowledgeId=631346824)

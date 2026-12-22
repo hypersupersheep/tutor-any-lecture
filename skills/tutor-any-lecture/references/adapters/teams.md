@@ -36,7 +36,7 @@ This adapter does not download the recording; it reads a caption or transcript f
 ## Known pitfalls
 
 - The organizer chooses who has access to the recording and transcript (Everyone, Organizers and co-organizers, or Specific people), so an attendee may see neither ([Customize who can access a recording or transcript in Microsoft Teams](https://support.microsoft.com/en-us/office/customize-who-can-access-a-recording-or-transcript-in-microsoft-teams-65869725-a7d7-407c-91d4-8b7b8c8d0d0b)).
-- Under Manage access, the organizer can give a person Can't download, which hides the transcript download ([Edit or delete a meeting transcript in Microsoft Teams](https://support.microsoft.com/en-us/teams/meetings/edit-or-delete-a-meeting-transcript-in-microsoft-teams)).
+- Under Manage access, the organizer can give a person Can't download, which prevents the download of the transcript ([Edit or delete a meeting transcript in Microsoft Teams](https://support.microsoft.com/en-us/teams/meetings/edit-or-delete-a-meeting-transcript-in-microsoft-teams)).
 - Recordings expire after a time the IT admin sets, and an expired one goes to the recycle bin; save the transcript soon after the lecture.
 - Live captions are not captured in recordings or downloads; only a transcript started in the meeting is kept.
 
@@ -44,7 +44,7 @@ This adapter does not download the recording; it reads a caption or transcript f
 
 experimental
 
-Written from public documentation read on 2026-11-26; not yet run on a real lecture:
+Written from public documentation read on 2026-12-22; not yet run on a real lecture:
 - [Start, stop, and download live transcripts in Microsoft Teams meetings](https://support.microsoft.com/en-us/teams/meetings/start-stop-and-download-live-transcripts-in-microsoft-teams-meetings)
 - [View, edit, and manage video transcripts and captions](https://support.microsoft.com/en-us/clipchamp/stream-pages/view-edit-and-manage-video-transcripts-and-captions)
 - [Play, share, and download meeting recordings in Microsoft Teams](https://support.microsoft.com/en-us/teams/meetings/play-share-and-download-meeting-recordings-in-microsoft-teams)
