@@ -1,7 +1,7 @@
-"""The concept map as an editable Excalidraw drawing, one per view, from map.json alone.
+"""The concept map as an editable Excalidraw drawing and a PNG, one of each per view, from map.json alone.
 
-Pure Python: no browser, no network. The layout is deterministic, so the same map gives
-the same file byte for byte:
+The editable file is pure Python: no browser, no network. Its layout is deterministic, so
+the same map gives the same file byte for byte:
 
 - the main line (the view's nodes with ``order``) runs down one column in lecture order,
   each node numbered ``(<order>) <label>`` as in the Mermaid export;
@@ -14,15 +14,23 @@ The five kinds differ by shape, stroke width and dash, never by hue; a node with
 ``key: true`` gets the palette's highlight fill. A legend below the nodes names the
 kinds, in Chinese when the unit's plan.json has ``note_language`` zh. Every colour comes
 from ``load_palette()``, called on each render.
+
+The PNG is that same scene drawn by the Excalidraw library in the learner's browser
+(``headless``), from files cached on this machine (``render_assets``).
 """
 
 from __future__ import annotations
 
+import base64
+import html
 import json
 import math
+import re
 import unicodedata
+from importlib import resources
 from pathlib import Path
 
+from . import headless, render_assets
 from .conceptmap import NODE_TYPES, UnknownView, load_checked_map, view_file
 from .palette import load_palette
 from .plan import load_plan
@@ -401,6 +409,66 @@ def build_scene(m: dict, view_id: str | None = None, language: str = "en") -> di
     }
 
 
+# ---- the picture ---------------------------------------------------------------------
+
+LIBRARY = ["react", "react-dom", "excalidraw"]  # in the order the page loads them
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_PREFIX = "data:image/png;base64,"
+
+
+class RenderFailed(Exception):
+    """The browser ran but gave no picture; the message names the PNG and the reason."""
+
+
+def _page(scene: dict, scripts: list[Path]) -> str:
+    """The page that draws ``scene``, loading the cached ``scripts``."""
+    # Neither sequence may appear inside a script element; both forms decode to the same text.
+    data = json.dumps(scene, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "\\u003c!--")
+    parts = {
+        "__SCRIPTS__": "\n".join(f'<script src="{path.absolute().as_uri()}"></script>' for path in scripts),
+        "__SCENE__": data,
+    }
+    template = resources.files("tutor_any_lecture").joinpath("data", "map_page.html").read_text(encoding="utf-8")
+    return re.sub("__SCRIPTS__|__SCENE__", lambda m: parts[m.group()], template)
+
+
+def _element_text(dom: str, element_id: str) -> str:
+    found = re.search(f'<pre id="{element_id}">(.*?)</pre>', dom, re.DOTALL)
+    return html.unescape(found.group(1)) if found else ""
+
+
+def _png_of(dom: str, name: str) -> bytes:
+    """The picture in the finished page's DOM; RenderFailed with the page's own error, or what is missing."""
+    status, data = _element_text(dom, "status"), _element_text(dom, "png")
+    if status.startswith("error: "):
+        raise _failed(name, status.removeprefix("error: "))
+    if not status.startswith("done"):
+        raise _failed(name, "the page did not finish")
+    try:
+        png = base64.b64decode(data.removeprefix(PNG_PREFIX), validate=True) if data.startswith(PNG_PREFIX) else b""
+    except ValueError:
+        png = b""
+    if not png.startswith(PNG_SIGNATURE):
+        raise _failed(name, "the page gave no PNG")
+    return png
+
+
+def _failed(name: str, reason: str) -> RenderFailed:
+    return RenderFailed(f"the browser could not draw {name}: {' '.join(reason.split())}")
+
+
+def draw_png(scene: dict, name: str, browser: str, scripts: list[Path]) -> bytes:
+    """The scene as PNG bytes, drawn by ``browser``; ``name`` is the file a RenderFailed names."""
+    with headless.temp_folder() as folder, headless.temp_folder() as profile:
+        page = folder / "page.html"
+        page.write_text(_page(scene, scripts), encoding="utf-8", newline="\n")
+        try:
+            dom = headless.run(headless.chrome_argv(browser, profile, page.as_uri(), "--dump-dom"))
+        except headless.HeadlessFailed as e:
+            raise _failed(name, str(e)) from None
+    return _png_of(dom, name)
+
+
 # ---- files ------------------------------------------------------------------------
 
 
@@ -431,14 +499,20 @@ def legend_language(unit: Path) -> str:
 
 
 def render_map(unit: Path, view_id: str | None = None, obsidian: bool = False,
-               force: bool = False) -> Path | list[Path]:
-    """Write the map as editable Excalidraw drawings; nothing is written if any step fails.
+               force: bool = False, png: bool = True) -> Path | list[Path]:
+    """Write the map as editable Excalidraw drawings, each with a PNG; nothing is written if any step fails.
 
-    With ``view_id``, or for a map without views: ``map.excalidraw`` (that view, or the
-    whole map), and its path is returned. A map with views: ``map-<view id>.excalidraw``
-    per view, in view order, and the list of their paths. ``obsidian`` writes
-    ``.excalidraw.md`` files in their place. The map is checked as ``load_checked_map``
-    checks it; an existing target raises FileExistsError unless ``force``.
+    With ``view_id``, or for a map without views: ``map.excalidraw`` and ``map.png`` (that
+    view, or the whole map). A map with views: ``map-<view id>.excalidraw`` and
+    ``map-<view id>.png`` per view. The paths are returned in view order, each editable
+    file before its PNG. ``obsidian`` writes ``.excalidraw.md`` files in place of
+    ``.excalidraw``. The map is checked as ``load_checked_map`` checks it; an existing
+    target raises FileExistsError unless ``force``.
+
+    The PNGs need a browser and the drawing library: without them BrowserMissing or
+    AssetUnavailable is raised, and RenderFailed when the browser gives no picture.
+    ``png=False`` writes the editable files alone and needs neither; a single file is
+    then returned as its path, not a list.
     """
     m = load_checked_map(unit)
     root = UnitPaths(unit).root
@@ -446,20 +520,31 @@ def render_map(unit: Path, view_id: str | None = None, obsidian: bool = False,
     views = m.get("views") or []
     if view_id is not None or not views:
         _view_of(m, view_id)  # an unknown view ends here, before anything is written
-        targets = [(view_id, root / f"map{suffix}")]
+        stems = [(view_id, "map")]
     else:
-        targets = []
+        stems = []
         for view in views:
             view_file(unit, view["id"])  # an id that cannot name a file: the same one-line ValueError
-            targets.append((view["id"], root / f"map-{view['id']}{suffix}"))
+            stems.append((view["id"], f"map-{view['id']}"))
     language = legend_language(unit)
     if not force:
-        for _, target in targets:
-            if target.exists():
-                raise FileExistsError(f"{target} already exists; rerun with --force to replace it")
-    scenes = [(target, build_scene(m, vid, language)) for vid, target in targets]
-    for target, scene in scenes:
+        for _, stem in stems:
+            for target in [root / f"{stem}{suffix}", *([root / f"{stem}.png"] if png else [])]:
+                if target.exists():
+                    raise FileExistsError(f"{target} already exists; rerun with --force to replace it")
+    if png:
+        browser = headless.find_browser()
+        if browser is None:
+            raise headless.BrowserMissing()
+        scripts = render_assets.ensure(LIBRARY)
+    files: list[tuple[Path, bytes]] = []
+    for vid, stem in stems:
+        scene = build_scene(m, vid, language)
         text = obsidian_md(scene) if obsidian else scene_json(scene)
-        target.write_text(text, encoding="utf-8", newline="\n")
-    paths = [target for target, _ in scenes]
-    return paths if view_id is None and views else paths[0]
+        files.append((root / f"{stem}{suffix}", text.encode("utf-8")))
+        if png:
+            files.append((root / f"{stem}.png", draw_png(scene, f"{stem}.png", browser, scripts)))
+    for target, data in files:
+        target.write_bytes(data)
+    paths = [target for target, _ in files]
+    return paths if png or (view_id is None and views) else paths[0]

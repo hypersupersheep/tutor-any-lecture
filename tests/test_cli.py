@@ -319,7 +319,7 @@ def setup_map_mermaid(tmp_path):
 
 
 def setup_map_render(tmp_path):
-    return ["map", "render", "--unit", str(ok_unit(tmp_path))]
+    return ["map", "render", "--unit", str(ok_unit(tmp_path)), "--no-png"]
 
 
 def setup_items_assign(tmp_path):

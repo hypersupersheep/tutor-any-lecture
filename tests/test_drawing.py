@@ -1,10 +1,18 @@
+import base64
+import hashlib
+import html
+import io
 import json
 import re
+import urllib.parse
+import urllib.request
+from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from conftest import fx
-from tutor_any_lecture import drawing
+from tutor_any_lecture import drawing, headless, render_assets
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.drawing import build_scene, text_width, wrap
 from tutor_any_lecture.palette import load_palette
@@ -318,7 +326,7 @@ def test_scene_is_a_complete_excalidraw_file():
 
 
 def render_argv(unit, *extra):
-    return ["map", "render", "--unit", str(unit), *extra]
+    return ["map", "render", "--unit", str(unit), "--no-png", *extra]
 
 
 def unit_at(tmp_path, week=1):
@@ -529,6 +537,217 @@ def test_cli_map_render_keeps_an_edited_drawing(tmp_path, capsys):
     assert not (unit / "map-a.excalidraw").exists()  # every target is checked before the first write
     assert main(render_argv(unit, "--force")) == 0
     assert read_scene(edited)["type"] == "excalidraw"
+
+
+# ---- the picture (P1 to P5) ------------------------------------------------------------
+
+
+BROWSER = "/opt/a browser/chrome"
+NO_PNG_HINT = ", or rerun with --no-png for the editable file alone\n"
+LIBRARY = {
+    "https://files.example.com/react@1.0.0/react.js": b"// react\n",
+    "https://files.example.com/react-dom@1.0.0/react-dom.js": b"// react-dom\n",
+    "https://files.example.com/excalidraw@1.0.0/excalidraw.js": b"// excalidraw\n",
+}
+
+
+def png_argv(unit, *extra):
+    return ["map", "render", "--unit", str(unit), *extra]
+
+
+def must_not_run(*args, **kwargs):
+    raise AssertionError("must not be called")
+
+
+def drawings(unit):
+    return sorted(p.name for p in unit.iterdir() if p.name != "map.json")
+
+
+def tiny_png():
+    buffer = io.BytesIO()
+    Image.new("L", (4, 4), 128).save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+def dom_of(status, png=b""):
+    data = f"data:image/png;base64,{base64.b64encode(png).decode('ascii')}" if png else ""
+    return (f'<html><body><pre id="status">{html.escape(status)}</pre><pre id="png">{data}</pre>'
+            '<script id="scene" type="application/json">{}</script></body></html>\n')
+
+
+class FakeBrowser:
+    """A stand-in for ``headless.run``: keeps each argv and the page it names, and answers with one DOM."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.argvs, self.pages, self.folders = [], [], []
+
+    def __call__(self, argv, timeout=60.0):
+        page = Path(urllib.request.url2pathname(urllib.parse.urlparse(argv[-1]).path))
+        profile = Path(next(a for a in argv if a.startswith("--user-data-dir=")).split("=", 1)[1])
+        assert page.name == "page.html" and profile.is_dir()
+        self.argvs.append(argv)
+        self.pages.append(page.read_text(encoding="utf-8"))
+        self.folders += [page.parent, profile]
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+@pytest.fixture
+def machine(tmp_path, monkeypatch):
+    """A machine with a browser and a library to fetch: ``machine(answer)`` sets what the browser answers."""
+    base = tmp_path / "配置" / "课程 资料"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(base))
+    monkeypatch.setenv("APPDATA", str(base))
+    manifest = [
+        render_assets.Asset(name=name, file=f"{name}.js", url=url, sha256=hashlib.sha256(body).hexdigest(),
+                            licence="MIT", project=name)
+        for name, (url, body) in zip(["react", "react-dom", "excalidraw"], LIBRARY.items())
+    ]
+    monkeypatch.setattr(render_assets, "load_manifest", lambda path=None: manifest)
+    monkeypatch.setattr(render_assets, "download", LIBRARY.__getitem__)
+    monkeypatch.setattr(headless, "find_browser", lambda: BROWSER)
+
+    def answers(answer):
+        fake = FakeBrowser(answer)
+        monkeypatch.setattr(headless, "run", fake)
+        return fake
+
+    return answers
+
+
+def test_map_render_without_a_browser_exits_3(tmp_path, tmp_cfg, monkeypatch, capsys):
+    monkeypatch.setattr(headless, "find_browser", lambda: None)
+    monkeypatch.setattr(render_assets, "download", must_not_run)
+    unit = unit_at(tmp_path)
+    write_map(unit, map_with_views())
+    capsys.readouterr()
+    assert main(png_argv(unit)) == 3
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "map render: no Chromium-family browser found; install Chrome, Chromium or Edge, or set CHROME_PATH to one, "
+        "or rerun with --no-png for the editable file alone\n"
+    )
+    assert drawings(unit) == []
+
+
+def test_map_render_offline_without_the_library_exits_3(tmp_path, tmp_cfg, monkeypatch, capsys):
+    def offline(url):
+        raise OSError("no network")
+
+    monkeypatch.setattr(headless, "find_browser", lambda: BROWSER)
+    monkeypatch.setattr(headless, "run", must_not_run)
+    monkeypatch.setattr(render_assets, "download", offline)
+    unit = unit_at(tmp_path)
+    write_map(unit, map_with_views())
+    capsys.readouterr()
+    assert main(png_argv(unit)) == 3
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err.count("\n") == 1
+    assert captured.err.startswith("map render: react-18.3.1.production.min.js is not cached")
+    assert captured.err.endswith(NO_PNG_HINT)
+    assert drawings(unit) == []
+
+
+def test_map_render_draws_png_through_the_browser_function(tmp_path, machine, capsys):
+    picture = tiny_png()
+    browser = machine(dom_of("done 4x4", picture))
+    unit = unit_at(tmp_path)
+    m = map_with_edge("uses")
+    m["nodes"][0]["label"] = "</script><b>x"
+    m["nodes"][1]["label"] = "<!--<script>"
+    write_map(unit, m)
+    capsys.readouterr()
+    assert main(png_argv(unit)) == 0
+    editable, png = unit / "map.excalidraw", unit / "map.png"
+    assert json.loads(capsys.readouterr().out) == {"paths": [str(editable), str(png)]}
+    assert png.read_bytes() == picture
+    # P2: the page
+    [page] = browser.pages
+    cached = [render_assets.cache_dir() / f"{name}.js" for name in ("react", "react-dom", "excalidraw")]
+    assert all(path.is_file() for path in cached)
+    assert re.findall(r'<script src="([^"]*)"></script>', page) == [path.as_uri() for path in cached]
+    assert r"<\/script><b>x" in page and r"\u003c!--<script>" in page
+    assert "</script><b>x" not in page and "<!--<script>" not in page
+    embedded = page.split('<script id="scene" type="application/json">', 1)[1].split("</script>", 1)[0]
+    assert json.loads(embedded) == read_scene(editable)
+    # P3: the browser's argv, and nothing left behind
+    [argv] = browser.argvs
+    page_folder, profile = browser.folders
+    page_uri = (page_folder / "page.html").as_uri()
+    assert argv == headless.chrome_argv(BROWSER, profile, page_uri, "--dump-dom")
+    assert argv[0] == BROWSER and argv[-2:] == ["--dump-dom", page_uri]
+    assert "--headless=new" in argv and "--host-resolver-rules=MAP * ~NOTFOUND" in argv
+    assert not page_folder.exists() and not profile.exists()
+    # P4: a kept PNG ends the command before anything is written
+    editable.unlink()
+    assert main(png_argv(unit)) == 3
+    assert capsys.readouterr().err == f"{png} already exists; rerun with --force to replace it\n"
+    assert not editable.exists() and png.read_bytes() == picture
+    assert len(browser.argvs) == 1
+    png.write_bytes(b"old")
+    assert main(png_argv(unit, "--force")) == 0
+    assert editable.is_file() and png.read_bytes() == picture
+
+
+def test_map_render_writes_a_png_beside_each_view(tmp_path, machine, capsys):
+    browser = machine(dom_of("done 4x4", tiny_png()))
+    unit = unit_at(tmp_path)
+    write_map(unit, map_with_views())
+    capsys.readouterr()
+    assert main(png_argv(unit, "--obsidian")) == 0
+    names = ["map-a.excalidraw.md", "map-a.png", "map-b.excalidraw.md", "map-b.png"]
+    assert json.loads(capsys.readouterr().out) == {"paths": [str(unit / name) for name in names]}
+    assert drawings(unit) == names
+    assert len(set(browser.folders)) == 4  # a fresh page folder and profile for each picture
+    assert main(png_argv(unit, "--view", "b")) == 0
+    assert json.loads(capsys.readouterr().out) == {"paths": [str(unit / "map.excalidraw"), str(unit / "map.png")]}
+
+
+@pytest.mark.parametrize("answer, reason", [
+    (dom_of("error: boom"), "boom"),
+    (dom_of("error: a < b"), "a < b"),
+    (dom_of("running"), "the page did not finish"),
+    ("", "the page did not finish"),
+    (dom_of("done 4x4"), "the page gave no PNG"),
+    (dom_of("done 4x4", b"not a picture"), "the page gave no PNG"),
+    (headless.HeadlessFailed("the browser did not finish within 60 s"), "the browser did not finish within 60 s"),
+], ids=["error", "entities", "running", "empty", "no-png", "not-png", "headless"])
+def test_a_page_error_is_one_line_and_writes_nothing(tmp_path, machine, capsys, answer, reason):
+    browser = machine(answer)
+    unit = unit_at(tmp_path)
+    write_map(unit, map_with_edge("uses"))
+    capsys.readouterr()
+    assert main(png_argv(unit)) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == f"map render: the browser could not draw map.png: {reason}\n"
+    assert drawings(unit) == []
+    assert len(browser.folders) == 2 and not any(folder.exists() for folder in browser.folders)
+
+
+def test_every_png_is_drawn_before_the_first_file_is_written(tmp_path, machine, monkeypatch, capsys):
+    unit = unit_at(tmp_path)
+    write_map(unit, map_with_views())
+    answers = [dom_of("done 4x4", tiny_png()), dom_of("error: boom")]
+    machine("")
+    monkeypatch.setattr(headless, "run", lambda argv, timeout=60.0: answers.pop(0))
+    capsys.readouterr()
+    assert main(png_argv(unit)) == 1
+    assert capsys.readouterr().err == "map render: the browser could not draw map-b.png: boom\n"
+    assert drawings(unit) == []
+
+
+def test_no_png_needs_neither_browser_nor_library(tmp_path, tmp_cfg, monkeypatch, capsys):
+    monkeypatch.setattr(headless, "find_browser", must_not_run)
+    monkeypatch.setattr(render_assets, "download", must_not_run)
+    unit = unit_at(tmp_path)
+    write_map(unit, map_with_edge("uses"))
+    capsys.readouterr()
+    assert main(png_argv(unit, "--no-png")) == 0
+    assert json.loads(capsys.readouterr().out) == {"path": str(unit / "map.excalidraw")}
+    assert drawings(unit) == ["map.excalidraw"]
 
 
 # ---- D1: the documents ---------------------------------------------------------------

@@ -597,12 +597,20 @@ def _cmd_map_mermaid(args) -> int:
 
 
 def _cmd_map_render(args) -> int:
-    from . import conceptmap, drawing
+    from . import conceptmap, drawing, headless, render_assets
 
     # The same check as map mermaid: a broken map.json raises ValueError (EXIT_FAIL) and an
-    # existing drawing FileExistsError (EXIT_ACTION), both before anything is written.
+    # existing drawing or PNG FileExistsError (EXIT_ACTION). Every error here comes before
+    # anything is written.
     try:
-        path = drawing.render_map(Path(args.unit), args.view, obsidian=args.obsidian, force=args.force)
+        path = drawing.render_map(Path(args.unit), args.view, obsidian=args.obsidian, force=args.force,
+                                  png=not args.no_png)
+    except (headless.BrowserMissing, render_assets.AssetUnavailable) as e:
+        print(f"map render: {e}, or rerun with --no-png for the editable file alone", file=sys.stderr)
+        return EXIT_ACTION
+    except drawing.RenderFailed as e:
+        print(f"map render: {e}", file=sys.stderr)
+        return EXIT_FAIL
     except conceptmap.MapInvalid as e:
         print(conceptmap.format_results(e.results), file=sys.stderr)
         return EXIT_FAIL
@@ -893,13 +901,15 @@ def build_parser() -> argparse.ArgumentParser:
     mm.add_argument("--view", default=None,
                     help="write only this view, to overview.mmd (default: every view, or the whole map without views)")
     mm.set_defaults(func=_cmd_map_mermaid)
-    mr = map_sub.add_parser("render", help="draw the map as an editable Excalidraw file per view")
+    mr = map_sub.add_parser("render", help="draw the map: an editable Excalidraw file and a PNG per view")
     mr.add_argument("--unit", type=_path, required=True, help="the unit folder")
     mr.add_argument("--view", default=None,
                     help="draw only this view, to map.excalidraw (default: every view, or the whole map without views)")
     mr.add_argument("--obsidian", action="store_true",
                     help="write the Obsidian form, .excalidraw.md, in place of .excalidraw")
     mr.add_argument("--force", action="store_true", help="replace a drawing that already exists")
+    mr.add_argument("--no-png", action="store_true",
+                    help="write the editable file only; needs no browser and no download")
     mr.set_defaults(func=_cmd_map_render)
     ver = sub.add_parser("verify", help="run the delivery gate on a unit and write verify.json")
     ver.add_argument("--unit", type=_path, required=True, help="the unit folder")

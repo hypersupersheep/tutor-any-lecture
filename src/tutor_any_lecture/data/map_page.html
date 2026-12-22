@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>map</title>
+<script>window.EXCALIDRAW_ASSET_PATH = "./";</script>
+__SCRIPTS__
+</head>
+<body>
+<pre id="status">running</pre><pre id="png"></pre>
+<script id="scene" type="application/json">__SCENE__</script>
+<script>
+(async () => {
+  const status = document.getElementById("status");
+  try {
+    const scene = JSON.parse(document.getElementById("scene").textContent);
+    const canvas = await ExcalidrawLib.exportToCanvas({
+      elements: scene.elements,
+      appState: {...scene.appState, exportBackground: true},
+      files: scene.files,
+      exportPadding: 32,
+      getDimensions: (w, h) => ({width: w * 2, height: h * 2, scale: 2}),
+    });
+    document.getElementById("png").textContent = canvas.toDataURL("image/png");
+    status.textContent = `done ${canvas.width}x${canvas.height}`;
+  } catch (e) {
+    status.textContent = "error: " + String((e && e.message) || e).split("\n")[0];
+  }
+})();
+</script>
+</body>
+</html>

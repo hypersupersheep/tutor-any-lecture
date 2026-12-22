@@ -2,12 +2,14 @@
 import hashlib
 import http.client
 import json
+import re
+import sys
 import urllib.request
 from pathlib import Path
 
 import pytest
 
-from tutor_any_lecture import render_assets
+from tutor_any_lecture import doctor, headless, render_assets
 from tutor_any_lecture.render_assets import Asset, AssetUnavailable, cache_dir, ensure, load_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -189,3 +191,54 @@ def test_notices_name_every_render_asset():
         assert f"## {asset.project}" in lines
         assert asset.url in text
     assert text.count("MIT License") >= 4
+
+
+# ---- the headless browser (P3) ----------------------------------------------------------------
+
+
+def test_the_browser_is_the_one_doctor_finds(monkeypatch):
+    monkeypatch.setattr(doctor, "check_browser", lambda: (True, "/opt/a browser/chrome"))
+    assert headless.find_browser() == "/opt/a browser/chrome"
+    monkeypatch.setattr(doctor, "check_browser", lambda: (False, "not found"))
+    assert headless.find_browser() is None
+
+
+def test_chrome_argv():
+    assert headless.chrome_argv("chrome", "/tmp/a profile", "file:///page.html", "--dump-dom") == [
+        "chrome", "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+        "--disable-extensions", "--host-resolver-rules=MAP * ~NOTFOUND", "--user-data-dir=/tmp/a profile",
+        "--virtual-time-budget=15000", "--dump-dom", "file:///page.html",
+    ]
+
+
+def child(code):
+    return [sys.executable, "-c", code]
+
+
+def test_run_returns_stdout_as_utf8():
+    code = "import sys; sys.stdout.buffer.write('图'.encode('utf-8') + b'\\xff' + sys.stdin.buffer.read())"
+    assert headless.run(child(code)) == "图\ufffd"
+
+
+def test_run_reports_a_timeout_and_an_exit(tmp_path):
+    def message(argv, **kwargs):
+        with pytest.raises(headless.HeadlessFailed) as caught:
+            headless.run(argv, **kwargs)
+        return str(caught.value)
+
+    assert message(child("import time; time.sleep(5)"), timeout=0.5) == "the browser did not finish within 0.5 s"
+    code = "import sys; sys.stderr.write('\\n  bad\\nworse\\n'); sys.exit(4)"
+    assert message(child(code)) == "the browser exited with 4: bad"
+    assert message(child("import sys; sys.exit(4)")) == "the browser exited with 4"
+    assert message([str(tmp_path / "missing")]).startswith("the browser could not start: ")
+
+
+def test_no_websocket_and_no_devtools_protocol():
+    package = ROOT / "src" / "tutor_any_lecture"
+    sources = {p: p.read_text(encoding="utf-8") for p in package.rglob("*.py")}
+    assert len(sources) > 20
+    imports = re.compile(r"^\s*(?:import|from)\s+websocket", re.MULTILINE)
+    assert [p.name for p, text in sources.items() if imports.search(text) or "remote-debugging" in text] == []
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    dependencies = pyproject.split("\ndependencies = [", 1)[1].split("\n]", 1)[0]
+    assert "pyyaml" in dependencies and "websocket" not in dependencies
