@@ -113,6 +113,7 @@ def make_pptx(
     order: list[int] | None = None,
     absolute: bool = False,
     strict: bool = False,
+    related: dict[int, list[tuple]] | None = None,
 ) -> Path:
     """A .pptx with one slide file per entry of ``slides`` (slide1.xml, slide2.xml, ...).
 
@@ -121,11 +122,14 @@ def make_pptx(
     notes text. ``order`` lists file numbers in ``sldIdLst`` order (default: file order);
     a number with no slide file gets an ``sldId`` whose ``r:id`` has no relationship.
     ``absolute`` writes relationship targets from the package root; ``strict`` uses the
-    Strict OOXML namespaces.
+    Strict OOXML namespaces. ``related`` maps a slide's file number to further relationships
+    ``(id, type name, part name, data)``: ``data`` (str or bytes) is written as that part,
+    once when several slides name it; ``None`` writes the relationship and no part.
     """
     notes = notes or {}
+    related = related or {}
     order = list(range(1, len(slides) + 1)) if order is None else order
-    parts: dict[str, str] = {
+    parts: dict[str, str | bytes] = {
         "[Content_Types].xml": (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
@@ -149,14 +153,21 @@ def make_pptx(
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             f"<p:sld {_root_attributes(strict)}>{_sp_tree(shapes)}</p:sld>"
         )
+        slide_rels = []
         if number in notes:
             notes_target = (
                 f"/ppt/notesSlides/notesSlide{number}.xml" if absolute else f"../notesSlides/notesSlide{number}.xml"
             )
-            parts[f"ppt/slides/_rels/slide{number}.xml.rels"] = _rels(
-                [("rId1", _rel_type(strict, "notesSlide"), notes_target)]
-            )
+            slide_rels.append(("rId1", _rel_type(strict, "notesSlide"), notes_target))
+        for rel_id, type_name, part, _ in related.get(number, []):
+            slide_rels.append((rel_id, _rel_type(strict, type_name), f"/{part}"))
+        if slide_rels:
+            parts[f"ppt/slides/_rels/slide{number}.xml.rels"] = _rels(slide_rels)
+        if number in notes:
             parts[f"ppt/notesSlides/notesSlide{number}.xml"] = _notes_slide(notes[number], strict)
+        for _, _, part, data in related.get(number, []):
+            if data is not None:
+                parts[part] = data
     parts["ppt/_rels/presentation.xml.rels"] = _rels(presentation_rels)
     return office_zip(folder, name, parts)
 

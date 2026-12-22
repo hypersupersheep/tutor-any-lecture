@@ -201,6 +201,80 @@ def test_dollars_beside_formulas(tmp_path):
     assert [entry.get("formulas", "absent") for entry in stored] == [2, "absent", 1]
 
 
+# ---- SmartArt, and what the text leaves out -------------------------------------
+
+
+DGM = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
+STRICT_DGM = "http://purl.oclc.org/ooxml/drawingml/diagram"
+A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+STRICT_A = "http://purl.oclc.org/ooxml/drawingml/main"
+DATA_PART = "ppt/diagrams/data1.xml"
+
+
+def frame(content):
+    # local helper: one p:graphicFrame whose a:graphicData holds ``content``
+    return (
+        '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="30" name="f"/><p:cNvGraphicFramePr/><p:nvPr/>'
+        f"</p:nvGraphicFramePr><p:xfrm/><a:graphic><a:graphicData>{content}</a:graphicData></a:graphic></p:graphicFrame>"
+    )
+
+
+def smartart(rel_id, strict=False):
+    return frame(f'<dgm:relIds xmlns:dgm="{STRICT_DGM if strict else DGM}" r:dm="{rel_id}" r:lo="rId92"/>')
+
+
+def point(kind, *paragraphs):
+    # local helper: one dgm:pt; kind None: no type attribute; no paragraphs: no dgm:t
+    body = "".join(f"<a:p>{p}</a:p>" for p in paragraphs)
+    text = f"<dgm:t><a:bodyPr/><a:lstStyle/>{body}</dgm:t>" if paragraphs else ""
+    attribute = f' type="{kind}"' if kind else ""
+    return f'<dgm:pt modelId="1"{attribute}><dgm:prSet/>{text}</dgm:pt>'
+
+
+def data_model(*points, strict=False):
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<dgm:dataModel xmlns:dgm="{STRICT_DGM if strict else DGM}" xmlns:a="{STRICT_A if strict else A}" '
+        'xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
+        'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        f"<dgm:ptLst>{''.join(points)}</dgm:ptLst><dgm:cxnLst/></dgm:dataModel>"
+    )
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["transitional", "strict"])
+def test_smartart_text_is_read(tmp_path, strict):
+    data = data_model(
+        point("doc", ""),
+        point(None, a_run("Collect data")),
+        point("pres", a_run("Not shown")),
+        point("node", a_run("Estimate"), a_run("the model")),
+        point("sibTrans"),
+        point("asst", a_run("Check")),
+        point(None, a_run("Rate ") + a14(omath("𝑥"))),
+        point(None, ""),
+        strict=strict,
+    )
+    tree = shape([["Steps"]]) + smartart("rId7", strict) + shape([["After"]])
+    deck = make_pptx(tmp_path, [tree], strict=strict, notes={1: "Ask the class"},
+                     related={1: [("rId7", "diagramData", DATA_PART, data)]})
+    [page] = extract_pptx(deck, tmp_path / "unit")
+    assert page.text == "Steps\nCollect data\nEstimate\nthe model\nCheck\nRate $x$\nAfter"
+    assert page.formulas == 1
+    assert page.notes == "Ask the class"
+
+
+@pytest.mark.parametrize("related", [
+    [],
+    [("rId7", "diagramData", DATA_PART, None)],
+    [("rId7", "diagramData", DATA_PART, "<dgm:dataModel")],
+    [("rId7", "diagramData", DATA_PART, data_model(point("doc", ""), point(None, a_run("  ")), point("sibTrans")))],
+], ids=["no-relationship", "no-part", "not-xml", "no-text"])
+def test_broken_smartart_does_not_stop_the_deck(tmp_path, related):
+    tree = shape([["Steps"]]) + smartart("rId7") + shape([["After"]])
+    pages = extract_pptx(make_pptx(tmp_path, [tree, "Summary"], related={1: related}), tmp_path / "unit")
+    assert [p.text for p in pages] == ["Steps\nAfter", "Summary"]
+
+
 def test_speaker_notes_are_kept_apart(tmp_path):
     notes = "Mention the 1626 example\nAsk the class"
     deck = make_pptx(tmp_path, ["Compound interest\nRate applies", "Summary"], notes={1: notes})

@@ -242,42 +242,78 @@ def _print_line(line: _Line) -> str:
     return out
 
 
-def _tree_lines(container, keep) -> list[_Line]:
-    """The text lines of the shapes in ``container`` (an spTree, a group, an mc:Choice), in document order.
+def _shapes(container):
+    """The shapes in ``container`` (an spTree, a group, an mc:Choice) in document order.
 
-    ``keep`` takes a shape's placeholder type and says whether its text is read.
-    Pictures, charts and SmartArt are not read; a table's cells are, row by row.
+    A group is not a shape but what it holds; of an ``mc:AlternateContent`` only the first Choice is read.
+    """
+    if container is None:
+        return
+    for el in container:
+        name = local_name(el.tag)
+        if name == "grpSp":
+            yield from _shapes(el)
+        elif name == "AlternateContent":
+            yield from _shapes(_first_choice(el))
+        else:
+            yield el
+
+
+def _graphic(frame, name: str):
+    """The element ``name`` (``tbl``, ``chart``, ``relIds``) that a ``p:graphicFrame`` shows, or ``None``."""
+    return child(child(child(frame, "graphic"), "graphicData"), name)
+
+
+def _smartart_lines(pkg: OfficePackage, rels: dict[str, tuple[str, str]], rel_ids) -> list[_Line]:
+    """The text lines of a SmartArt diagram, from the data part that ``dgm:relIds`` names in ``r:dm``.
+
+    The points of the data part in document order, without the ``pres`` ones, which hold no text of
+    their own. A diagram whose data part is missing or broken has no text: it does not stop the deck.
+    """
+    rel = rels.get(namespaced_attribute(rel_ids, "dm"))
+    if rel is None:
+        return []
+    try:
+        data = pkg.xml(rel[1], required=False)
+    except AcquireError:
+        return []
+    points = children(child(data, "ptLst"), "pt")
+    return [line for pt in points if pt.get("type") != "pres" for line in _body_lines(child(pt, "t"))]
+
+
+def _tree_lines(tree, keep, smartart: dict) -> list[_Line]:
+    """The text lines of the shapes in ``tree``, in document order.
+
+    ``keep`` takes a shape's placeholder type and says whether its text is read. A table's cells
+    are read row by row; ``smartart`` holds the lines of each SmartArt frame. Pictures, charts and
+    embedded objects have no text here.
     """
     lines: list[_Line] = []
-    for el in container:
+    for el in _shapes(tree):
         name = local_name(el.tag)
         if name == "sp":
             if keep(_placeholder_type(el)):
                 lines += _body_lines(child(el, "txBody"))
-        elif name == "grpSp":
-            lines += _tree_lines(el, keep)
         elif name == "graphicFrame":
-            table = child(child(child(el, "graphic"), "graphicData"), "tbl")
-            for row in children(table, "tr"):
+            for row in children(_graphic(el, "tbl"), "tr"):
                 for cell in children(row, "tc"):
                     lines += _body_lines(child(cell, "txBody"))
-        elif name == "AlternateContent":
-            choice = _first_choice(el)
-            if choice is not None:
-                lines += _tree_lines(choice, keep)
+            lines += smartart.get(el, [])
     return lines
 
 
-def _shape_text(root, keep) -> tuple[str, int]:
-    """The text of a slide or notes slide, and the number of equations in it.
+def _sp_tree(root):
+    """The shape tree of a slide or notes slide, or ``None``."""
+    return child(child(root, "cSld"), "spTree")
+
+
+def _shape_text(tree, keep, smartart: dict) -> tuple[str, int]:
+    """The text of the shape tree of a slide or notes slide, and the number of equations in it.
 
     Stripped lines, blank ones dropped, joined with "\\n". A text without an equation is as the
     slide has it, dollar signs included.
     """
-    tree = child(child(root, "cSld"), "spTree")
-    if tree is None:
-        return "", 0
-    lines = _tree_lines(tree, keep)
+    lines = _tree_lines(tree, keep, smartart)
     formulas = sum(piece.is_formula for line in lines for piece in line)
     if formulas:
         printed = [_print_line(line).strip() for line in lines]
@@ -298,26 +334,33 @@ def _read_deck(pkg: OfficePackage) -> list[Page]:
         slide = pkg.xml(rel[1], required=False) if rel is not None and rel[0].endswith("/slide") else None
         if slide is None:
             raise AcquireError(f"{pkg.name} is not a readable .pptx file: slide {n} is missing")
-        text, formulas = _shape_text(slide, lambda kind: kind not in _SKIPPED_PLACEHOLDERS)
+        slide_rels = pkg.relationships(rel[1])
+        tree = _sp_tree(slide)
+        smartart = {
+            el: _smartart_lines(pkg, slide_rels, _graphic(el, "relIds"))
+            for el in _shapes(tree) if _graphic(el, "relIds") is not None
+        }
+        text, formulas = _shape_text(tree, lambda kind: kind not in _SKIPPED_PLACEHOLDERS, smartart)
         notes = ""
-        for rel_type, target in pkg.relationships(rel[1]).values():
+        for rel_type, target in slide_rels.values():
             if rel_type.endswith("/notesSlide"):
                 notes_slide = pkg.xml(target, required=False)
                 if notes_slide is not None:
-                    notes, _ = _shape_text(notes_slide, lambda kind: kind == "body")
+                    notes, _ = _shape_text(_sp_tree(notes_slide), lambda kind: kind == "body", {})
                 break
         pages.append(Page(n, None, text, None, notes, formulas=formulas or None))
     return pages
 
 
 def extract_pptx(pptx: Path, unit: Path) -> list[Page]:
-    """Read every slide of ``pptx`` into the unit's pages.json: text and speaker notes, no images.
+    """Read every slide of ``pptx`` into the unit's pages.json: text (SmartArt too) and speaker notes, no images.
 
     Equations stand in the text as LaTeX between ``$`` signs; ``formulas`` counts a slide's.
 
     The whole deck is read before anything is created in the unit, so a broken file
     (not a zip, password-protected, a missing or damaged part) raises ``AcquireError``
-    and writes nothing. source.json is handled as ``extract_pdf`` handles it.
+    and writes nothing; only a SmartArt diagram that cannot be read is passed over.
+    source.json is handled as ``extract_pdf`` handles it.
     """
     pptx = Path(pptx)
     if not pptx.is_file():
