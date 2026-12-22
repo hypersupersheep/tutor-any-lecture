@@ -549,3 +549,69 @@ def test_generic_install_names_all_three_skills():
               "copy those three folders"):
         assert s in install, s
     assert "copy the folder `tutor-any-lecture`" not in install
+
+
+# ---- the pictures of a note (M2a Task 17c) ----
+
+FIGURE_COMMAND = "tutor-any-lecture slides figure --unit DIR --page N [--box LEFT,TOP,RIGHT,BOTTOM] --name NAME"
+
+
+def fenced_examples(text: str) -> list[str]:
+    """What the ```markdown fences of ``text`` hold."""
+    return re.findall(r"^```markdown\n(.*?)^```$", text, re.MULTILINE | re.DOTALL)
+
+
+def test_writing_says_how_a_picture_stands(tmp_path):
+    from tutor_any_lecture.notepictures import check_pictures, find_pictures
+
+    writing = read(REFERENCES / "writing.md")
+    made_of = section(writing, "What a section is made of")
+    pictures = made_of[made_of.index("\n**Pictures.** "):]
+    for s in (f"`{FIGURE_COMMAND}`", "in italics", "not the number on the slide", "never from the web", "`--force`",
+              "`markdown` line", "between a heading and its anchor line", "`var(--…)`"):
+        assert s in pictures, s
+    (example,) = fenced_examples(pictures)
+    (tmp_path / "figures").mkdir()
+    (tmp_path / "figures" / "take-up.png").write_bytes(b"")
+    for target in ("markdown", "obsidian"):
+        assert len(find_pictures(example, target)) == 1
+        assert [r.details for r in check_pictures(example, target, tmp_path)] == [[], []]
+    (units,) = [line for line in writing.splitlines() if line.startswith("**Units of measure.**")]
+    assert "without the four marker sections and without its pictures and their captions" in units
+
+
+def table_row(text: str, first: str) -> str:
+    """The one table row whose first cell is ``first``."""
+    (row,) = [line for line in text.splitlines() if line.startswith(f"| {first} |")]
+    return row
+
+
+def test_documents_name_the_pictures_of_a_note():
+    gate = read(REFERENCES / "gate.md")
+    checks = section(gate, "The nine checks, in order")
+    structure = table_row(checks, "`structure`")
+    for s in ("`picture_file`", "`picture_text`", "`![text][ref]`", "several lines"):
+        assert s in structure, s
+    assert "shows none" in table_row(checks, "`coverage`")
+    (prose,) = [line for line in gate.splitlines() if line.startswith("**Lecture prose.**")]
+    assert "captions" in prose
+    codes = section(gate, "Exit codes")
+    assert "`slides figure`" in table_row(codes, "1")
+    for s in ("`slides figure`", "`--box`", "`--name`"):
+        assert s in table_row(codes, "2"), s
+    (writers,) = [line for line in gate.splitlines() if line.startswith("**Commands that write a file**")]
+    assert "`slides figure`" in writers
+    points = [line for line in section(gate, "The visual check").splitlines() if re.match(r"\d\. ", line)]
+    assert len(points) == 8
+    assert "every picture shows, sharp enough to read, with its caption below" in points[5]
+
+    markdown = read(REFERENCES / "output-targets" / "markdown.md")
+    assert "`slides figure`" in table_row(section(markdown, "Unit folder"), "`figures/`")
+    assert "`figures/`" in section(markdown, "Delivering")
+    vault = section(read(REFERENCES / "output-targets" / "obsidian.md"), "Where verify runs and where the note goes")
+    for s in ("`figures/`", "`![text](figures/NAME.png)`", "`![[figures/NAME.png|text]]`", "`\\|`"):
+        assert s in vault, s
+
+    entry = section(read(Path("CHANGELOG.md")), "2.0.0-dev.0")
+    (bullet,) = [line for line in entry.splitlines() if line.startswith("- Take a short pretest")]
+    assert bullet.endswith("Where the lecture argues with a chart, the note can show it, cut from the slide.")

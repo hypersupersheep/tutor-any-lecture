@@ -6,7 +6,7 @@ Why it looks like this: headings help recall only where the topic really changes
 
 `tutor-any-lecture verify --unit DIR` enforces the numeric parts of this contract (see [gate](gate.md)). The numbers below are the ones in `notecheck.THRESHOLDS`, which is what verify enforces; its `measures:` line prints what it measured, also on PASS.
 
-**Units of measure.** Length is counted over the lecture prose: the note without code (fenced blocks and inline code) and without the four marker sections. Within it, math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`) and URLs are left out and a link counts its text only; everything else counts: the H1 and every heading, the table of contents, the how-to-read lines, callouts of every type, blockquotes and quoted text, tables and citations. A Chinese, Japanese or Korean note counts Han characters, kana and Hangul syllables only (Latin letters, digits and punctuation count nothing, so English quotes add nothing). The CJK windows were set on Chinese notes; for Japanese and Korean notes they are estimates, and every length rule is a WARN. Any other note counts words, a word being a run of letters or digits joined by inner apostrophes or hyphens, so `(slide 1, 0:42)` is four words. `slide N` is the page's `label` in `sources/slides/pages.json`, the number printed on the slide, not the page's place in the file (`n`): a deck that builds a slide step by step has several pages with one number. A page whose `label` is null is cited by its `n`.
+**Units of measure.** Length is counted over the lecture prose: the note without code (fenced blocks and inline code), without the four marker sections and without its pictures and their captions. Within it, math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`) and URLs are left out and a link counts its text only; everything else counts: the H1 and every heading, the table of contents, the how-to-read lines, callouts of every type, blockquotes and quoted text, tables and citations. A Chinese, Japanese or Korean note counts Han characters, kana and Hangul syllables only (Latin letters, digits and punctuation count nothing, so English quotes add nothing). The CJK windows were set on Chinese notes; for Japanese and Korean notes they are estimates, and every length rule is a WARN. Any other note counts words, a word being a run of letters or digits joined by inner apostrophes or hyphens, so `(slide 1, 0:42)` is four words. `slide N` is the page's `label` in `sources/slides/pages.json`, the number printed on the slide, not the page's place in the file (`n`): a deck that builds a slide step by step has several pages with one number. A page whose `label` is null is cited by its `n`.
 
 ## Language and terms
 
@@ -108,6 +108,14 @@ Discrete compounding starts from £1 (slide 15). At rate $r$ paid once a year, t
 ```
 
 The same content as fragments (what appeared without rules): a bold label, then three bullets "after 1 year: $1+r$", "after 2 years: $(1+r)^2$", "after $n$ years: $(1+r)^n$". The same content as a pile of quotes (what appeared with rules but no cap): every clause is a quote, and the explanation disappears. The first version links the lecturer's reason, words and formula into one argument; the second cuts them into items that explain nothing; the third only quotes.
+
+**Pictures.** Where the lecture argues with a chart, a photograph or a drawing, show it, at the place in the text that speaks of it, and never between a heading and its anchor line. `tutor-any-lecture slides figure --unit DIR --page N [--box LEFT,TOP,RIGHT,BOTTOM] --name NAME` cuts it from the page into `figures/`. N is the page's `n` in pages.json, not the number on the slide. The box is in percent of the page's width and height and need not be exact, because edges of one colour are cut away; look at the result, and add `--force` to cut again. Paste the `markdown` line that the command prints on a line of its own, and say in its brackets what the picture shows, for a reader who cannot see it. Below it, after an empty line, stands the caption: one line in italics that says what to see, with the citation (`slide` in the printed object is its number). A picture comes from the unit folder, never from the web. An SVG file in `figures/` works too when its colours are plain values, because `var(--…)` means nothing outside the handout.
+
+```markdown
+![Line chart: take-up falls from 90% at a price of 0 to 20% at the highest price](figures/take-up.png)
+
+*Take-up falls most between free and the first small price (slide 17, 24:10).*
+```
 
 ## Derivations, examples and teaching order
 
