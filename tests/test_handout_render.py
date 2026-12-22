@@ -321,7 +321,7 @@ def test_the_first_render_says_what_it_fetches(unit, small_assets, capsys, first
     assert capsys.readouterr().err == "" and len(small_assets) == asked
     write_handout(unit, first + CLEAN + ">> not 5\n")
     assert render(unit, "--force") == 0
-    assert capsys.readouterr().err.startswith("handout render: fetching 1 files, about 1 MB, once; ")
+    assert capsys.readouterr().err.startswith("handout render: fetching 1 file, about 1 MB, once; ")
 
 
 def test_an_english_render_fetches_no_chinese_font(unit, small_assets, passes):
@@ -402,6 +402,17 @@ def test_render_prints_one_json_line(unit, passes, capsys):
 
 
 # ---- characters that no pinned font holds (G1) ------------------------------------------
+
+
+def test_a_character_of_a_figure_is_warned_of_once(unit, passes, monkeypatch, capsys):
+    (unit / "f.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="9mm" height="9mm" viewBox="0 0 9 9">'
+                                '<text>☃</text></svg>', encoding="utf-8", newline="\n")
+    write_handout(unit, CLEAN + "![](f.svg)\n")
+    monkeypatch.setattr(handout_render, "_printed_characters", lambda pdf: [("☃", "SomeSystemFont")])
+    assert render(unit) == 0
+    captured = capsys.readouterr()
+    assert captured.err.count("☃") == 1 and "WARN characters" in captured.err and "WARN fonts" not in captured.err
+    assert json.loads(captured.out)["warnings"] == 1
 
 
 def test_foreign_characters_are_named_once():

@@ -1,7 +1,12 @@
 """The handout: reading handout.md. ``test_handout_checks.py`` holds the checks."""
+import shutil
+
 import pytest
 
+from conftest import fx
 from tutor_any_lecture import handout, markup
+from tutor_any_lecture.cli import main
+from tutor_any_lecture.unit import UnitPaths
 
 HEAD = "@label Lecture 2\n# Sets (slides 1-9)\n## A page (slides 1-9)\n"  # what follows stands from line 4 on
 
@@ -385,3 +390,37 @@ def test_inline_problems_of_a_side_note():
 def test_an_id_on_two_blocks():
     block = "::: definition A {#x}\nText.\n:::\n"
     assert problems(HEAD + block + block) == ["line 7: #x names two blocks; the first stands at line 4"]
+
+
+# ---- the characters of a figure ----------------------------------------------------------
+
+
+def test_characters_of_a_figure_are_checked(tmp_path, capsys):
+    unit = tmp_path / "课程 资料"
+    shutil.copytree(fx("units", "ok"), unit)
+    (unit / "figures").mkdir(exist_ok=True)
+    UnitPaths(unit).map.unlink()
+
+    def characters(inside, more=""):
+        """What ``handout validate`` prints for the check, with ``inside`` in the figure and ``more`` below it."""
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="9mm" height="9mm" viewBox="0 0 9 9">{inside}</svg>'
+        (unit / "figures" / "x.svg").write_text(svg, encoding="utf-8", newline="\n")
+        text = "# Sets (slides 1-3)\n## A page (slides 1-3)\n![](figures/x.svg)\n" + more
+        UnitPaths(unit).handout.write_text(text, encoding="utf-8", newline="\n")
+        assert main(["handout", "validate", "--unit", str(unit)]) == 0
+        lines = capsys.readouterr().out.splitlines()
+        start = next(i for i, line in enumerate(lines) if line.endswith(" characters"))
+        end = next(i for i, line in enumerate(lines) if line.endswith(" limits"))
+        return lines[start:end]
+
+    assert characters("<text>x ≤ 5</text>") == [
+        "WARN characters",
+        "  line 3: figure figures/x.svg: '≤' (U+2264) is in none of the handout's fonts; a system font will print it",
+    ]
+    assert characters("<title>x ≤ 5</title><text>x</text>") == ["PASS characters"]
+    assert characters("<text>Erdős</text>") == ["PASS characters"]
+    assert characters("<text>Erdo\u030bs</text>") == ["PASS characters"]
+    assert characters("<text>x ≤ 5</text>", "::: definition Small\nHere x ≤ 5.\n:::\n") == [
+        "WARN characters",
+        "  line 5: '≤' (U+2264) is in none of the handout's fonts; write it as a formula ($...$)",
+    ]

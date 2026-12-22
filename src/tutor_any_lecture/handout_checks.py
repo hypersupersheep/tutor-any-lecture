@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from importlib import resources
 from pathlib import Path
+from typing import NamedTuple
 
 from . import citations
 from .checks import CheckResult
@@ -298,36 +299,80 @@ def _font_sets() -> dict[str, set[int]]:
     return {name: code_points(ranges) for name, ranges in json.loads(path.read_text(encoding="utf-8")).items()}
 
 
-def characters_without_font(doc: Handout, text: str, m: dict | None) -> dict[str, int]:
-    """The characters outside formulas and figures that no pinned font holds, each with the first line that has it.
+# Where the words of an SVG stand: in a <text> and the elements that set a part of it, below these containers.
+# Every one is drawn by ``handout_page``; anything else, a <title> for one, prints no words.
+_WORD_HOLDERS = frozenset({"text", "tspan", "textPath", "a"})
+_CONTAINERS = frozenset({"svg", "g", "a", "defs", "symbol", "switch", "marker", "mask", "pattern", "clipPath"})
 
-    Those that only the map has come first, with 0. ``text`` is the whole file, ``m`` the unit's map.json when it
-    can be read."""
+
+def _set_words(element: ET.Element, in_text: bool = False) -> Iterator[str]:
+    """The pieces of text that ``element`` prints, in their order; the page composes (NFC) them one by one."""
+    name = element.tag.rpartition("}")[2]
+    in_text = in_text or name == "text"
+    if name not in (_WORD_HOLDERS if in_text else _CONTAINERS):
+        return
+    if in_text:
+        yield element.text or ""
+    for child in element:
+        yield from _set_words(child, in_text)
+        if in_text:
+            yield child.tail or ""
+
+
+def _figure_words(doc: Handout, unit: Path) -> list[tuple[int, str, str]]:
+    """The line, the path and the words of every figure that the check ``figures`` accepts."""
+    words = []
+    for path, line in _figure_lines(doc).items():
+        if _figure_problem(unit, path) is None:
+            root = ET.fromstring((unit / path).read_bytes().decode("utf-8-sig"))
+            words.append((line, path, "".join(unicodedata.normalize("NFC", piece) for piece in _set_words(root))))
+    return words
+
+
+class Unheld(NamedTuple):
+    """The first place of a character that no pinned font holds."""
+
+    line: int    # 0 for map.json
+    where: str   # "" for the text of handout.md, else the name of the file
+    hint: str
+
+
+def characters_without_font(doc: Handout, text: str, m: dict | None, unit: Path) -> dict[str, Unheld]:
+    """The characters outside formulas that no pinned font holds, each with the first place that has it.
+
+    They come in the order of their lines; those that only the map has come first, with line 0. A figure is the
+    place of a character only when neither the text nor the map has it. ``text`` is the whole file, ``m`` the
+    unit's map.json when it can be read."""
     fonts = _font_sets()
     of_map = [node["label"] for node in m["nodes"]] + [edge.get("verb") for edge in m["edges"]] if m else []
     of_map = [unicodedata.normalize("NFC", words) for words in of_map if isinstance(words, str)]
+    of_figures = _figure_words(doc, unit)
+    everything = "".join([text, *of_map, *(words for _, _, words in of_figures)])
     held = fonts["latin"]
-    if doc.chinese or any(ord(c) >= _CHINESE_FROM and ord(c) in fonts["zh"] for c in text + "".join(of_map)):
+    if doc.chinese or any(ord(c) >= _CHINESE_FROM and ord(c) in fonts["zh"] for c in everything):
         held = held | fonts["zh"]  # the Chinese fonts are loaded, for the whole document
     texts = [(field.line, _printed(field.raw), held) for fields in text_fields(doc) for field in fields]
     for code in (part for part in all_parts(doc) if isinstance(part, Code)):
         texts += [(code.line + n, unicodedata.normalize("NFC", line), held | fonts["mono"])
                   for n, line in numbered_lines(code.text)]
-    first: dict[str, int] = {}
-    for line, words, known in sorted(texts, key=lambda entry: entry[0]):
+    places = [(line, "", words, known) for line, words, known in sorted(texts, key=lambda entry: entry[0])]
+    places += [(0, "map.json", words, held) for words in of_map]
+    places += [(line, f"figure {path}", words, held) for line, path, words in sorted(of_figures)]
+    first: dict[str, Unheld] = {}
+    for line, where, words, known in places:
         for c in words:
             if ord(c) not in known and not c.isspace():
-                first.setdefault(c, line)
-    only_in_map = {c: 0 for words in of_map for c in words if ord(c) not in held and not c.isspace() and c not in first}
-    return {**only_in_map, **first}
+                formula = ord(c) in _IN_FORMULAS and not where.startswith("figure ")  # a figure has no formulas
+                first.setdefault(c, Unheld(line, where, "write it as a formula ($...$)" if formula
+                                           else "a system font will print it"))
+    return dict(sorted(first.items(), key=lambda entry: entry[1].line))
 
 
-def _check_characters(doc: Handout, text: str, m: dict | None) -> tuple[list[Problem], list[Problem], int]:
+def _check_characters(doc: Handout, text: str, m: dict | None, unit: Path) -> tuple[list[Problem], list[Problem], int]:
     """Warn of the characters that no pinned font holds, and count those past the first five."""
-    found, warnings = characters_without_font(doc, text, m), []
-    for c, line in list(found.items())[:SHOWN_CHARACTERS]:
-        hint = "write it as a formula ($...$)" if ord(c) in _IN_FORMULAS else "a system font will print it"
-        where = "" if line else "map.json: "
+    found, warnings = characters_without_font(doc, text, m, unit), []
+    for c, (line, where, hint) in list(found.items())[:SHOWN_CHARACTERS]:
+        where = where and f"{where}: "
         warnings.append(Problem(line, f"{where}'{c}' (U+{ord(c):04X}) is in none of the handout's fonts; {hint}"))
     return [], warnings, len(found) - len(warnings)
 
@@ -399,6 +444,6 @@ def validate_unit(unit: Path) -> list[CheckResult]:
         plan = load_plan(paths.plan) if paths.plan.exists() else None
         found["citations"] = _check_citations(doc, lecture_facts(paths.root, plan))
         found["figures"] = _check_figures(doc, paths.root)
-        found["characters"] = _check_characters(doc, text, m)
+        found["characters"] = _check_characters(doc, text, m, paths.root)
         found["limits"] = _check_limits(doc)
     return [entry for name in CHECKS for entry in _results(name, *found[name])]

@@ -705,7 +705,7 @@ def test_a_pdf_that_cannot_be_replaced_is_one_line(unit, passes, monkeypatch, ca
     def held(src, dst):
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr(sheet.os, "replace", held)
+    monkeypatch.setattr(headless.os, "replace", held)
     assert render(unit, "--force") == 1
     captured = capsys.readouterr()
     assert captured.err.startswith(f"sheet render: could not write {target}: ")

@@ -6,7 +6,7 @@ from importlib import resources
 import pytest
 
 from conftest import fx
-from tutor_any_lecture import markup
+from tutor_any_lecture import handout_checks, handout_page, markup
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.handout_checks import validate_unit
 from tutor_any_lecture.unit import UnitPaths
@@ -509,6 +509,47 @@ def test_characters_of_the_map(unit):
     assert found(unit, "characters") == [("PASS", [])]
     UnitPaths(unit).map.write_bytes(b"{")
     assert found(unit, "characters") == [("PASS", [])]
+
+
+def figure_with(inside):
+    return SVG.replace("/>", f">{inside}</svg>")
+
+
+def test_a_refused_figure_is_not_read_for_its_characters(unit):
+    (unit / "a.svg").write_text(figure_with("<text>≤</text><script/>"), encoding="utf-8", newline="\n")
+    write_handout(unit, after_the_text("![](a.svg)\n"))
+    assert [status for status, _ in found(unit, "figures")] == ["FAIL"]
+    assert found(unit, "characters") == [("PASS", [])]
+
+
+def test_characters_of_figures_are_said_once_at_the_first_line(unit):
+    (unit / "a.svg").write_text(figure_with("<text>1 ≤ <tspan>σ</tspan></text>"), encoding="utf-8", newline="\n")
+    (unit / "b.svg").write_text(figure_with("<text>σ ≥ 2</text>"), encoding="utf-8", newline="\n")
+    write_handout(unit, replaced("*interest*\n", "*interest*\near: ![](a.svg)\n",
+                                 after_the_text("![](b.svg)\n![](a.svg)\n> ± λ ∞\n")))
+    warned = [f"line 8: figure a.svg: {no_font(c, SYSTEM)}" for c in "≤σ"]
+    warned += [f"line 19: figure b.svg: {no_font('≥', SYSTEM)}"]
+    warned += [f"line 21: {no_font(c, FORMULA)}" for c in "±λ"]
+    assert found(unit, "characters") == [("WARN", [*warned, "and 1 more"])]
+
+
+def test_chinese_in_a_figure_loads_the_chinese_fonts(unit):
+    (unit / "a.svg").write_text(figure_with("<text>复利 ±</text>"), encoding="utf-8", newline="\n")
+    write_handout(unit, after_the_text("![](a.svg)\n> ± one\n"))
+    assert found(unit, "characters") == [("PASS", [])]
+
+
+def test_only_the_words_of_a_figure_are_printed(unit):
+    inside = ("<g>≤<rect/>≥</g><desc>σ<text>σ</text></desc><text>x<title>λ</title><tspan>y<desc>λ</desc></tspan></text>"
+              "<g><a><text>1<title>x</title> ± <a>2 <tspan>∞</tspan></a></text></a></g>")
+    (unit / "a.svg").write_text(figure_with(inside), encoding="utf-8", newline="\n")
+    write_handout(unit, after_the_text("![](a.svg)\n"))
+    expected = [f"line 18: figure a.svg: {no_font(c, SYSTEM)}" for c in "±∞"]
+    assert found(unit, "characters") == [("WARN", expected)]
+
+
+def test_the_words_of_a_figure_are_read_where_the_page_draws_them():
+    assert handout_checks._WORD_HOLDERS | handout_checks._CONTAINERS <= handout_page._DRAWN
 
 
 # ---- limits (M9) ------------------------------------------------------------------------

@@ -92,7 +92,8 @@ def _fetch(names: list[str]) -> dict[str, Path]:
     missing = [name for name in names if not render_assets.is_cached(manifest[name])]
     if missing:
         size = 6 if any(name.startswith("fonts/Noto") for name in missing) else 1  # in MB; the Chinese fonts have 5.3
-        print(f"handout render: fetching {len(missing)} files, about {size} MB, once; after that a render works offline",
+        files = "1 file" if len(missing) == 1 else f"{len(missing)} files"
+        print(f"handout render: fetching {files}, about {size} MB, once; after that a render works offline",
               file=sys.stderr)
     return dict(zip(names, render_assets.ensure(names)))
 
@@ -228,7 +229,8 @@ def render_handout(unit: Path, theme: str | None, force: bool, results: list[Che
         if measured.problems:
             return None
         pdf = _print_pdf(browser, measured, work)
-        foreign = foreign_characters(_printed_characters(pdf), text, characters_without_font(doc, text, m))
+        known = characters_without_font(doc, text, m, paths.root)
+        foreign = foreign_characters(_printed_characters(pdf), text, known)
         if foreign:
             results.append(CheckResult("fonts", "WARN", [foreign]))
         try:

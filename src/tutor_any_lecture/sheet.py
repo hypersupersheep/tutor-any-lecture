@@ -12,7 +12,6 @@ DOM, the second prints that DOM, now without scripts, to the PDF.
 from __future__ import annotations
 
 import html
-import os  # not used here: tests/test_sheet.py replaces sheet.os.replace
 import re
 import unicodedata
 from dataclasses import dataclass
