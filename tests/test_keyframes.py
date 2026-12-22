@@ -15,7 +15,10 @@ from tutor_any_lecture.cli import main
 from tutor_any_lecture.ffmpeg import Stream, sample_gray_frames, save_frame
 from tutor_any_lecture.keyframes import (
     DUPLICATE_BITS,
+    MAX_FRAMES,
     SAMPLE_SECONDS,
+    changed_blocks,
+    choose_frames,
     extract_keyframes,
     frame_hash,
     hamming,
@@ -116,6 +119,215 @@ def test_at_most_120_frames_spread_over_the_lecture():
     kept = select_frames(candidates)
     assert kept == [round(i * 199 / 119) for i in range(120)]
     assert kept[0] == 0 and kept[-1] == 199
+
+
+# ---- F2 to F6: which samples become key frames --------------------------------------
+
+
+def grid(values):
+    # local helper: a 128x128 gray picture of 16x16 flat blocks, given their 256 levels row by row
+    return b"".join(
+        b"".join(bytes([level]) * 8 for level in values[row * 16:(row + 1) * 16]) * 8 for row in range(16)
+    )
+
+
+def pic(blocks, paper=240, ink=40):
+    # local helper: a picture of paper with the blocks named in ``blocks`` (0 to 255) inked
+    inked = set(blocks)
+    return grid(bytes(ink if block in inked else paper for block in range(256)))
+
+
+def slide(n):
+    # local helper: the 40 inked blocks of slide n
+    return sorted(random.Random(1000 + n).sample(range(256), 40))
+
+
+def unused(n):
+    # local helper: the blocks slide n leaves free, ascending
+    return [block for block in range(256) if block not in slide(n)]
+
+
+def moving(n, seed=7):
+    # local helper: n pictures in which nearly every block changes from one to the next
+    rng = random.Random(seed)
+    return [grid(rng.randbytes(256)) for _ in range(n)]
+
+
+def still(a, b):
+    # local helper: three pictures that change too much to be held and far less than moving()
+    return [pic(slide(3)), pic(slide(3) + free3[:a]), pic(slide(3) + free3[:b])]
+
+
+def go(frames):
+    # local helper: the choice for frames sampled every 2 s
+    return choose_frames([(2.0 * k, frame) for k, frame in enumerate(frames)])
+
+
+A, B, C = pic(slide(0)), pic(slide(1)), pic(slide(2))
+K = bytes(16384)  # a black picture
+free, free3 = unused(0), unused(3)
+
+
+@pytest.fixture
+def corner():
+    # local fixture: a function that puts random blocks, new ones at each call, over the lower
+    # right w x w blocks of a picture, as a small camera picture does
+    rng = random.Random(11)
+
+    def cover(frame, w):
+        levels = bytearray(frame[row * 8 * 128 + column * 8] for row in range(16) for column in range(16))
+        for row in range(16 - w, 16):
+            for column in range(16 - w, 16):
+                levels[row * 16 + column] = rng.randrange(256)
+        return grid(levels)
+
+    return cover
+
+
+def test_changed_blocks_names_each_block():
+    assert changed_blocks(A, A) == bytes(256)
+    assert changed_blocks(A, pic(slide(0) + [free[5]])) == bytes(int(block == free[5]) for block in range(256))
+    assert changed_blocks(pic([], 200), pic([], 194)) == bytes(256)
+    assert changed_blocks(pic([], 200), pic([], 193)) == bytes([1]) * 256
+
+
+def test_moving_pictures_between_slides_are_left_out():
+    frames = [A] * 6 + moving(4, 1) + [B] * 6 + moving(4, 2) + [C] * 6
+    assert go(frames) == ([4, 14, 24], [])
+
+
+@pytest.mark.parametrize("other, held", [
+    pytest.param(pic(slide(0), 240 - 6, 40 - 6), [6], id="6 levels"),
+    pytest.param(pic(slide(0), 240 - 7, 40 - 7), [2, 6], id="7 levels"),
+    pytest.param(pic(slide(0) + free[:7]), [6], id="7 blocks"),
+    pytest.param(pic(slide(0) + free[:8]), [2, 6], id="8 blocks"),
+])
+def test_what_counts_as_a_change(other, held):
+    assert go([A] * 4 + [other] * 4) == (held, [])
+
+
+def test_a_black_start_is_never_kept():
+    assert go([K] * 5 + [A] * 10) == ([13], [])
+    assert go([K] * 5) == ([], [])
+
+
+@pytest.mark.parametrize("paper, held", [(139, [13]), (140, [3, 13])])
+def test_what_counts_as_blank(paper, held):
+    assert go([pic(slide(0), paper, 100)] * 5 + [A] * 10) == (held, [])
+
+
+def test_a_moving_corner_is_set_aside(corner):
+    frames = [corner(frame, 4) for frame in [A] * 8 + [B] * 8 + [C] * 8]
+    assert go(frames) == ([6, 14, 22], [])
+
+
+def test_ten_calm_pairs_are_needed(corner):
+    assert go([corner(A, 4) for _ in range(11)]) == ([9], [])
+    assert go([corner(A, 4) for _ in range(10)])[0] == []
+
+
+@pytest.mark.parametrize("n, held", [(64, [10]), (65, [])])
+def test_what_counts_as_calm(n, held):
+    assert go([A, pic(slide(0) + free[:n])] * 6)[0] == held
+
+
+@pytest.mark.parametrize("changes, held", [((3, 6, 9), [1, 4]), ((2, 4, 6, 8), [9])])
+def test_how_often_is_always(changes, held):
+    two = [A, pic(slide(0) + free[:10])]
+    frames = [two[sum(change <= k for change in changes) % 2] for k in range(11)]
+    assert go(frames) == (held, [])
+
+
+def test_a_slide_that_builds_up_is_taken_complete():
+    assert go([pic(slide(0) + free[:3 * (k // 3)]) for k in range(21)]) == ([19], [])
+    assert go([pic(slide(0) + free[:10 * (k // 3)]) for k in range(12)]) == ([1, 4, 7, 10], [])
+
+
+@pytest.mark.parametrize("again, held", [
+    pytest.param(A, [3, 8, 18], id="the same"),
+    pytest.param(pic(slide(0) + free[:3]), [3, 8, 18], id="3 blocks"),
+    pytest.param(pic(slide(0) + free[:4]), [3, 8, 13, 18], id="4 blocks"),
+])
+def test_a_slide_that_comes_back_is_kept_once(again, held):
+    assert go([A] * 5 + [B] * 5 + [again] * 5 + [C] * 5) == (held, [])
+
+
+def test_one_long_slide_gives_one_frame():
+    assert go([A] * 300) == ([298], [])
+
+
+def test_a_short_recording():
+    assert go([A] * 2 + [B] * 3 + [C] * 4) == ([1, 3, 7], [])
+    assert go([]) == ([], [])
+
+
+def test_writing_on_a_tablet_is_one_picture():
+    assert go([pic(slide(0)[:8] + free[:2 * k + 2]) for k in range(60)]) == ([58], [])
+
+
+def test_the_same_picture_is_judged_without_the_corner(corner):
+    frames = [corner(frame, 4) for frame in [A] * 8 + [B] * 8 + [A] * 8]
+    assert go(frames) == ([6, 14], [])
+
+
+@pytest.mark.parametrize("a, b", [(10, 20), (20, 30)])
+def test_a_long_gap_gets_its_calmest_picture(a, b):
+    frames = [A] * 3 + moving(60, 1) + still(a, b) + moving(60, 2) + [B] * 3
+    assert go(frames) == ([1, 127], [64])
+
+
+def test_a_gap_counts_from_180_seconds():
+    assert go([A] * 3 + moving(86, 1) + [B] * 3) == ([1, 90], [])
+    assert go([A] * 3 + moving(87, 1) + [B] * 3) == ([1, 91], [58])
+    assert go(moving(400)) == ([], [70, 114, 219, 333])
+
+
+def test_a_filled_frame_is_30_seconds_from_its_neighbours():
+    def after(m):
+        return go([A] * 3 + moving(m, 1) + still(10, 20) + moving(100, 2) + [B] * 3)[1]
+
+    def before(m):
+        return go([A] * 3 + moving(100, 1) + still(10, 20) + moving(m, 2) + [B] * 3)[1]
+
+    assert after(10) == [39]
+    assert after(11) == [16]
+    assert before(10) == [58]
+    assert before(11) == [103]
+
+
+def test_a_gap_is_never_filled_with_a_blank_picture():
+    frames = [A] * 3 + moving(50, 1) + [K] * 5 + moving(50, 2) + [B] * 3
+    assert go(frames) == ([1, 109], [30])
+
+
+def test_a_gap_frame_is_never_a_repeat():
+    frames = [A] * 3 + moving(100, 1) + [A] * 100 + moving(20, 2) + [B] * 3
+    assert go(frames) == ([1, 224], [])
+    frames = moving(60, 1) + still(10, 20) + moving(60, 2) + still(10, 20) + moving(60, 3)
+    assert go(frames) == ([], [61])
+
+
+def test_a_video_without_a_held_picture_gives_one_frame():
+    assert go(moving(34)) == ([], [16])
+    assert go([K] * 3 + moving(34)) == ([], [19])
+    assert go([A]) == ([], [0])
+
+
+def test_the_longest_120_held_pictures_stay():
+    frames, expected = [], []
+    for n in range(130):
+        if n % 13:
+            expected.append(len(frames) + 2)
+        frames += [pic(slide(n))] * (4 if n % 13 else 3)
+    assert len(expected) == MAX_FRAMES == 120
+    assert go(frames) == (expected, [])
+
+
+def test_filled_frames_get_the_places_left():
+    frames = [frame for n in range(118) for frame in [pic(slide(n))] * 3] + moving(400, 5)
+    held, filled = go(frames)
+    assert held == [3 * n + 1 for n in range(118)]
+    assert filled == [488, 638]
 
 
 # ---- K4 to K6: key frames become the unit's slide pages ---------------------------
