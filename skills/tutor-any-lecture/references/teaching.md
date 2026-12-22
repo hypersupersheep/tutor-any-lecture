@@ -26,7 +26,7 @@ Nothing else is checked. `content_type`, `sections`, each concept's `name`, `typ
 - `content_type`: formula, code, concept or mixed; it steers the item kinds below.
 - `note_language`, `lecture_language`: lowercase primary subtags such as "en", "zh", "ja"; never "auto".
 - `duration_s`: the lecture length in seconds, a number, or null when unknown.
-- `outputs`: a list of strings from explanation, pretest, quiz, cards, map. It always holds explanation: the gate reads explanation.md, so `profile set outputs`, the profile loader and every command that reads plan.json reject a list without it.
+- `outputs`: a list of strings from explanation, pretest, quiz, cards, map, review_sheet, handout. It always holds explanation: the gate reads explanation.md, so `profile set outputs`, the profile loader and every command that reads plan.json reject a list without it.
 - `concepts`: a list of `{"id", "name", "type", "citations"}`. `type` is one of `definition`, `theorem`, `method`, `example`, `pitfall` (the map node types); `citations` are plain strings such as `"(slide 1)"` or `"(13:42)"`. Give every concept its own id, in the map's id style (letters, digits and underscores, starting with a letter), so a concept can also be a map node.
 - `tracked`: `min(5, len(concepts))` distinct concept ids.
 - `sections`: a list of objects, one per planned H2 section of the note: `{"title": "…", "concepts": [ids], "citations": ["(slide 1)", …]}`.

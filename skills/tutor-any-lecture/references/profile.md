@@ -9,8 +9,8 @@ The same folder holds `cli-path`. A missing or empty file means every default. T
 - `tutor-any-lecture profile show` prints the effective profile as one JSON line. Its `workspace` is absolute, with `~` expanded; use that path for the unit folders. profile.yaml keeps what the learner wrote.
 - `tutor-any-lecture profile set KEY VALUE` changes one key and prints the new profile the same way. Every check runs before anything is written; a failed check is a `ProfileError`: one line on stderr naming the key, exit 1, nothing written. It rejects:
   - an unknown key;
-  - for `goal`, `quote_density`, `terms`, `level`, `output_target`, `downloads`, `public_video_audio` and `naming`, a value outside the set in the table below;
-  - for `outputs`, a value that is not a YAML list, a member other than explanation, pretest, quiz, cards, map, or a list without explanation;
+  - for `goal`, `quote_density`, `terms`, `level`, `output_target`, `handout_theme`, `downloads`, `public_video_audio` and `naming`, a value outside the set in the table below;
+  - for `outputs`, a value that is not a YAML list, a member other than explanation, pretest, quiz, cards, map, review_sheet, handout, or a list without explanation;
   - for `platforms`, a value that is not a YAML mapping, a key that is not the name of a platform adapter, or a value that is not text; the keys are `blackboard`, `brightspace`, `canvas`, `chaoxing`, `coursera`, `echo360`, `edx`, `icourse163`, `kaltura`, `moodle`, `panopto`, `teams`, `xuetangx`, `yuja`, `yuketang`, `zoom`;
   - `public_video_audio_consent`, which only the consent gate below writes.
 
@@ -33,6 +33,7 @@ In file order, with defaults:
 | `quote_density` | `standard` | light, standard, dense | how densely a Chinese, Japanese or Korean note quotes a lecture in another script: the quote-ratio window 0.15–0.6, 0.4–1.2 or 1.0–2.0 (see [writing](writing.md)); written into plan.json |
 | `outputs` | `[explanation, pretest, quiz, cards, map]` | a list that holds explanation | which outputs a unit gets |
 | `output_target` | `markdown` | markdown, obsidian, notion | where the files go ([markdown](output-targets/markdown.md), [obsidian](output-targets/obsidian.md)); notion is delivered as Markdown for import |
+| `handout_theme` | `ink` | ink, pens | how the handout is printed: ink is black with a blue source line, pens has a colour for each kind of block |
 | `workspace` | `~/TutorAnyLecture` | a folder | holds `courses/<course>/<unit>/` and `progress/` |
 | `obsidian_vault` | empty | a folder | the vault for the obsidian target |
 | `naming` | `default` | default | file naming in the vault; only default exists in this version |

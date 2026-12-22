@@ -23,13 +23,14 @@ ALLOWED_VALUES: dict[str, tuple[str, ...]] = {
     "terms": ("bilingual", "note", "original"),
     "level": ("auto", "beginner", "intermediate", "advanced"),
     "output_target": ("markdown", "obsidian", "notion"),
+    "handout_theme": ("ink", "pens"),
     "downloads": ("ask", "allow"),
     "public_video_audio": ("on", "off"),
     "naming": ("default",),
     "quote_density": QUOTE_DENSITIES,
 }
 # The members outputs may list.
-OUTPUT_MEMBERS = ("explanation", "pretest", "quiz", "cards", "map")
+OUTPUT_MEMBERS = ("explanation", "pretest", "quiz", "cards", "map", "review_sheet", "handout")
 # The keys platforms may hold (each value a base URL): the platform adapters' file names, in
 # alphabetical order; tests/test_platform_docs.py checks that the two agree.
 PLATFORM_KEYS = (
@@ -62,6 +63,7 @@ class Profile:
     quote_density: str = DEFAULT_QUOTE_DENSITY
     outputs: list[str] = field(default_factory=lambda: ["explanation", "pretest", "quiz", "cards", "map"])
     output_target: str = "markdown"
+    handout_theme: str = "ink"
     workspace: str = "~/TutorAnyLecture"
     obsidian_vault: str = ""
     naming: str = "default"
@@ -76,7 +78,7 @@ class Profile:
 FIELD_NAMES = tuple(f.name for f in dataclasses.fields(Profile))
 CONSENT_KEY = "public_video_audio_consent"
 # outputs and platforms are structured, the consent key is an optional date; the other
-# twelve fields hold strings.
+# thirteen fields hold strings.
 STRING_FIELDS = tuple(name for name in FIELD_NAMES if name not in ("outputs", "platforms", CONSENT_KEY))
 
 

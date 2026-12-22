@@ -1,3 +1,4 @@
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -6,8 +7,8 @@ import pytest
 from conftest import fx, names_by_status, status_of
 
 from tutor_any_lecture.config import config_dir, workspace
-from tutor_any_lecture.profile import (PUBLIC_VIDEO_AUDIO_NOTICE, ConsentRequired, Profile, ProfileError,
-                                       load_profile, set_value)
+from tutor_any_lecture.profile import (ALLOWED_VALUES, OUTPUT_MEMBERS, PUBLIC_VIDEO_AUDIO_NOTICE, ConsentRequired,
+                                       Profile, ProfileError, load_profile, set_value)
 from tutor_any_lecture.unit import UnitPaths
 
 CONTRACT = {
@@ -311,3 +312,53 @@ def test_quote_density_values(tmp_cfg, tmp_path):
     path.write_text("quote_density: heavy\n", encoding="utf-8", newline="\n")
     with pytest.raises(ProfileError):
         load_profile(path)
+
+
+# ---- the handout and the review sheet (Task 15cb) --------------------------------
+
+REFERENCES = Path(__file__).resolve().parents[1] / "skills" / "tutor-any-lecture" / "references"
+
+
+def test_handout_theme(tmp_cfg, tmp_path):
+    assert Profile().handout_theme == "ink"
+    assert load_profile().handout_theme == "ink"
+    assert set_value("handout_theme", "pens").handout_theme == "pens"
+    assert load_profile().handout_theme == "pens"
+    path = config_dir() / "profile.yaml"
+    before = path.read_bytes()
+    with pytest.raises(ProfileError) as e:
+        set_value("handout_theme", "blue")
+    assert str(e.value) == "handout_theme: 'blue' is not allowed; allowed values: ink, pens"
+    assert path.read_bytes() == before
+    keys = re.findall(r"^(\w+):", before.decode("utf-8"), re.MULTILINE)
+    assert keys[keys.index("output_target") + 1] == "handout_theme"
+    # a file written before the key existed
+    assert load_profile(write_profile(tmp_path, "goal: exam\n")).handout_theme == "ink"
+
+
+def test_outputs_take_the_handout_and_the_review_sheet(tmp_cfg):
+    assert load_profile().outputs == ["explanation", "pretest", "quiz", "cards", "map"]
+    set_value("outputs", "[explanation, handout, review_sheet]")
+    assert load_profile().outputs == ["explanation", "handout", "review_sheet"]
+    with pytest.raises(ProfileError) as e:
+        set_value("outputs", "[explanation, audio]")
+    assert str(e.value) == ("outputs: 'audio' is not allowed; allowed members: "
+                            "explanation, pretest, quiz, cards, map, review_sheet, handout")
+
+
+def test_documents_list_the_members_and_the_themes():
+    profile_md = (REFERENCES / "profile.md").read_text(encoding="utf-8")
+    teaching_md = (REFERENCES / "teaching.md").read_text(encoding="utf-8")
+    for text, pattern in (
+        (profile_md, r"^  - for `outputs`, .*a member other than (.+?), or a list without explanation;$"),
+        (teaching_md, r"^- `outputs`: a list of strings from (.+?)\. "),
+    ):
+        found = re.findall(pattern, text, re.MULTILINE)
+        assert [tuple(members.split(", ")) for members in found] == [OUTPUT_MEMBERS]
+    fixed = re.findall(r"^  - for (.+), a value outside the set in the table below;$", profile_md, re.MULTILINE)
+    assert len(fixed) == 1 and set(re.findall(r"`(\w+)`", fixed[0])) == set(ALLOWED_VALUES)
+    rows = [[cell.strip() for cell in line.strip("|").split("|")]
+            for line in profile_md.split("\n") if line.startswith("| `handout_theme` |")]
+    assert len(rows) == 1
+    assert rows[0][1] == "`ink`"
+    assert tuple(rows[0][2].split(", ")) == ALLOWED_VALUES["handout_theme"]
