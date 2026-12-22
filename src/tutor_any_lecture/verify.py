@@ -28,13 +28,14 @@ from .notecheck import (
     check_note,
     cited_quote_contexts,
     cited_quotes,
+    marker_section_lines,
     marker_sections,
     measure_note,
     strip_marker_sections,
 )
-from .notepictures import check_pictures
+from .notepictures import check_pictures, find_pictures, without_picture_blocks
 from .plan import Plan, load_plan, read_json, read_text
-from .slides import PHOTO_COPY_RE, Page, load_pages, max_label, page_words
+from .slides import PHOTO_COPY_RE, Page, load_pages, max_label, page_ranges, page_words
 from .source import SourceInfo
 
 # verify removes code exactly as check_note and units() do.
@@ -48,6 +49,8 @@ from .textstats import (
     INLINE_MATH_RE,
     MD_LINK_URL_RE,
     PAREN_MATH_RE,
+    _outside_code,
+    _short,
     strip_code,
     unsegmented,
 )
@@ -167,12 +170,13 @@ def _code_and_math_free(md: str) -> tuple[str, str]:
     """(code_free, note_text): the note without code; then the lecture prose without math.
 
     Code goes as in check_note: fenced blocks whole, inline spans deleted. note_text, which
-    the terms and numbers checks read, also leaves out the four marker sections and the
-    NOTE callouts. Math goes as units() excludes it: $$…$$, \\[…\\], \\(…\\), then inline
-    $…$ by the pandoc rule.
+    the terms and numbers checks read, also leaves out the four marker sections, the NOTE
+    callouts and the pictures that stand alone, with their captions. Math goes as units()
+    excludes it: $$…$$, \\[…\\], \\(…\\), then inline $…$ by the pandoc rule.
     """
     code_free = strip_code(md)
-    text = _without_note_callouts(strip_marker_sections(code_free)).replace("\\$", _DOLLAR_PLACEHOLDER)
+    prose = strip_marker_sections(strip_code(without_picture_blocks(md)))
+    text = _without_note_callouts(prose).replace("\\$", _DOLLAR_PLACEHOLDER)
     for pattern in (DISPLAY_MATH_RE, BRACKET_MATH_RE, PAREN_MATH_RE, INLINE_MATH_RE):
         text = pattern.sub(" ", text)
     return code_free, text.replace(_DOLLAR_PLACEHOLDER, "\\$")
@@ -591,26 +595,83 @@ def _not_yet_transcribed(run: list[Page]) -> str:
     return f"{slides} not yet transcribed: {where}, then {then}"
 
 
-def _check_coverage(cits, pages, md) -> dict:
-    # Ranges are kept as (low, high) pairs, so a huge range costs nothing.
-    spans = [_span(c.start, c.end) for c in cits if c.kind == "slide"]
+# A page with a picture and this many letters and digits may rest on its words.
+_WORDY_PAGE_CHARS = 200
+
+
+def _slide_spans(cits) -> list[tuple[int, int]]:
+    """The slides that citations name, as (low, high) pairs, so a huge range costs nothing."""
+    return [_span(c.start, c.end) for c in cits if c.kind == "slide"]
+
+
+def _is_in(n: int, spans: list[tuple[int, int]]) -> bool:
+    return any(lo <= n <= hi for lo, hi in spans)
+
+
+def _shows_a_picture_to_cut(page: Page) -> bool:
+    """Whether the page has a picture to cut from, waits for no text and says little in words."""
+    return (
+        bool(page.has_picture)
+        and not page.words_in_picture
+        and page.image is not None
+        and sum(ch.isalnum() for ch in page.text) < _WORDY_PAGE_CHARS
+    )
+
+
+def _h2_sections(lines: list[str]) -> list[tuple[int, int]]:
+    """(index of the heading, index after the last line) of each H2 section; an H1 ends one too."""
+    heads = [i for i, line in enumerate(lines) if line.startswith(("# ", "## "))]
+    return [(i, end) for i, end in zip(heads, [*heads[1:], len(lines)]) if lines[i].startswith("## ")]
+
+
+def _sections_without_a_picture(md: str, pages: list[Page], target: str, listed: list[tuple[int, int]]) -> list[str]:
+    """One warning for each H2 section that cites slides with a picture and shows no picture.
+
+    The citations count outside the marker sections, a picture anywhere in the section. A slide
+    in ``listed``, the not-covered section, is not named.
+    """
+    numbers = sorted({_slide_number(p) for p in pages if _shows_a_picture_to_cut(p)})
+    numbers = [n for n in numbers if not _is_in(n, listed)]
+    if not numbers:
+        return []
+    lines = _outside_code(md).split("\n")
+    in_markers = marker_section_lines(md.split("\n"))
+    pictured = {picture.line - 1 for picture in find_pictures(md, target)}
+    warnings = []
+    for start, end in _h2_sections(lines):
+        if not pictured.isdisjoint(range(start, end)):
+            continue
+        spans = _slide_spans(parse("\n".join(lines[i] for i in range(start, end) if i not in in_markers)))
+        named = [n for n in numbers if _is_in(n, spans)]
+        if named:
+            slides = (f"slide {named[0]}, which holds" if len(named) == 1
+                      else f"slides {page_ranges(named).replace('-', '–')}, which hold")
+            heading = _short(lines[start][3:])
+            warnings.append(f"section '{heading}' rests on {slides} a picture, and shows none")
+    return warnings
+
+
+def _check_coverage(cits, pages, md, target: str) -> dict:
+    cited = _slide_spans(cits)
+    listed: list[tuple[int, int]] = []
     not_covered = "\n".join(marker_sections(md)["not-covered"])
     for first, last, single in NOT_COVERED_SLIDE_RE.findall(not_covered):
         if single:
-            spans.append(_span(single, None))
+            listed.append(_span(single, None))
         else:
             # "slides 5–3" is not a range: it lists slide 5.
-            spans.append(_span(first, last) if int(first) <= int(last) else _span(first, None))
+            listed.append(_span(first, last) if int(first) <= int(last) else _span(first, None))
     details = [
         f"slide {n} is neither cited nor listed in the not-covered section"
         for n in sorted({_slide_number(p) for p in pages})
-        if not any(lo <= n <= hi for lo, hi in spans)
+        if not _is_in(n, cited + listed)
     ]
     # Photo copies and pages of a PDF that are pictures, as long as no one has read them. One
     # that is listed as not covered warns too: its text is still missing.
     not_yet = [_not_yet_transcribed(run) for run in _waiting_runs(pages)]
-    status = "FAIL" if details else "WARN" if not_yet else "PASS"
-    return _entry("coverage", status, details + not_yet)
+    warnings = not_yet + _sections_without_a_picture(md, pages, target, listed)
+    status = "FAIL" if details else "WARN" if warnings else "PASS"
+    return _entry("coverage", status, details + warnings)
 
 
 def _normalise(text: str) -> str:
@@ -896,7 +957,7 @@ def run_verify(unit: Path) -> dict:
 
     checks = [
         _check_citations(cits, pages, duration, transcript, facts.slides_only, md, source, lang),
-        _check_coverage(cits, pages, md),
+        _check_coverage(cits, pages, md, plan.output_target),
         _check_terms(note_text, sources, lang),
         _check_numbers(note_text, sources),
         _fold(

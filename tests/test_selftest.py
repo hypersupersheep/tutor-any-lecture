@@ -651,3 +651,11 @@ def test_selftest_doctor_line_keeps_the_failing_exit_code(monkeypatch, capsys):
     lines = capsys.readouterr().out.splitlines()
     assert "doctor: ready" in lines
     assert lines[-1] == "doctor: ready"
+
+
+@pytest.mark.parametrize("sample", sorted(SAMPLES))
+def test_samples_need_no_picture(built, sample):
+    """The three sample slides hold text only, so neither note shows a picture and the gate asks for none."""
+    checks = {c["name"]: c for c in built(sample)[1]["checks"]}
+    assert checks["coverage"] == {"name": "coverage", "status": "PASS", "details": []}
+    assert [d for d in checks["structure"]["details"] if d.startswith("picture_")] == []

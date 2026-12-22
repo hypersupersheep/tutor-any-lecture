@@ -1,8 +1,8 @@
 """Structure and length checks for explanation.md, scaled by goal and duration.
 
 Pure functions, standard library only. Three text views are built once:
-W (the note with code removed), P (W without marker sections: the lecture prose)
-and the marker bodies of W.
+W (the note with code removed), P (W without marker sections and without the pictures that
+stand alone, with their captions: the lecture prose) and the marker bodies of W.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import re
 
 from .checks import NOT_APPLIED, CheckResult
 from .citations import Citation, parse
+from .notepictures import CAPTION_MARK, PICTURE_HOLD, hold_pictures, with_captions_only, without_picture_blocks
 from .plan import QUOTE_DENSITIES
 from .textstats import (
     ANGLE_URL_RE,
@@ -150,12 +151,15 @@ def marker_sections(md: str) -> dict[str, list[str]]:
     return out
 
 
+def marker_section_lines(lines: list[str]) -> set[int]:
+    """The indexes of the lines that belong to a marker section, its two marker lines included."""
+    return {i for _, start, end in _sections(lines) for i in range(start, end + 1)}
+
+
 def strip_marker_sections(md: str) -> str:
     """`md` without its marker sections (marker lines and bodies): the lecture prose."""
     lines = md.split("\n")
-    drop: set[int] = set()
-    for _, start, end in _sections(lines):
-        drop.update(range(start, end + 1))
+    drop = marker_section_lines(lines)
     return "\n".join(line for i, line in enumerate(lines) if i not in drop)
 
 
@@ -227,10 +231,6 @@ def _split(lines: list[str]) -> tuple[list[list[int]], list[int]]:
     return paras, breaks
 
 
-def _paragraphs(lines: list[str]) -> list[list[str]]:
-    return [[lines[i] for i in para] for para in _split(lines)[0]]
-
-
 def _is_quote_line(line: str) -> bool:
     return line.lstrip().startswith(">")
 
@@ -290,12 +290,23 @@ def _without_citations(text: str) -> str:
 
 def _measured(text: str) -> str:
     """``text`` as the quote measures count it: no citation groups, a Markdown link or image
-    as its text only, no angle or bare URLs. Other markup stays."""
+    as its text only, no angle or bare URLs, no held picture. Other markup stays."""
     for raw in dict.fromkeys(c.raw for c in parse(text)):
         text = text.replace(raw, " ")
     text = MD_LINK_URL_RE.sub(lambda m: m.group(1).lstrip("!")[1:-1], text)
     text = ANGLE_URL_RE.sub(" ", text)
-    return BARE_URL_RE.sub(" ", text)
+    return BARE_URL_RE.sub(" ", text).replace(PICTURE_HOLD, "")
+
+
+def _quoted_words(text: str) -> str:
+    """The quoted ``text`` without its citations and without the pictures held in it."""
+    return _without_citations(text.replace(PICTURE_HOLD, " "))
+
+
+def _shows_only_pictures(quote_lines: list[str]) -> bool:
+    """Whether a blockquote, its pictures held, has nothing but pictures and citations: it quotes nothing."""
+    text = " ".join(BLOCKQUOTE_PREFIX_RE.sub("", line) for line in quote_lines)
+    return PICTURE_HOLD in text and not _quoted_words(text)
 
 
 def _hold_inline_code(md: str) -> tuple[str, list[str]]:
@@ -352,6 +363,9 @@ def cited_quotes(md: str) -> list[tuple[str, list[Citation]]]:
     paragraphs (a table row, a heading) by that line; inside a callout by the whole
     callout. Citation groups are removed from the quote text. Blockquotes come first, then
     inline quotes, each in document order.
+
+    Nothing inside a picture (its description, its title, an attribute) is a quote. A
+    picture alone on its line is left out, and its caption is a paragraph of its own.
     """
     return [(q, cits) for q, cits, _ in _cited(md)]
 
@@ -369,7 +383,7 @@ def cited_quote_contexts(md: str) -> list[tuple[str, list[Citation], str, str]]:
 
 def _cited(md: str) -> list[tuple[str, list[Citation], tuple[str, str] | None]]:
     """``cited_quotes`` with the (lead-in, tail) of each inline quote; None for a blockquote."""
-    held, spans = _hold_inline_code(md)
+    held, spans = _hold_inline_code(hold_pictures(with_captions_only(md)))
     p_lines = strip_marker_sections(held).split("\n")
     out: list[tuple[str, list[Citation], tuple[str, str] | None]] = []
     inline: list[tuple[int, tuple[str, str, str], list[Citation]]] = []  # (line index, context, citations)
@@ -384,12 +398,14 @@ def _cited(md: str) -> list[tuple[str, list[Citation], tuple[str, str] | None]]:
         if CALLOUT_START_RE.match(p_lines[a]):
             add(list(range(a, b)), lambda line: _quote_contexts(BLOCKQUOTE_PREFIX_RE.sub("", line)))
             continue
+        if _shows_only_pictures(p_lines[a:b]):
+            continue
         block = "\n".join(p_lines[a:b])
-        after = next((x for x in p_lines[b:] if x.strip()), "")
+        after = next((x for x in p_lines[b:] if x.strip() and not x.startswith(CAPTION_MARK)), "")
         cits = parse(block) or parse(after)
         if cits:
             text = " ".join(BLOCKQUOTE_PREFIX_RE.sub("", line) for line in p_lines[a:b])
-            out.append((_without_citations(text), cits, None))
+            out.append((_quoted_words(text), cits, None))
     paras, breaks = _split(p_lines)
     items = _list_items(p_lines, breaks)
     continued = {i for item in items for i in item[1:]}  # read with their list item, not as a paragraph
@@ -404,10 +420,10 @@ def _cited(md: str) -> list[tuple[str, list[Citation], tuple[str, str] | None]]:
         if i not in item_lines:  # '>' lines give no inline quotes here: they are read above
             add([i], _inline_contexts)
     inline.sort(key=lambda t: t[0])  # stable: quotes on one line keep their order
-    out.extend((_without_citations(q), cits, (lead, tail)) for _, (q, lead, tail), cits in inline)
+    out.extend((_quoted_words(q), cits, (lead, tail)) for _, (q, lead, tail), cits in inline)
 
     def restore(text: str) -> str:
-        return _restore_inline_code(text, spans)
+        return _restore_inline_code(text, spans).replace(PICTURE_HOLD, "").replace(CAPTION_MARK, "")
 
     return [
         (restore(q), cits, None if context is None else (restore(context[0]), restore(context[1])))
@@ -565,21 +581,36 @@ def _check_args(goal: str, quote_density: str) -> None:
         raise ValueError(f"unknown quote_density {quote_density!r}; expected one of {', '.join(QUOTE_DENSITIES)}")
 
 
-def _counts(p: str, p_lines: list[str], w_lines: list[str], lang: str) -> dict:
-    """The raw numbers the per-minute and quote rules use, from the prose P and the note W.
+def _prose(md: str) -> tuple[str, list[str]]:
+    """The lecture prose P of ``md``, and its lines as quotes are read from them, their pictures held."""
+    md = without_picture_blocks(md)
+    quote_lines = strip_marker_sections(strip_code(hold_pictures(md))).split("\n")
+    return strip_marker_sections(strip_code(md)), quote_lines
+
+
+def _lecture_blockquotes(quote_lines: list[str]) -> list[tuple[int, int]]:
+    """The ``_blockquotes`` that quote the lecture: no callout, and more than a picture."""
+    return [
+        (a, b) for a, b in _blockquotes(quote_lines)
+        if not CALLOUT_START_RE.match(quote_lines[a]) and not _shows_only_pictures(quote_lines[a:b])
+    ]
+
+
+def _counts(p: str, quote_lines: list[str], w_lines: list[str], lang: str) -> dict:
+    """The raw numbers the per-minute and quote rules use, from the prose P (``_prose``) and the note W.
 
     Quotes are found on the raw lines; quoted characters and the prose's non-space
     characters are both counted on the ``_measured`` text, so citations and link
     addresses count on neither side.
     """
-    inline_all = [q for line in p_lines for q in _inline_quotes(line)]
-    blocks = [(a, b) for a, b in _blockquotes(p_lines) if not CALLOUT_START_RE.match(p_lines[a])]
+    inline_all = [q for line in quote_lines for q in _inline_quotes(line)]
+    blocks = _lecture_blockquotes(quote_lines)
     return {
         "units": units(p, lang),
         "times": sum(1 for c in parse(p) if c.kind == "time"),
         "quotes": len(inline_all) + len(blocks),
         "quote_chars": sum(_nonspace(_measured(q)) for q in inline_all) + sum(
-            _nonspace(_measured(BLOCKQUOTE_PREFIX_RE.sub("", line))) for a, b in blocks for line in p_lines[a:b]
+            _nonspace(_measured(BLOCKQUOTE_PREFIX_RE.sub("", line))) for a, b in blocks for line in quote_lines[a:b]
         ),
         "nonspace": _nonspace(_measured(p)),
         "h2": sum(1 for line in w_lines if line.startswith("## ")),
@@ -610,11 +641,12 @@ def measure_note(
 ) -> dict:
     """What the per-minute and quote rules of ``check_note`` measure, with their limits.
 
-    ``length``: the units of the lecture prose (the note without code and marker sections,
-    counted by ``units``), in all and per minute, with the window. ``time_citations`` and
-    ``quotes``: per minute, with the minimum. One of ``quote_ratio`` (a CJK note of a
-    non-CJK lecture: quoted characters per CJK character of prose) and ``quote_share``
-    (quoted characters over the prose's non-space characters) is set, the other is None.
+    ``length``: the units of the lecture prose (the note without code, marker sections and
+    the pictures that stand alone with their captions, counted by ``units``), in all and per
+    minute, with the window. ``time_citations`` and ``quotes``: per minute, with the minimum.
+    One of ``quote_ratio`` (a CJK note of a non-CJK lecture: quoted characters per
+    CJK character of prose) and ``quote_share`` (quoted characters over the prose's non-space
+    characters) is set, the other is None.
     ``h2``: the number of H2 headings and the cap. Per-minute values and limits are None
     when the duration is unknown. When the prose is ``unsegmented`` (a script the checks
     cannot split into words), ``length`` keeps its unit and its other values are None.
@@ -624,9 +656,8 @@ def measure_note(
     cjk = is_cjk_language(lang)
     unit_key = "cjk" if cjk else "words"
     known = duration_min is not None and duration_min > 0
-    w = strip_code(md)
-    p = strip_marker_sections(w)
-    n = _counts(p, p.split("\n"), w.split("\n"), lang)
+    p, quote_lines = _prose(md)
+    n = _counts(p, quote_lines, strip_code(md).split("\n"), lang)
 
     def per_min(count: int) -> float | None:
         return _round(count / duration_min) if known else None
@@ -687,11 +718,12 @@ def check_note(
     # strip_code keeps one line per line outside fenced blocks: map W's lines back to the note's.
     raw_lines = md.split("\n")
     w_line_numbers = [n for n, fenced in enumerate(fenced_lines(raw_lines), 1) if not fenced]
-    p = strip_marker_sections(w)
+    p, quote_lines = _prose(md)
     bodies = marker_sections(w)
     w_lines = w.split("\n")
     p_lines = p.split("\n")
-    paras = _paragraphs(p_lines)
+    para_indexes = _split(p_lines)[0]
+    paras = [[p_lines[i] for i in para] for para in para_indexes]
     outside_code = _outside_code(md)
     # Words cannot be counted in a script the checks cannot split.
     words_apply = not unsegmented(strip_markup(p))
@@ -718,7 +750,7 @@ def check_note(
     results.append(_result("details_missing", "FAIL", _details_problems(bodies)))
     results.append(_result("details_shape", "FAIL", _details_shape_problems(outside_code)))
 
-    para_quotes = [[q for line in para for q in _inline_quotes(line)] for para in paras]
+    para_quotes = [[q for i in para for q in _inline_quotes(quote_lines[i])] for para in para_indexes]
     results.append(
         _result(
             "quotes_per_paragraph",
@@ -731,11 +763,8 @@ def check_note(
         )
     )
 
-    blocks = [
-        (a, b) for a, b in _blockquotes(p_lines) if not CALLOUT_START_RE.match(p_lines[a])
-    ]
     uncited_blocks = []
-    for a, b in blocks:
+    for a, b in _lecture_blockquotes(quote_lines):
         text = "\n".join(p_lines[a:b])
         after = next((x for x in p_lines[b:] if x.strip()), "")
         if not parse(text) and not parse(after):
@@ -754,7 +783,7 @@ def check_note(
     )
 
     # -- WARN rules
-    counts = _counts(p, p_lines, w_lines, lang)
+    counts = _counts(p, quote_lines, w_lines, lang)
     quote_count, quote_chars, p_units = counts["quotes"], counts["quote_chars"], counts["units"]
 
     if known:

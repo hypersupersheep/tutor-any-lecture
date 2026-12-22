@@ -4,6 +4,8 @@ import os
 
 import pytest
 
+from conftest import status_of
+from tutor_any_lecture.notecheck import check_note, cited_quotes, measure_note
 from tutor_any_lecture.notepictures import check_pictures, find_pictures
 
 FENCE = "```"
@@ -211,3 +213,106 @@ def test_descriptions_and_captions(tmp_path):
     assert text(f"![A curve]({A}) ![A curve]({A})\n{CAPTION}") == missing * 2
     # Both lines when both apply.
     assert text(f"![]({A})") == [f"line 1: {NO_TEXT.format(A)}", *missing]
+
+
+# ---- G3. pictures and captions count nothing ----
+
+PICTURE = "![Line chart: the balance over ten years](figures/a.png)"
+ENGLISH = (
+    "# Interest\n\n## Growth\n\nThe balance grows (slide 1, 0:42), because \"the interest you earned earns interest\" "
+    "(slide 1).\n\n",
+    "The gap between the two **widens** every year (slide 2, 1:10).\n\n- one\n- two\n",
+)
+CHINESE = (
+    "# 复利\n\n## 增长\n\n余额会增长（slide 1, 0:42），因为“上一年的利息也会产生利息”（slide 1）。\n\n",
+    "两种算法的**差距**每年都在变大（slide 2, 1:10）。\n\n- 一\n- 二\n",
+)
+ENGLISH_CAPTION = (
+    "*" + "word " * 200 + 'with **bold** and **more bold** and "a first long quotation" and "a second long quotation" '
+    'and "a third long quotation" and "a fourth long quotation" (slide 1, 0:42)*')
+CHINESE_CAPTION = "*" + "图" * 300 + "**粗体**和**粗体**“第一句引用的话”“第二句引用的话”“第三句引用的话”“第四句引用的话”（slide 1, 0:42）*"
+
+
+@pytest.mark.parametrize("between", ["\n", "\n\n"], ids=["caption below", "after an empty line"])
+@pytest.mark.parametrize("lang, note, caption", [
+    ("en", ENGLISH, ENGLISH_CAPTION), ("zh", CHINESE, CHINESE_CAPTION)], ids=["en", "zh"])
+def test_a_picture_block_counts_nothing(lang, note, caption, between):
+    before, after = note
+
+    def measured(md, target="markdown"):
+        return check_note(md, lang, "deep", 1.0, target, "en"), measure_note(md, lang, "deep", 1.0, "en")
+
+    plain = before + after
+    for picture in (PICTURE, "![[figures/a.png|600]]", '<img src="figures/a.png" alt="A chart" width="600">'):
+        block = f"{picture}{between}{caption}"
+        assert len(cited_quotes(before + block + "\n\n" + after)) == len(cited_quotes(plain)) + 4
+        for md in (
+            before + block + "\n\n" + after,
+            before.rstrip("\n") + "\n" + block + "\n" + after,
+            plain + "\n" + block + "\n",
+            block + "\n\n" + plain,
+            before + block + "\n" + block + "\n\n\n" + after,
+            before + f"{picture}\n\n" + after,
+        ):
+            assert measured(md) == measured(plain)
+            assert measured(md, "obsidian") == measured(plain, "obsidian")
+    # The same words count when they are no caption.
+    assert measured(before + caption + "\n\n" + after) != measured(plain)
+
+
+def test_a_block_ends_a_paragraph():
+    words = " ".join(["word"] * 100)
+    md = f"# Interest\n\n## Growth\n\n{words}\n{PICTURE}\n*It grows (slide 1).*\n{words}\n"
+    assert status_of(check_note(md, "en", "deep", 10, "markdown"), "long_paragraph") == "PASS"
+    joined = md.replace(f"{PICTURE}\n*It grows (slide 1).*\n", "")
+    assert status_of(check_note(joined, "en", "deep", 10, "markdown"), "long_paragraph") == "WARN"
+
+
+def test_lines_below_a_picture_keep_their_numbers():
+    md = "\n".join([
+        "# Interest", "", PICTURE, "", "*It grows by $5 (slide 1).*", "", "It costs $5 (slide 1).", "", "<!-- tal:check -->",
+        "", "<details>",
+    ])
+    details = {r.name: r.details for r in check_note(md, "en", "deep", 10, "markdown")}
+    stray = "unescaped $ outside math: write \\$ for a currency sign"
+    assert details["math_form"] == [f"line 5: {stray}", f"line 7: {stray}"]
+    assert details["markers"] == ["line 9: <!-- tal:check --> is never closed"]
+    assert details["details_shape"] == [
+        "line 11: <details> has no <summary>", "line 11: <details> is never closed"]
+
+
+INVENTED = '"a chart title that nobody said"'
+
+
+@pytest.mark.parametrize("picture", [
+    f"![Chart {INVENTED}](figures/a.png)",
+    f"![Chart](figures/a.png {INVENTED})",
+    f"<img src=\"figures/a.png\" alt='{INVENTED}'>",
+    '<img alt="a very long description of a chart" src="figures/a.png">',
+])
+@pytest.mark.parametrize("line", [
+    "It grows {} fast (slide 1).", "- It grows {} (slide 1)", "| {} | (slide 1) |",
+    "> [!NOTE]\n> It grows {} (slide 1).", "> {} (slide 1)", "> {}\n\nText (slide 1).",
+    "{}\n\n*It grows (slide 1).*",
+])
+def test_nothing_in_a_picture_is_a_quotation(picture, line):
+    md = "# Interest\n\n## Growth\n\n" + line.format(picture) + "\n"
+    assert cited_quotes(md) == []
+    measures = measure_note(md, "en", "deep", 1.0, "en")
+    assert measures["quotes"]["per_min"] == 0 and not measures["quote_share"]["value"]
+    uncited = {r.name: r.details for r in check_note(md.replace("(slide 1)", ""), "en", "deep", 1.0, "markdown", "en")}
+    assert uncited["uncited_quote"] == [] and uncited["uncited_blockquote"] == []
+
+
+def test_a_quotation_round_a_picture_keeps_its_own_words():
+    md = f'It is "the rate ![Chart {INVENTED}](figures/a.png) stays the same" (slide 1).'
+    assert [(q, [c.raw for c in cits]) for q, cits in cited_quotes(md)] == [
+        ("the rate stays the same", ["(slide 1)"])]
+
+
+def test_only_the_captions_quotations_are_looked_up():
+    """The caption's citation covers the caption, and a picture hides no quotation of the text round it."""
+    caption = '*Then "the balance runs away from the deposit" (slide 2).*'
+    md = f"> An invented definition.\n\n![Chart {INVENTED}](figures/a.png)\n{caption}\nThe text goes on (slide 1)."
+    assert [(q, [c.raw for c in cits]) for q, cits in cited_quotes(md)] == [
+        ("An invented definition.", ["(slide 1)"]), ("the balance runs away from the deposit", ["(slide 2)"])]

@@ -248,6 +248,59 @@ def _blocks(masked: list[str], pictures: list[list[Picture]]) -> list[PictureBlo
     return blocks
 
 
+# ---------------------------------------------------------------- the note without them
+
+# Stands for a picture in the text that quotations are read from, and in front of a caption there.
+PICTURE_HOLD = "\ue004"
+CAPTION_MARK = "\ue005"
+
+
+def _replace_blocks(md: str, keeps_captions: bool) -> str:
+    masked = _masked_lines(md)
+    lines = md.split("\n")
+    out: list[str] = []
+    i = 0
+    # Every form is a picture here, whatever the note's target.
+    for block in _blocks(masked, _by_line(md, masked, obsidian=True)):
+        out += lines[i : block.picture]
+        if out and out[-1].strip():
+            out.append("")
+        if keeps_captions and block.caption is not None:
+            out += [CAPTION_MARK + lines[block.caption], ""]
+        i = block.end
+        while i < len(lines) and not lines[i].strip():
+            i += 1
+    return "\n".join(out + lines[i:])
+
+
+def without_picture_blocks(md: str) -> str:
+    """``md`` without the pictures that stand alone on their line, their captions and the empty lines after them.
+
+    An empty line stays or comes in where a block stood, so the texts above and below it are never
+    one paragraph. Line numbers are not kept.
+    """
+    return _replace_blocks(md, keeps_captions=False)
+
+
+def with_captions_only(md: str) -> str:
+    """``without_picture_blocks``, each caption kept as a paragraph of its own that begins with ``CAPTION_MARK``."""
+    return _replace_blocks(md, keeps_captions=True)
+
+
+def hold_pictures(md: str) -> str:
+    """``md`` with each picture replaced by ``PICTURE_HOLD`` and the citations in it, line for line.
+
+    Nothing a picture says is then read as a quotation, and its citations count as before.
+    """
+    masked = _masked_lines(md)
+    lines = md.split("\n")
+    for i, found in enumerate(_by_line(md, masked, obsidian=True)):
+        for picture in reversed(found):
+            cited = dict.fromkeys(c.raw for c in parse(masked[i][picture.start : picture.end]))
+            lines[i] = lines[i][: picture.start] + "".join([PICTURE_HOLD, *cited]) + lines[i][picture.end :]
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------- what the gate says
 
 _ADDRESS_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:|//")

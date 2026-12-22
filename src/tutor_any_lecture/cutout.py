@@ -38,7 +38,7 @@ def _page(unit: Path, n: int) -> Page:
 
 
 def _read_picture(file: Path):
-    """(the picture as RGB, its transparent parts laid on white; whether it is a JPEG), or None when it cannot be read."""
+    """(the picture as RGB, transparent parts laid on white; whether it is a JPEG), or None when it cannot be read."""
     from PIL import Image
 
     # Pillow raises many unrelated types on a bad file (UnidentifiedImageError, SyntaxError, OSError, ...).

@@ -513,8 +513,9 @@ def test_pages_that_are_pictures_warn_in_runs(tmp_path):
         "slides 2-3 are not yet transcribed: their pictures are missing, so read pages 2 to 3 of the slide PDF, "
         "then give each page its text with slides text")
     assert coverage("mixed", {2: {}, 3: {"image": None}}) == warns(one.format(2), no_picture.format(3))
-    assert coverage("read", {2: {"words_in_picture": None}, 3: {"words_in_picture": None}}) == {
-        "name": "coverage", "status": "PASS", "details": []}
+    # Read by now, they wait no longer; the section that cites slide 2 is asked for its picture instead.
+    assert coverage("read", {2: {"words_in_picture": None}, 3: {"words_in_picture": None}}) == warns(
+        "section 'Interest on interest' rests on slide 2, which holds a picture, and shows none")
     # A blank page of a PDF has a picture too, and waits for nothing.
     assert coverage("blank", {2: {"text": "", "has_picture": None, "words_in_picture": None}})["status"] == "PASS"
     # The FAIL comes first, and the runs follow by n, whatever the numbers on the slides.
@@ -1103,3 +1104,121 @@ def test_pictures_stand_under_structure(tmp_path):
         f"picture_text: line {line}: the picture figures/growth.png has no caption; "
         "put it on a line of its own and below it a line in italics with a citation",
     ]
+
+
+def test_a_caption_is_cited_and_not_measured(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    paths = UnitPaths(u)
+    (u / "figures").mkdir()
+    (u / "figures" / "growth.png").write_bytes(b"not looked at")
+    note = paths.explanation.read_text(encoding="utf-8")
+    before = run_verify(u)
+    first = "How often the bank adds interest matters"
+
+    def verified(block, text=note):
+        """verify.json with ``block`` above the paragraph on how often interest is added."""
+        paths.explanation.write_text(text.replace(first, f"{block}\n\n{first}", 1), encoding="utf-8", newline="\n")
+        return run_verify(u)
+
+    picture = "![Growth of a deposit](figures/growth.png)"
+    r = verified(f"{picture}\n\n*The Monte Carlo line ends 45% higher (slide 1).*")
+    assert r == before
+    r = verified(f"{picture}\n\n*The line ends higher (slide 9).*")
+    assert entry(r, "citations")["details"] == ["slide 9 > 3"]
+    without = note.replace("- slide 3\n", "")
+    assert entry(verified(f"{picture}\n\n*The line ends higher (slide 1).*", without), "coverage")["status"] == "FAIL"
+    assert entry(verified(f"{picture}\n\n*The line ends higher (slide 3).*", without), "coverage")["status"] == "PASS"
+    r = verified(f'{picture}\n\n*It shows "a rate that nobody ever quoted" (slide 1).*')
+    assert entry(r, "citations")["status"] == "FAIL"
+    assert quote_source_details(r) == [
+        "quote 'a rate that nobody ever quoted' cited (slide 1) is not in the transcript or the slides"]
+
+    invented = '"a rate that nobody ever quoted"'
+    described = f"![Growth, {invented}](figures/growth.png {invented})"
+    html = f"<img src=\"figures/growth.png\" alt='Growth, {invented}, over a long time'>"
+    for block in (
+        f"{described}\n*The line ends higher (slide 1).*", f"It grows {described} fast (slide 1).",
+        f"{html}\n*The line ends higher (slide 1).*", f"It grows {html} fast (slide 1).",
+    ):
+        assert entry(verified(block), "citations") == entry(before, "citations"), block
+
+
+# ---- a section that shows no picture ----
+
+
+def picture_unit(tmp_path, name):
+    """Local helper: the ok unit, every page with a picture in a file."""
+    u = copy_fixture("ok", tmp_path / name)
+    for n in (1, 2, 3):
+        change_page(u, n, has_picture=True, image=f"page-{n:03d}.png")
+    return u
+
+
+def test_a_section_that_shows_no_picture_warns(tmp_path):
+    def coverage(name, change=lambda u: None):
+        u = picture_unit(tmp_path, name)
+        change(u)
+        return entry(run_verify(u), "coverage")
+
+    def warns(*details):
+        return {"name": "coverage", "status": "WARN", "details": list(details)}
+
+    passes = {"name": "coverage", "status": "PASS", "details": []}
+    both = "section 'Interest on interest' rests on slides 1–2, which hold a picture, and shows none"
+    one = "section 'Interest on interest' rests on slide 1, which holds a picture, and shows none"
+    assert coverage("both") == warns(both)
+    # Digits count, spaces and signs do not.
+    assert coverage("200", lambda u: change_page(u, 2, text="a1 " * 100)) == warns(one)
+    assert coverage("199", lambda u: change_page(u, 2, text="a1 " * 99 + "a - (+)")) == warns(both)
+
+    def waits(u):
+        change_page(u, 2, words_in_picture=True, text="ii")
+
+    def given(u):
+        waits(u)
+        text = tmp_path / "page-2.txt"
+        text.write_text("a" * 50 + "\n", encoding="utf-8", newline="\n")
+        assert main(["slides", "text", "--unit", str(u), "--page", "2", "--file", str(text)]) == 0
+
+    not_yet = "slide 2 is not yet transcribed: read sources/slides/page-002.png, then run slides text --page 2"
+    assert coverage("waits", waits) == warns(not_yet, one)
+    assert coverage("given", given) == warns(both)
+
+    def shows(u, picture="![](nowhere.png)"):
+        replace_in_note(u, "The lecturer sums this up", f"{picture} The lecturer sums this up")
+
+    def every_page(**changes):
+        return lambda u: [change_page(u, n, **changes) for n in (1, 2, 3)]
+
+    def no_image(u):
+        path = UnitPaths(u).pages
+        _write_json(path, [{**p, "image": None} for p in _read_json(path)])
+
+    assert coverage("shows", shows) == passes
+    assert coverage("embed", lambda u: shows(u, "![[figures/a.png]]")) == warns(both)  # no picture in Markdown
+    assert coverage("no_image", no_image) == passes
+    assert coverage("no_key", every_page(has_picture=None)) == passes
+    assert coverage("listed", lambda u: replace_in_note(u, "- slide 3\n", "- slides 1–3\n")) == passes
+    assert coverage("same_number", lambda u: (
+        change_page(u, 1, has_picture=None), change_page(u, 3, label="2"))) == warns(
+        "section 'Interest on interest' rests on slide 2, which holds a picture, and shows none")
+    # A slide that is neither cited nor listed still fails, and its line comes first.
+    assert coverage("fails", lambda u: replace_in_note(u, "- slide 3\n", "")) == {
+        "name": "coverage", "status": "FAIL",
+        "details": ["slide 3 is neither cited nor listed in the not-covered section", both]}
+
+
+def test_every_section_answers_for_its_own_pages(tmp_path):
+    u = picture_unit(tmp_path, "sections")
+    pages = _read_json(UnitPaths(u).pages)
+    _write_json(UnitPaths(u).pages, [{**pages[0], "n": n, "label": str(n)} for n in range(1, 13)])
+    long = "A heading that is far too long to be printed whole in one line of the report"
+    append_to_note(u, "\n".join([
+        "", "## Shown", "*(slides 4–5)*", "", "`# no heading`", "![A chart](figures/a.png)", "",
+        f"## {long}", "*(slides 7–9, 0:10)*", "", "Text (slide 3, 0:42) and (slides 12–11).", "",
+        "```", "## No heading", "![A chart](figures/a.png)", "```", "",
+        "<!-- tal:check -->", "1. Why? <details><summary>Answer</summary>So (slide 6).</details>", "<!-- /tal:check -->",
+        "# The end", "", "Text (slide 10).", ""]))
+    assert [d for d in entry(run_verify(u), "coverage")["details"] if d.startswith("section ")] == [
+        "section 'Interest on interest' rests on slides 1–2, which hold a picture, and shows none",
+        f"section '{long[:59]}…' rests on slides 7–9, 11–12, which hold a picture, and shows none"]
