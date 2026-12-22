@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from conftest import fx
-from tutor_any_lecture import headless, render_assets, sheet
+from tutor_any_lecture import citations, headless, render_assets, sheet
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.palette import load_palette
 from tutor_any_lecture.unit import UnitPaths
@@ -322,13 +322,34 @@ def test_page_css_keeps_the_note_margin(build):
     assert "right: var(--margin);" in line and "border-left: 0.3mm solid var(--rule);" in line
 
 
+EXAMPLE = Path(__file__).resolve().parents[1] / "skills" / "handwritten-notes-pdf" / "examples" / "review-sheet.md"
+
+
+def test_example_sheet_keeps_its_answers_secret(build):
+    text = EXAMPLE.read_text(encoding="utf-8")
+    _, answers = build(text)
+    rest = text
+    for answer in answers:
+        assert f"[[{answer}]]" in rest, answer
+        rest = rest.replace(f"[[{answer}]]", "[[]]", 1)
+    assert len([answer for answer in answers if len(answer) >= 3]) >= 3
+    assert [answer for answer in answers if len(answer) >= 3 and answer.casefold() in rest.casefold()] == []
+
+
+def test_example_sheet_cites_what_its_note_cites():
+    def cited(path):
+        return {(c.kind, c.start, c.end) for c in citations.parse(path.read_text(encoding="utf-8"))}
+
+    note = Path(sheet.__file__).parent / "data" / "sample" / "explanation.md"
+    assert cited(EXAMPLE) and cited(EXAMPLE) - cited(note) == set()
+
+
 def test_companion_example_validates(tmp_path, assets):
-    example = Path(__file__).resolve().parents[1] / "skills" / "handwritten-notes-pdf" / "examples" / "review-sheet.md"
     unit = tmp_path / "unit"
     unit.mkdir()
-    shutil.copy(example, unit / "review-sheet.md")
+    shutil.copy(EXAMPLE, unit / "review-sheet.md")
     assert [(r.name, r.status) for r in sheet.validate_unit(unit)] == [("markup", "PASS"), ("highlights", "PASS")]
-    text = example.read_text(encoding="utf-8")
+    text = EXAMPLE.read_text(encoding="utf-8")
     page, answers = sheet.build_html(text, cloze=True, palette=load_palette(), assets=assets, lang="en")
     assert len(answers) >= 3
     in_formulas = re.findall(r"\$[^$\n]*\[\[(.+?)\]\][^$\n]*\$", text)
