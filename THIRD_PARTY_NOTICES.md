@@ -2,7 +2,7 @@
 
 This project includes material adapted from the following third-party work.
 
-`map render` and `sheet render` download the libraries and fonts below at first use; they are not part of the repository or the package.
+`map render`, `sheet render` and `handout render` download the libraries and fonts below at first use; they are not part of the repository or the package.
 
 ## anki-card-forge
 
@@ -142,7 +142,7 @@ SOFTWARE.
   - https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/fonts/KaTeX_Size3-Regular.woff2
   - https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/fonts/KaTeX_Size4-Regular.woff2
   - https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/fonts/KaTeX_Typewriter-Regular.woff2
-- Used in: the review sheet (tutor-any-lecture sheet render); downloaded once into the configuration folder, not shipped with this project.
+- Used in: the review sheet (tutor-any-lecture sheet render) and the handout (tutor-any-lecture handout render); downloaded once into the configuration folder, not shipped with this project.
 - License: MIT License
 
 ```
@@ -203,11 +203,135 @@ https://openfontlicense.org
 - Source: https://github.com/google/fonts/tree/main/ofl/nanumpenscript
 - Fetched from:
   - https://cdn.jsdelivr.net/npm/@fontsource/nanum-pen-script@5.2.5/files/nanum-pen-script-latin-400-normal.woff2
-- Used in: the review sheet (tutor-any-lecture sheet render); downloaded once into the configuration folder, not shipped with this project.
+- Used in: the review sheet (tutor-any-lecture sheet render) and the handout (tutor-any-lecture handout render); downloaded once into the configuration folder, not shipped with this project.
 - License: SIL Open Font License 1.1
 
 ```
 Copyright (c) 2010, NHN Corporation (http://www.nhncorp.com), with Reserved Font Name Nanum, Naver Nanum, NanumGothic, Naver NanumGothic, NanumMyeongjo, Naver NanumMyeongjo, NanumBrush, Naver NanumBrush, NanumPen, Naver NanumPen.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+https://openfontlicense.org
+```
+
+## Literata
+
+- Source: https://github.com/google/fonts/tree/main/ofl/literata
+- Fetched from:
+  - https://cdn.jsdelivr.net/npm/@fontsource/literata@5.3.1/files/literata-latin-400-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/literata@5.3.1/files/literata-latin-400-italic.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/literata@5.3.1/files/literata-latin-600-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/literata@5.3.1/files/literata-latin-ext-400-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/literata@5.3.1/files/literata-latin-ext-400-italic.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/literata@5.3.1/files/literata-latin-ext-600-normal.woff2
+- Used in: the handout (tutor-any-lecture handout render); downloaded once into the configuration folder, not shipped with this project.
+- License: SIL Open Font License 1.1
+
+```
+Copyright 2017 The Literata Project Authors (https://github.com/googlefonts/literata)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+https://openfontlicense.org
+```
+
+## Instrument Sans
+
+- Source: https://github.com/google/fonts/tree/main/ofl/instrumentsans
+- Fetched from:
+  - https://cdn.jsdelivr.net/npm/@fontsource/instrument-sans@5.3.1/files/instrument-sans-latin-400-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/instrument-sans@5.3.1/files/instrument-sans-latin-600-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/instrument-sans@5.3.1/files/instrument-sans-latin-ext-400-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/instrument-sans@5.3.1/files/instrument-sans-latin-ext-600-normal.woff2
+- Used in: the handout (tutor-any-lecture handout render); downloaded once into the configuration folder, not shipped with this project.
+- License: SIL Open Font License 1.1
+
+```
+Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+https://openfontlicense.org
+```
+
+## Libertinus Serif
+
+- Source: https://github.com/google/fonts/tree/main/ofl/libertinusserif
+- Fetched from:
+  - https://cdn.jsdelivr.net/npm/@fontsource/libertinus-serif@5.3.1/files/libertinus-serif-latin-400-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/libertinus-serif@5.3.1/files/libertinus-serif-latin-400-italic.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/libertinus-serif@5.3.1/files/libertinus-serif-latin-600-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/libertinus-serif@5.3.1/files/libertinus-serif-latin-ext-400-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/libertinus-serif@5.3.1/files/libertinus-serif-latin-ext-400-italic.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/libertinus-serif@5.3.1/files/libertinus-serif-latin-ext-600-normal.woff2
+- Used in: the handout (tutor-any-lecture handout render); downloaded once into the configuration folder, not shipped with this project.
+- License: SIL Open Font License 1.1
+
+```
+Copyright 2025 The Libertinus Serif Project Authors (https://github.com/googlefonts/libertinus)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+https://openfontlicense.org
+```
+
+## Fira Sans
+
+- Source: https://github.com/google/fonts/tree/main/ofl/firasans
+- Fetched from:
+  - https://cdn.jsdelivr.net/npm/@fontsource/fira-sans@5.3.1/files/fira-sans-latin-400-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/fira-sans@5.3.1/files/fira-sans-latin-600-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/fira-sans@5.3.1/files/fira-sans-latin-ext-400-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/fira-sans@5.3.1/files/fira-sans-latin-ext-600-normal.woff2
+- Used in: the handout (tutor-any-lecture handout render); downloaded once into the configuration folder, not shipped with this project.
+- License: SIL Open Font License 1.1
+
+```
+Copyright (c) 2012-2015, The Mozilla Foundation and Telefonica S.A.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+https://openfontlicense.org
+```
+
+## Fira Mono
+
+- Source: https://github.com/google/fonts/tree/main/ofl/firamono
+- Fetched from:
+  - https://cdn.jsdelivr.net/npm/@fontsource/fira-mono@5.3.1/files/fira-mono-latin-400-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/fira-mono@5.3.1/files/fira-mono-latin-ext-400-normal.woff2
+- Used in: the handout (tutor-any-lecture handout render); downloaded once into the configuration folder, not shipped with this project.
+- License: SIL Open Font License 1.1
+
+```
+Copyright (c) 2012-2013, The Mozilla Corporation and Telefonica S.A.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+https://openfontlicense.org
+```
+
+## Noto Serif SC
+
+- Source: https://github.com/google/fonts/tree/main/ofl/notoserifsc
+- Fetched from:
+  - https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5.3.2/files/noto-serif-sc-chinese-simplified-400-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5.3.2/files/noto-serif-sc-chinese-simplified-600-normal.woff2
+- Used in: the handout (tutor-any-lecture handout render); downloaded once into the configuration folder, not shipped with this project.
+- License: SIL Open Font License 1.1
+
+```
+(c) 2017-2024 Adobe (http://www.adobe.com/).
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+https://openfontlicense.org
+```
+
+## Noto Sans SC
+
+- Source: https://github.com/google/fonts/tree/main/ofl/notosanssc
+- Fetched from:
+  - https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-sc@5.3.2/files/noto-sans-sc-chinese-simplified-400-normal.woff2
+  - https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-sc@5.3.2/files/noto-sans-sc-chinese-simplified-600-normal.woff2
+- Used in: the handout (tutor-any-lecture handout render); downloaded once into the configuration folder, not shipped with this project.
+- License: SIL Open Font License 1.1
+
+```
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 https://openfontlicense.org

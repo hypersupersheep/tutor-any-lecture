@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from tutor_any_lecture import doctor, headless, render_assets
+from tutor_any_lecture.handout_page import HANDOUT_FONTS
 from tutor_any_lecture.render_assets import Asset, AssetUnavailable, cache_dir, ensure, load_manifest
 from tutor_any_lecture.sheet import SHEET_ASSETS
 
@@ -36,7 +37,7 @@ BODIES = {
 
 def test_repository_manifest_pins_every_asset():
     assets = load_manifest()
-    assert [a.name for a in assets] == ["react", "react-dom", "excalidraw", *SHEET_ASSETS]
+    assert [a.name for a in assets] == ["react", "react-dom", "excalidraw", *SHEET_ASSETS, *HANDOUT_FONTS]
     first = assets[:3]
     assert [(a.name, a.file, a.url, a.sha256) for a in first] == PINNED
     assert [a.project for a in first] == ["React", "React DOM", "Excalidraw"]

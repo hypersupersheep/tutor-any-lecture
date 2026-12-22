@@ -231,6 +231,214 @@
       "sha256": "899aa0335c147f0574f17a09fce2e301179cb0232bc96e17feded9d1a06ad5aa",
       "licence": "OFL-1.1",
       "project": "Nanum Pen Script"
+    },
+    {
+      "name": "fonts/Literata-Regular-latin.woff2",
+      "file": "fonts/Literata-Regular-latin.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/literata@5.3.1/files/literata-latin-400-normal.woff2",
+      "sha256": "a60c193b55766b68b922e2327e15c2d8c145532f283a27c3411b9c47a8583d18",
+      "licence": "OFL-1.1",
+      "project": "Literata"
+    },
+    {
+      "name": "fonts/Literata-Italic-latin.woff2",
+      "file": "fonts/Literata-Italic-latin.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/literata@5.3.1/files/literata-latin-400-italic.woff2",
+      "sha256": "1e98bfbbb4eb8177b9c21b3fd526e1118c4835d21ff870c0d1c25b1ef4409fba",
+      "licence": "OFL-1.1",
+      "project": "Literata"
+    },
+    {
+      "name": "fonts/Literata-SemiBold-latin.woff2",
+      "file": "fonts/Literata-SemiBold-latin.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/literata@5.3.1/files/literata-latin-600-normal.woff2",
+      "sha256": "99284fd89c86b8c58e921f42e05a42dae1add53e797b80d82165778b932bf924",
+      "licence": "OFL-1.1",
+      "project": "Literata"
+    },
+    {
+      "name": "fonts/InstrumentSans-Regular-latin.woff2",
+      "file": "fonts/InstrumentSans-Regular-latin.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/instrument-sans@5.3.1/files/instrument-sans-latin-400-normal.woff2",
+      "sha256": "9a91efaa3599a6ef01b2f49e9ec670e3a2f39baeef09c73198f1052cf3bb0850",
+      "licence": "OFL-1.1",
+      "project": "Instrument Sans"
+    },
+    {
+      "name": "fonts/InstrumentSans-SemiBold-latin.woff2",
+      "file": "fonts/InstrumentSans-SemiBold-latin.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/instrument-sans@5.3.1/files/instrument-sans-latin-600-normal.woff2",
+      "sha256": "efb770916eda95a0e31d80cccde9651d4e8617010b21220e9f227c4820d675da",
+      "licence": "OFL-1.1",
+      "project": "Instrument Sans"
+    },
+    {
+      "name": "fonts/LibertinusSerif-Regular-latin.woff2",
+      "file": "fonts/LibertinusSerif-Regular-latin.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/libertinus-serif@5.3.1/files/libertinus-serif-latin-400-normal.woff2",
+      "sha256": "c73c9f3bdcf684302a5cff996cf0b223e2512d82c62719143937c3fcf7cea124",
+      "licence": "OFL-1.1",
+      "project": "Libertinus Serif"
+    },
+    {
+      "name": "fonts/LibertinusSerif-Italic-latin.woff2",
+      "file": "fonts/LibertinusSerif-Italic-latin.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/libertinus-serif@5.3.1/files/libertinus-serif-latin-400-italic.woff2",
+      "sha256": "06c648daac4d779e4e19489a7ec3822abe22e91db27c241e362d27b2b575b422",
+      "licence": "OFL-1.1",
+      "project": "Libertinus Serif"
+    },
+    {
+      "name": "fonts/LibertinusSerif-SemiBold-latin.woff2",
+      "file": "fonts/LibertinusSerif-SemiBold-latin.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/libertinus-serif@5.3.1/files/libertinus-serif-latin-600-normal.woff2",
+      "sha256": "9f6e3162279fa60355a70db85b06383986cf05b2dcb72f9b677887aba02239f9",
+      "licence": "OFL-1.1",
+      "project": "Libertinus Serif"
+    },
+    {
+      "name": "fonts/FiraSans-Regular-latin.woff2",
+      "file": "fonts/FiraSans-Regular-latin.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/fira-sans@5.3.1/files/fira-sans-latin-400-normal.woff2",
+      "sha256": "3e38d8c01fe97529fbf0a086bf958d724b723ca7fc8be77b4ba5745f6259b6ca",
+      "licence": "OFL-1.1",
+      "project": "Fira Sans"
+    },
+    {
+      "name": "fonts/FiraSans-SemiBold-latin.woff2",
+      "file": "fonts/FiraSans-SemiBold-latin.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/fira-sans@5.3.1/files/fira-sans-latin-600-normal.woff2",
+      "sha256": "55e09735e30d8492afac5d59ac433c6b367bb7dd00c46e157cfe95c9fb29e833",
+      "licence": "OFL-1.1",
+      "project": "Fira Sans"
+    },
+    {
+      "name": "fonts/NotoSerifSC-Regular-chinese-simplified.woff2",
+      "file": "fonts/NotoSerifSC-Regular-chinese-simplified.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5.3.2/files/noto-serif-sc-chinese-simplified-400-normal.woff2",
+      "sha256": "0d5a3fd4981d7cc03ad357775de336b27d41394158d52c7bdda1ab2c68fa1845",
+      "licence": "OFL-1.1",
+      "project": "Noto Serif SC"
+    },
+    {
+      "name": "fonts/NotoSerifSC-SemiBold-chinese-simplified.woff2",
+      "file": "fonts/NotoSerifSC-SemiBold-chinese-simplified.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5.3.2/files/noto-serif-sc-chinese-simplified-600-normal.woff2",
+      "sha256": "063c8eef776c5193b502bbf6a51c99042d573d4b9899f37bb1bab1c976e8135d",
+      "licence": "OFL-1.1",
+      "project": "Noto Serif SC"
+    },
+    {
+      "name": "fonts/NotoSansSC-Regular-chinese-simplified.woff2",
+      "file": "fonts/NotoSansSC-Regular-chinese-simplified.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-sc@5.3.2/files/noto-sans-sc-chinese-simplified-400-normal.woff2",
+      "sha256": "95e3633b6a98f764ba3adfb54504a0cd4799328c009adf9081d6c1850f9c4c78",
+      "licence": "OFL-1.1",
+      "project": "Noto Sans SC"
+    },
+    {
+      "name": "fonts/NotoSansSC-SemiBold-chinese-simplified.woff2",
+      "file": "fonts/NotoSansSC-SemiBold-chinese-simplified.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-sc@5.3.2/files/noto-sans-sc-chinese-simplified-600-normal.woff2",
+      "sha256": "578fb41a3dc2817b703611ad94b5c27dac96a3907c9d6b843c513217b562e1a2",
+      "licence": "OFL-1.1",
+      "project": "Noto Sans SC"
+    },
+    {
+      "name": "fonts/FiraMono-Regular-latin.woff2",
+      "file": "fonts/FiraMono-Regular-latin.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/fira-mono@5.3.1/files/fira-mono-latin-400-normal.woff2",
+      "sha256": "8d1e753569ea7964a3beacda126450f8469b70c14c161ae8062cf4c12835e947",
+      "licence": "OFL-1.1",
+      "project": "Fira Mono"
+    },
+    {
+      "name": "fonts/Literata-Regular-latin-ext.woff2",
+      "file": "fonts/Literata-Regular-latin-ext.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/literata@5.3.1/files/literata-latin-ext-400-normal.woff2",
+      "sha256": "726e1239ef9ece4c26f06475f1d35419932e8b0ce0084451110a739dd36c7a14",
+      "licence": "OFL-1.1",
+      "project": "Literata"
+    },
+    {
+      "name": "fonts/Literata-Italic-latin-ext.woff2",
+      "file": "fonts/Literata-Italic-latin-ext.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/literata@5.3.1/files/literata-latin-ext-400-italic.woff2",
+      "sha256": "3c5b9d0314198a54521c8ad5e418f608d6b1ed20d576f93bcbb7a498889b0083",
+      "licence": "OFL-1.1",
+      "project": "Literata"
+    },
+    {
+      "name": "fonts/Literata-SemiBold-latin-ext.woff2",
+      "file": "fonts/Literata-SemiBold-latin-ext.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/literata@5.3.1/files/literata-latin-ext-600-normal.woff2",
+      "sha256": "8f67d8ebdfa30295bde19ae79833e600b981a455a2be5a7ad55b2d1298ec3806",
+      "licence": "OFL-1.1",
+      "project": "Literata"
+    },
+    {
+      "name": "fonts/InstrumentSans-Regular-latin-ext.woff2",
+      "file": "fonts/InstrumentSans-Regular-latin-ext.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/instrument-sans@5.3.1/files/instrument-sans-latin-ext-400-normal.woff2",
+      "sha256": "a7bedd76b981e6cc8dd4cf918d7d22f4a1833af2f337798b317030e9e1d9b615",
+      "licence": "OFL-1.1",
+      "project": "Instrument Sans"
+    },
+    {
+      "name": "fonts/InstrumentSans-SemiBold-latin-ext.woff2",
+      "file": "fonts/InstrumentSans-SemiBold-latin-ext.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/instrument-sans@5.3.1/files/instrument-sans-latin-ext-600-normal.woff2",
+      "sha256": "ed2412451550a2da085eb856e0d0277a84a6194ac237a953e6e2c9d690ee10e4",
+      "licence": "OFL-1.1",
+      "project": "Instrument Sans"
+    },
+    {
+      "name": "fonts/LibertinusSerif-Regular-latin-ext.woff2",
+      "file": "fonts/LibertinusSerif-Regular-latin-ext.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/libertinus-serif@5.3.1/files/libertinus-serif-latin-ext-400-normal.woff2",
+      "sha256": "a5bddc06e14350cf84f83c0b3d2b8774020863e62fa0e09ea02f47eac55d8c8f",
+      "licence": "OFL-1.1",
+      "project": "Libertinus Serif"
+    },
+    {
+      "name": "fonts/LibertinusSerif-Italic-latin-ext.woff2",
+      "file": "fonts/LibertinusSerif-Italic-latin-ext.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/libertinus-serif@5.3.1/files/libertinus-serif-latin-ext-400-italic.woff2",
+      "sha256": "835696335df9165a4d72104dad6a222009473f9c308c753138a5ca3e0de85e0c",
+      "licence": "OFL-1.1",
+      "project": "Libertinus Serif"
+    },
+    {
+      "name": "fonts/LibertinusSerif-SemiBold-latin-ext.woff2",
+      "file": "fonts/LibertinusSerif-SemiBold-latin-ext.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/libertinus-serif@5.3.1/files/libertinus-serif-latin-ext-600-normal.woff2",
+      "sha256": "21677c53b59193dd745d3839a560cbfac93ef5e83b27c7d6e169becc87ba82d7",
+      "licence": "OFL-1.1",
+      "project": "Libertinus Serif"
+    },
+    {
+      "name": "fonts/FiraSans-Regular-latin-ext.woff2",
+      "file": "fonts/FiraSans-Regular-latin-ext.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/fira-sans@5.3.1/files/fira-sans-latin-ext-400-normal.woff2",
+      "sha256": "ed4d0b738d93612b44310bf3f2993d2ce220da28f064c2cdda37b2fcbc23662c",
+      "licence": "OFL-1.1",
+      "project": "Fira Sans"
+    },
+    {
+      "name": "fonts/FiraSans-SemiBold-latin-ext.woff2",
+      "file": "fonts/FiraSans-SemiBold-latin-ext.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/fira-sans@5.3.1/files/fira-sans-latin-ext-600-normal.woff2",
+      "sha256": "8d1b17f77319ceb145549c9489dedc66b117ac2124cd72d0a4559ada43022510",
+      "licence": "OFL-1.1",
+      "project": "Fira Sans"
+    },
+    {
+      "name": "fonts/FiraMono-Regular-latin-ext.woff2",
+      "file": "fonts/FiraMono-Regular-latin-ext.woff2",
+      "url": "https://cdn.jsdelivr.net/npm/@fontsource/fira-mono@5.3.1/files/fira-mono-latin-ext-400-normal.woff2",
+      "sha256": "2302dbfa497c556e4fb09fd59ec174f2615602db1c278fc72861479d2bedf2c9",
+      "licence": "OFL-1.1",
+      "project": "Fira Mono"
     }
   ]
 }
