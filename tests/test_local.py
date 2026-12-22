@@ -753,7 +753,7 @@ texts = [
     "m0 0l100 0 100 100",
 ]
 kept = [s.text for s in _clean_ass([Segment(0.0, 1.0, t) for t in texts])]
-assert kept == texts[:3], kept
+assert kept == ["Hello", *texts[1:3]], kept
 """
 
 
@@ -761,6 +761,81 @@ def test_clean_ass_is_fast_on_long_number_runs():
     # A cue mixing a drawing with text must not make the drawing check backtrack
     # exponentially. Run in a child so a regression fails on the timeout, not by hanging.
     subprocess.run([sys.executable, "-c", _ASS_CHECK], check=True, timeout=20)
+
+
+DRAWING = "m 0 0 l 100 0 100 100 0 100"
+
+
+def cleaned(text):
+    """Local helper: what ``_clean_ass`` leaves of one cue; None when the cue is dropped."""
+    kept = local._clean_ass([Segment(0.0, 1.0, text)])
+    return kept[0].text if kept else None
+
+
+@pytest.mark.parametrize("text", [
+    "m 0 0", DRAWING, "m0 0l100 0 100 100", "m 0 0 s 100 0 100 100 0 100 c m 20 20 l 30 20 30 30",
+    f"{DRAWING} c", "m 0 0 l 100 0 100 100 b 10.5 -3 20 0 30 0 c", "m 0 0 5 5 l 100 0",
+])
+def test_clean_ass_drops_a_cue_that_is_only_a_drawing(text):
+    assert cleaned(text) is None
+
+
+@pytest.mark.parametrize("text", [
+    "42", "2024", "3.14", "1 000 000", "-5", "p 5", "s 1", "m 5", "m 3 5 apples",
+])
+def test_clean_ass_keeps_numbers_and_single_letters(text):
+    assert cleaned(text) == text
+
+
+@pytest.mark.parametrize("text, left", [
+    (f"{DRAWING}Welcome to the lecture.", "Welcome to the lecture."),
+    (f"{DRAWING} the next word", "the next word"),
+    (f"Words first{DRAWING}", "Words first"),
+    (f"Words first {DRAWING}", "Words first"),
+    (f"{DRAWING} 2 apples", "2 apples"),
+    (f"{DRAWING} c is the constant", "c is the constant"),
+    (f"{DRAWING}. Welcome", ". Welcome"),
+    (f"One{DRAWING}two {DRAWING} c m 5 5 l 6 6 three", "One two three"),
+])
+def test_clean_ass_cuts_a_drawing_out_of_a_cue(text, left):
+    assert cleaned(text) == left
+
+
+def test_a_real_ass_track_loses_its_drawings_and_keeps_its_numbers(tmp_path):
+    ass = tmp_path / "subs.ass"
+    ass.write_text(
+        "[Script Info]\nScriptType: v4.00+\n\n[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        "Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,{\\p1}" + DRAWING + "{\\p0}Welcome.\n"
+        "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,42\n",
+        encoding="utf-8", newline="\n",
+    )
+    segments = local._clean_ass(local.parse_vtt(local.subtitle_vtt(ass, 0)))
+    assert [s.text for s in segments] == ["Welcome.", "42"]
+
+
+@pytest.mark.parametrize("tag, language", [
+    ("eng", "en"), ("ENG", "en"), ("chi", "zh"), ("zho", "zh"), ("yue", "yue"), ("en-GB", "en-GB"),
+    ("und", None), (None, None),
+])
+def test_source_takes_the_language_tag_of_the_track(monkeypatch, tmp_path, tag, language):
+    src = make_tone(tmp_path / "课程 资料")
+    unit = tmp_path / "课程 资料" / "第1周"
+    monkeypatch.setattr(local, "media_streams", lambda path: [
+        Stream(0, "audio", "pcm_s16le", "fre", False),
+        Stream(1, "subtitle", "subrip", tag, False),
+    ])
+    record_vtt(monkeypatch, {1: "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nhello there\n"})
+    assert acquire_local(src, unit, Profile(), False).ok
+    assert json.loads(UnitPaths(unit).source.read_text(encoding="utf-8"))["lecture_language"] == language
+
+
+def test_language_codes_are_the_two_letter_forms_of_iso_639_2():
+    codes = local._TWO_LETTER_CODES
+    assert len(codes) == 204  # 184 languages, 20 of them with a second, bibliographic code
+    assert len(set(codes.values())) == 184
+    assert all(len(three) == 3 and len(two) == 2 for three, two in codes.items())
+    assert [codes[c] for c in ("deu", "ger", "fas", "per", "spa", "jpn")] == ["de", "de", "fa", "fa", "es", "ja"]
 
 
 def test_local_reads_no_track_from_a_file_without_audio_or_video(monkeypatch, tmp_path):

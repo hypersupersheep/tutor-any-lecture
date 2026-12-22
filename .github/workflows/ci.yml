@@ -24,7 +24,7 @@ jobs:
       - name: Install
         run: uv pip install --system -e .[dev]
       - name: Tests
-        run: python -m pytest -q -m "not slow"
+        run: python -m pytest -q -rs --durations=10 -m "not slow"
       - name: Selftest
         run: tutor-any-lecture selftest
       - name: Doctor (POSIX)

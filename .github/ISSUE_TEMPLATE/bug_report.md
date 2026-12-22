@@ -30,6 +30,7 @@ The output of `tutor-any-lecture doctor --json` (add `--skill <skill folder>` if
 
 ## System
 
+- Version (`tutor-any-lecture --version`):
 - OS and version:
 - Agent and version:
 - Install route (A `npx skills add`, B Claude Code plugin, C ask your agent, D Claude.ai upload):

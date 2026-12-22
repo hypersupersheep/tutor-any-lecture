@@ -20,6 +20,8 @@ import threading
 from datetime import date
 from pathlib import Path
 
+from . import __version__
+
 EXIT_OK = 0       # PASS or WARN, healthy transcript, doctor ready
 EXIT_FAIL = 1     # a check failed
 EXIT_USAGE = 2    # usage error, "not implemented" stub
@@ -906,6 +908,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="tutor-any-lecture",
         description="Turn any lecture video, recording or slide deck into a tutor.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}",
+                        help="print the version and exit")
     sub = parser.add_subparsers(dest="command", required=True)
 
     profile = sub.add_parser("profile", help="show or change your profile")
@@ -1108,11 +1112,11 @@ def build_parser() -> argparse.ArgumentParser:
     mm.set_defaults(func=_cmd_map_mermaid)
     mr = map_sub.add_parser("render", help="draw the map: an editable Excalidraw file and a PNG per view")
     mr.add_argument("--unit", type=_path, required=True, help="the unit folder")
-    mr.add_argument("--view", default=None,
-                    help="draw only this view, to map.excalidraw (default: every view, or the whole map without views)")
+    mr.add_argument("--view", default=None, help="draw one view, to map.excalidraw and map.png")
     mr.add_argument("--obsidian", action="store_true",
                     help="write the Obsidian form, .excalidraw.md, in place of .excalidraw")
-    mr.add_argument("--force", action="store_true", help="replace a drawing that already exists")
+    mr.add_argument("--force", action="store_true",
+                    help="replace a drawing or PNG that already exists, with any changes made to it")
     mr.add_argument("--no-png", action="store_true",
                     help="write the editable file only; needs no browser and no download")
     mr.set_defaults(func=_cmd_map_render)

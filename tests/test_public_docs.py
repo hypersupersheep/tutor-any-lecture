@@ -482,6 +482,7 @@ def test_governance_files_say_what_they_must():
         meta = front_matter(template)
         assert meta.get("name") and meta.get("about"), template.name
     assert "doctor --json" in read(BUG_TEMPLATE)
+    assert "- Version (`tutor-any-lecture --version`):" in read(BUG_TEMPLATE).splitlines()
     adapter = read(ADAPTER_TEMPLATE)
     headings = [line for line in read(ROOT / ADAPTER_TEMPLATE_DOC).splitlines() if line.startswith("## ")]
     assert len(headings) == 7

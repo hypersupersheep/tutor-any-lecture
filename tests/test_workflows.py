@@ -89,6 +89,12 @@ def test_ci_installs_without_uv_on_every_system():
     assert len([r for r in texts if "cli-path" in r and "venv" in r and "selftest" in r]) >= 2
 
 
+def test_ci_log_says_what_was_skipped_and_why():
+    (command,) = [run for run in runs(job("ci.yml", "test")) if "-m pytest" in run]
+    assert "-rs" in command.split()
+    assert command == 'python -m pytest -q -rs --durations=10 -m "not slow"'
+
+
 def test_ci_runs_the_readme_install_command():
     readme = job("ci.yml", "readme-install")
     assert_three_systems(readme)

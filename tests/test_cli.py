@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from tutor_any_lecture import cli
+from tutor_any_lecture import __version__, cli, doctor
 from tutor_any_lecture.cli import main
 
 
@@ -29,6 +29,29 @@ def test_cli_help_lists_groups(capsys):
         main(["--help"])
     out = capsys.readouterr().out
     assert all(g in out for g in ["doctor", "acquire", "verify", "progress", "cards", "items", "map", "selftest", "cite"])
+
+
+def test_version_option(tmp_cfg, monkeypatch, capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["--version"])
+    assert exc.value.code == 0
+    captured = capsys.readouterr()
+    assert captured.out == "tutor-any-lecture 2.0.0.dev0\n"
+    assert captured.err == ""
+    assert list(tmp_cfg.iterdir()) == []  # the configuration folder is left alone
+    monkeypatch.setattr(doctor, "run_doctor", lambda **_: {"ready": True, "checks": [], "version": __version__})
+    main(["doctor"])
+    assert capsys.readouterr().out.startswith(captured.out)  # doctor prints the same line first
+
+
+def test_map_render_help_names_both_files(capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["map", "render", "--help"])
+    assert exc.value.code == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "draw one view, to map.excalidraw and map.png" in out
+    assert "replace a drawing or PNG that already exists, with any changes made to it" in out
+    assert "write the Obsidian form, .excalidraw.md, in place of .excalidraw" in out
 
 
 def test_acquire_url_help_does_not_say_public(capsys):

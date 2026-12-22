@@ -210,7 +210,7 @@ def _embedded_track_into_unit(file: Path, duration: float | None, unit: Path) ->
         if not h.ok:
             continue
         paths = UnitPaths(unit).ensure()
-        # The track's language tag is not trusted as the lecture's language.
+        # Only source.json takes the track's language tag; the transcript states no language of its own.
         paths.transcript.write_text(Transcript(segments, None).to_json(), encoding="utf-8", newline="\n")
         SourceInfo(
             kind="local",
@@ -218,7 +218,7 @@ def _embedded_track_into_unit(file: Path, duration: float | None, unit: Path) ->
             url=None,
             platform=None,
             duration=duration,
-            lecture_language=None,
+            lecture_language=_bcp47(stream.language),
             acquisition="embedded",
             health=dataclasses.asdict(h),
             tool_versions={"tutor-any-lecture": __version__},
@@ -228,26 +228,53 @@ def _embedded_track_into_unit(file: Path, duration: float | None, unit: Path) ->
     return None
 
 
-# An ASS vector drawing ({\p1}m 0 0 l 100 0 …): its command letters and numbers only.
-# A number must end where its digits end ((?![.\d])), so a text splits into tokens in
-# one way only; without that, a failed match retries every split of every digit run
-# (exponential time on a cue such as "m 0 0 l 100 100 … Hello").
-_ASS_TOKEN = r"(?:[mnlbspc]|-?\d+(?:\.\d+)?(?![.\d]))"
-_ASS_DRAWING = re.compile(rf"{_ASS_TOKEN}(?:\s*{_ASS_TOKEN})*")
+# An ASS vector drawing ({\p1}m 0 0 l 100 0 …) as ffmpeg leaves it in a cue: a move, then at
+# least one more command, each with pairs of numbers. A "c" closes a shape: it belongs to the
+# drawing at the cue's end or right before the next command, and is a word anywhere else.
+# A number must end where its digits end, so a text splits into numbers in one way only;
+# without that, a failed match retries every split of every digit run (exponential time).
+_ASS_NUMBER = r"\s*-?[0-9]+(?:\.[0-9]+)?(?!\.?[0-9])"
+_ASS_PAIRS = rf"(?:{_ASS_NUMBER}{_ASS_NUMBER})+"
+_ASS_MOVES = re.compile(rf"m{_ASS_PAIRS}")
+_ASS_DRAWING = re.compile(rf"m{_ASS_PAIRS}(?:\s*(?:c\s*)?[mnlbsp]{_ASS_PAIRS})+(?:\s*c$)?")
 
 
 def _clean_ass(segments: list[Segment]) -> list[Segment]:
-    """An ASS/SSA track's cues as text: ``\\h`` (a hard space) becomes a space, and a cue
-    that is only a vector drawing is dropped. ffmpeg keeps both in its WebVTT output."""
+    """An ASS/SSA track's cues as text: ``\\h`` (a hard space) becomes a space and a vector
+    drawing is cut out, both of which ffmpeg keeps in its WebVTT output. A cue is dropped when
+    nothing is left of it, or when it only moves the pen (``m 0 0``)."""
     cleaned = []
     for s in segments:
         text = " ".join(s.text.replace("\\h", " ").split())
-        if not text:
-            continue
-        if _ASS_DRAWING.fullmatch(text) and any(c.isdigit() for c in text):
-            continue
-        cleaned.append(dataclasses.replace(s, text=text))
+        text = " ".join(_ASS_DRAWING.sub(" ", text).split())
+        if text and not _ASS_MOVES.fullmatch(text):
+            cleaned.append(dataclasses.replace(s, text=text))
     return cleaned
+
+
+# The ISO 639-2 codes that have a two-letter form (ISO 639-1), the bibliographic ones too (ger, chi).
+_TWO_LETTER_CODES = dict(pair.split(":") for pair in """
+    aar:aa abk:ab afr:af aka:ak alb:sq amh:am ara:ar arg:an arm:hy asm:as ava:av ave:ae aym:ay aze:az bak:ba
+    bam:bm baq:eu bel:be ben:bn bih:bh bis:bi bod:bo bos:bs bre:br bul:bg bur:my cat:ca ces:cs cha:ch che:ce
+    chi:zh chu:cu chv:cv cor:kw cos:co cre:cr cym:cy cze:cs dan:da deu:de div:dv dut:nl dzo:dz ell:el eng:en
+    epo:eo est:et eus:eu ewe:ee fao:fo fas:fa fij:fj fin:fi fra:fr fre:fr fry:fy ful:ff geo:ka ger:de gla:gd
+    gle:ga glg:gl glv:gv gre:el grn:gn guj:gu hat:ht hau:ha heb:he her:hz hin:hi hmo:ho hrv:hr hun:hu hye:hy
+    ibo:ig ice:is ido:io iii:ii iku:iu ile:ie ina:ia ind:id ipk:ik isl:is ita:it jav:jv jpn:ja kal:kl kan:kn
+    kas:ks kat:ka kau:kr kaz:kk khm:km kik:ki kin:rw kir:ky kom:kv kon:kg kor:ko kua:kj kur:ku lao:lo lat:la
+    lav:lv lim:li lin:ln lit:lt ltz:lb lub:lu lug:lg mac:mk mah:mh mal:ml mao:mi mar:mr may:ms mkd:mk mlg:mg
+    mlt:mt mon:mn mri:mi msa:ms mya:my nau:na nav:nv nbl:nr nde:nd ndo:ng nep:ne nld:nl nno:nn nob:nb nor:no
+    nya:ny oci:oc oji:oj ori:or orm:om oss:os pan:pa per:fa pli:pi pol:pl por:pt pus:ps que:qu roh:rm ron:ro
+    rum:ro run:rn rus:ru sag:sg san:sa sin:si slk:sk slo:sk slv:sl sme:se smo:sm sna:sn snd:sd som:so sot:st
+    spa:es sqi:sq srd:sc srp:sr ssw:ss sun:su swa:sw swe:sv tah:ty tam:ta tat:tt tel:te tgk:tg tgl:tl tha:th
+    tib:bo tir:ti ton:to tsn:tn tso:ts tuk:tk tur:tr twi:tw uig:ug ukr:uk urd:ur uzb:uz ven:ve vie:vi vol:vo
+    wel:cy wln:wa wol:wo xho:xh yid:yi yor:yo zha:za zho:zh zul:zu
+""".split())
+
+
+def _bcp47(tag: str | None) -> str | None:
+    """A track's language tag as a BCP 47 code: ``eng`` becomes ``en``; None without a tag or with ``und``."""
+    code = (tag or "und").lower()
+    return None if code == "und" else _TWO_LETTER_CODES.get(code, tag)
 
 
 def _transcribe_into_unit(
