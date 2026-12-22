@@ -13,14 +13,7 @@ def _escape(line: str) -> str:
 
 def make_pdf(folder: Path, pages: list[str], name: str = "slides.pdf") -> Path:
     """One PDF page per string; "\\n" starts a new text line. ASCII only. Returns the path."""
-    folder.mkdir(parents=True, exist_ok=True)
-    count = len(pages)
-    kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(count))
-    objects: list[bytes] = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        f"<< /Type /Pages /Kids [{kids}] /Count {count} >>".encode("ascii"),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ]
+    streams = []
     for i, text in enumerate(pages):
         lines = text.split("\n")
         if len(lines) > MAX_LINES:
@@ -30,10 +23,31 @@ def make_pdf(folder: Path, pages: list[str], name: str = "slides.pdf") -> Path:
             ops.append(f"1 0 0 1 40 {TOP - LEADING * k} Tm")
             ops.append(f"({_escape(line)}) Tj")
         ops.append("ET")
-        stream = "\n".join(ops).encode("ascii")
+        streams.append("\n".join(ops))
+    return make_pdf_from_streams(folder, streams, name)
+
+
+def make_pdf_from_streams(
+    folder: Path, streams: list[str], name: str = "slides.pdf", size=(640, 360), origin=(0, 0)
+) -> Path:
+    """One PDF page per string, the page's content stream (ASCII). ``/F1`` is Helvetica. Returns the path.
+
+    The MediaBox of every page starts at ``origin`` and is ``size`` large.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    count = len(streams)
+    kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(count))
+    media_box = f"{origin[0]} {origin[1]} {origin[0] + size[0]} {origin[1] + size[1]}"
+    objects: list[bytes] = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {count} >>".encode("ascii"),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for i, text in enumerate(streams):
+        stream = text.encode("ascii")
         objects.append(
             (
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 640 360] "
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [{media_box}] "
                 f"/Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * i} 0 R >>"
             ).encode("ascii")
         )

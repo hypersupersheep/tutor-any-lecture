@@ -16,14 +16,12 @@ from pathlib import Path
 from . import __version__
 from .office import OfficePackage, child, children, local_name, namespace, namespaced_attribute
 from .omml import to_latex
+from .pdfpage import FOOTER_RE, read_page
 from .plan import read_json
 from .source import SLIDE_PHOTO_SUFFIXES, SourceInfo, add_slide_digest, set_slide_digests, sha256_file
 from .textstats import cjk_runs, cjk_script
 from .transcript import AcquireError
 from .unit import UnitPaths
-
-# A footer such as "3/12" or " 3 / 12 " on the last non-empty line of a page.
-FOOTER_RE = re.compile(r"^\s*(\d+)\s*/\s*\d+\s*$")
 
 
 @dataclass
@@ -58,6 +56,8 @@ def _footer_label(text: str) -> str | None:
 def extract_pdf(pdf: Path, unit: Path, images: bool = False) -> list[Page]:
     """Read every page of ``pdf`` into the unit's pages.json (and page images when asked).
 
+    ``pdfpage.read_page`` reads a page: a line printed twice once, turned text in its own direction.
+
     The PDF is opened and its text read before anything is created in the unit, so an
     unreadable file (not a PDF, damaged, encrypted) raises ``AcquireError`` and writes nothing.
 
@@ -79,12 +79,12 @@ def extract_pdf(pdf: Path, unit: Path, images: bool = False) -> list[Page]:
     try:
         doc = pdfplumber.open(pdf)
     # pdfplumber and pdfminer raise many unrelated types on a bad file (PdfminerException,
-    # PSEOF, KeyError, zlib.error, ...); this try holds only the pdfplumber calls.
+    # PSEOF, KeyError, zlib.error, ...); this try and the next hold only the calls that read the file.
     except Exception as e:
         raise AcquireError(f"{pdf.name} is not a readable PDF") from e
     with doc:
         try:
-            texts = [page.extract_text() or "" for page in doc.pages]
+            read = [read_page(page) for page in doc.pages]
         except Exception as e:
             raise AcquireError(f"{pdf.name} is not a readable PDF") from e
 
@@ -92,7 +92,7 @@ def extract_pdf(pdf: Path, unit: Path, images: bool = False) -> list[Page]:
         slides_dir = paths.pages.parent
         slides_dir.mkdir(exist_ok=True)  # before the first page image or pages.json
         pages: list[Page] = []
-        for n, (page, text) in enumerate(zip(doc.pages, texts), start=1):
+        for n, (page, found) in enumerate(zip(doc.pages, read), start=1):
             image = None
             if images:
                 image = f"page-{n:03d}.png"
@@ -101,7 +101,7 @@ def extract_pdf(pdf: Path, unit: Path, images: bool = False) -> list[Page]:
                     page.to_image(resolution=110).save(slides_dir / image)
                 except Exception as e:
                     raise AcquireError(f"could not render page {n} of {pdf.name}") from e
-            pages.append(Page(n, _footer_label(text), text, image))
+            pages.append(Page(n, _footer_label(found.number_text), found.text, image))
 
     write_pages(paths.pages, pages)
     _record_deck(paths, pdf, {"pdfplumber": importlib.metadata.version("pdfplumber")})
