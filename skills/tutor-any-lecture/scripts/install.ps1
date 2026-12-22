@@ -1,6 +1,7 @@
 # Installer for tutor-any-lecture on Windows.
 # It installs the command-line tool with uv (or, without uv, into a private venv),
-# records the tool's full path in <config dir>\cli-path, copies this skill folder
+# records the tool's full path in <config dir>\cli-path, copies this skill folder and
+# the two companion skills beside it (handwritten-notes-pdf, excalidraw-concept-map)
 # to your agents, runs `tutor-any-lecture doctor --json --skill <this skill>` and
 # ends with the command that runs its selftest.
 # It never downloads a script to run it; uv or pip fetch the package itself.
@@ -446,20 +447,72 @@ function Get-PhysicalPath([string]$Path) {
     return $resolved.TrimEnd('\', '/')
 }
 
-# True when the target exists and is the skill source folder (letter case ignored).
-function Test-SameAsSource([string]$Target) {
+# The folder a skill is copied from: this skill folder, or the companion of that
+# name beside it. Empty when the companion is not there.
+function Get-SkillSource([string]$Skill) {
+    if ($Skill -eq 'tutor-any-lecture') {
+        return $SkillSrc
+    }
+    $folder = Join-Path (Split-Path -Parent $SkillSrc) $Skill
+    if (Test-Path -LiteralPath (Join-Path $folder 'SKILL.md') -PathType Leaf) {
+        return $folder
+    }
+    return ''
+}
+
+# True when the target exists and is the source folder, links followed on both
+# sides (letter case ignored).
+function Test-SameFolder([string]$Target, [string]$Source) {
     if (-not (Test-Path -LiteralPath $Target -PathType Container)) {
         return $false
     }
     try {
-        $physical = Get-PhysicalPath $Target
+        return ((Get-PhysicalPath $Target) -ieq (Get-PhysicalPath $Source))
     } catch {
         return $false
     }
-    return ($physical -ieq $SkillSrc.TrimEnd('\', '/'))
 }
 
-# Step 5: copy the skill folder to each agent (nothing with -CliOnly).
+# Copy one skill to <skills folder>\<its name>.
+function Copy-Skill([string]$Mode, [string]$Skill, [string]$Source, [string]$SkillsDir) {
+    $target = $SkillsDir + '\' + $Skill
+    if (Test-SameFolder $target $Source) {
+        if ($Mode -eq 'plan') {
+            Say "PLAN: skip $target (same folder as the skill source)"
+        } else {
+            Say "skip $target (same folder as the skill source)"
+        }
+        return
+    }
+    if ($Mode -eq 'plan') {
+        Say "PLAN: copy $Source to $target"
+        return
+    }
+    try {
+        [void][System.IO.Directory]::CreateDirectory($SkillsDir)
+        # Only a path named exactly <agent home>\skills\<one of the three names> is
+        # removed. A symlink or junction is removed as a link (a file symlink
+        # as a file); what it points to is left alone.
+        $old = Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+        if ($old) {
+            if ($old.LinkType -and $old.PSIsContainer) {
+                [System.IO.Directory]::Delete($target)
+            } elseif ($old.LinkType) {
+                [System.IO.File]::Delete($target)
+            } elseif ($old.PSIsContainer) {
+                Remove-Item -LiteralPath $target -Recurse -Force
+            } else {
+                Remove-Item -LiteralPath $target -Force
+            }
+        }
+        Copy-Item -LiteralPath $Source -Destination $target -Recurse -Force
+    } catch {
+        Fail "install.ps1: could not copy the skill to $target." 1
+    }
+    Say "Copied $Skill to $target"
+}
+
+# Step 5: copy the three skills to each agent (nothing with -CliOnly).
 function Copy-Skills([string]$Mode) {
     if ($CliOnly) {
         return
@@ -468,47 +521,23 @@ function Copy-Skills([string]$Mode) {
         if ($Mode -eq 'plan') {
             Say 'PLAN: skip copying skills (no agent folder found; use -Agents claude,codex,agents)'
         } else {
-            Say 'Note: no agent folder found (.claude, .codex, .agents in your user folder), so the skill was not copied; use -Agents claude,codex,agents to choose.'
+            Say 'Note: no agent folder found (.claude, .codex, .agents in your user folder), so no skill was copied; use -Agents claude,codex,agents to choose.'
         }
         return
     }
-    foreach ($name in $AgentNames) {
-        $skillsDir = $HomeDir + '\.' + $name + '\skills'
-        $target = $skillsDir + '\tutor-any-lecture'
-        if (Test-SameAsSource $target) {
+    foreach ($skill in @('tutor-any-lecture', 'handwritten-notes-pdf', 'excalidraw-concept-map')) {
+        $source = Get-SkillSource $skill
+        if ($source -eq '') {
             if ($Mode -eq 'plan') {
-                Say "PLAN: skip $target (same folder as the skill source)"
+                Say "PLAN: skip $skill (not beside the skill folder)"
             } else {
-                Say "skip $target (same folder as the skill source)"
+                Say "skip $skill (not beside the skill folder)"
             }
             continue
         }
-        if ($Mode -eq 'plan') {
-            Say "PLAN: copy $SkillSrc to $target"
-            continue
+        foreach ($agent in $AgentNames) {
+            Copy-Skill $Mode $skill $source ($HomeDir + '\.' + $agent + '\skills')
         }
-        try {
-            [void][System.IO.Directory]::CreateDirectory($skillsDir)
-            # Only a path named exactly <agent home>\skills\tutor-any-lecture is
-            # removed. A symlink or junction is removed as a link (a file symlink
-            # as a file); what it points to is left alone.
-            $old = Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
-            if ($old) {
-                if ($old.LinkType -and $old.PSIsContainer) {
-                    [System.IO.Directory]::Delete($target)
-                } elseif ($old.LinkType) {
-                    [System.IO.File]::Delete($target)
-                } elseif ($old.PSIsContainer) {
-                    Remove-Item -LiteralPath $target -Recurse -Force
-                } else {
-                    Remove-Item -LiteralPath $target -Force
-                }
-            }
-            Copy-Item -LiteralPath $SkillSrc -Destination $target -Recurse -Force
-        } catch {
-            Fail "install.ps1: could not copy the skill to $target." 1
-        }
-        Say "Copied the skill to $target"
     }
 }
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Installer for tutor-any-lecture on macOS and Linux.
 # It installs the command-line tool with uv (or, without uv, into a private venv),
-# records the tool's full path in <config dir>/cli-path, copies this skill folder
+# records the tool's full path in <config dir>/cli-path, copies this skill folder and
+# the two companion skills beside it (handwritten-notes-pdf, excalidraw-concept-map)
 # to your agents, runs `tutor-any-lecture doctor --json --skill <this skill>` and
 # ends with the command that runs its selftest.
 # It never downloads a script to run it; uv or pip fetch the package itself.
@@ -20,7 +21,8 @@ Usage: bash install.sh [--dry-run] [--yes] [--with-asr] [--cli-only]
                        [--agents LIST] [--from PATH|URL]
 
 Installs the tutor-any-lecture command-line tool, records its full path in
-<config dir>/cli-path, copies the skill to your agents and runs doctor.
+<config dir>/cli-path, copies the skill and its companion skills
+handwritten-notes-pdf and excalidraw-concept-map to your agents and runs doctor.
 
   --dry-run         print the plan as PLAN: lines and change nothing
   --yes             never ask for confirmation
@@ -419,14 +421,50 @@ write_cli_path() {
   say "Recorded $CLI in $CLI_PATH_FILE"
 }
 
-# True when the target exists and is physically the skill source folder.
-same_as_source() {
-  [ -d "$1" ] || return 1
-  resolved="$(cd -- "$1" 2>/dev/null && pwd -P)" || return 1
-  [ "$resolved" = "$SKILL_SRC" ]
+# skill_source NAME prints the physical folder NAME is copied from: this skill folder,
+# or the companion of that name beside it. It fails when the companion is not there.
+skill_source() {
+  if [ "$1" = "tutor-any-lecture" ]; then
+    printf '%s\n' "$SKILL_SRC"
+    return 0
+  fi
+  [ -f "$SKILL_SRC/../$1/SKILL.md" ] || return 1
+  (cd -- "$SKILL_SRC/../$1" 2>/dev/null && pwd -P)
 }
 
-# Step 5: copy the skill folder to each agent (nothing with --cli-only).
+# same_folder TARGET SOURCE: true when TARGET exists and is physically SOURCE.
+same_folder() {
+  [ -d "$1" ] || return 1
+  resolved="$(cd -- "$1" 2>/dev/null && pwd -P)" || return 1
+  [ "$resolved" = "$2" ]
+}
+
+# copy_skill MODE NAME SOURCE SKILLS_DIR copies one skill to SKILLS_DIR/NAME.
+copy_skill() {
+  target="$4/$2"
+  if same_folder "$target" "$3"; then
+    if [ "$1" = "plan" ]; then
+      say "PLAN: skip $target (same folder as the skill source)"
+    else
+      say "skip $target (same folder as the skill source)"
+    fi
+    return 0
+  fi
+  if [ "$1" = "plan" ]; then
+    say "PLAN: copy $3 to $target"
+    return 0
+  fi
+  mkdir -p "$4" || die "install.sh: could not create $4" 1
+  # Only a path named exactly <agent home>/skills/<one of the three names> is removed.
+  # A symlink is removed as a link; what it points to is left alone.
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    rm -rf "$target" || die "install.sh: could not remove the old copy at $target" 1
+  fi
+  cp -R "$3" "$target" || die "install.sh: could not copy the skill to $target" 1
+  say "Copied $2 to $target"
+}
+
+# Step 5: copy the three skills to each agent (nothing with --cli-only).
 copy_skills() {
   if [ "$CLI_ONLY" -eq 1 ]; then
     return 0
@@ -435,33 +473,22 @@ copy_skills() {
     if [ "$1" = "plan" ]; then
       say "PLAN: skip copying skills (no agent folder found; use --agents claude,codex,agents)"
     else
-      say "Note: no agent folder found (~/.claude, ~/.codex, ~/.agents), so the skill was not copied; use --agents claude,codex,agents to choose."
+      say "Note: no agent folder found (~/.claude, ~/.codex, ~/.agents), so no skill was copied; use --agents claude,codex,agents to choose."
     fi
     return 0
   fi
-  for name in $AGENT_NAMES; do
-    skills_dir="$HOME/.$name/skills"
-    target="$skills_dir/tutor-any-lecture"
-    if same_as_source "$target"; then
+  for skill in tutor-any-lecture handwritten-notes-pdf excalidraw-concept-map; do
+    if ! source="$(skill_source "$skill")"; then
       if [ "$1" = "plan" ]; then
-        say "PLAN: skip $target (same folder as the skill source)"
+        say "PLAN: skip $skill (not beside the skill folder)"
       else
-        say "skip $target (same folder as the skill source)"
+        say "skip $skill (not beside the skill folder)"
       fi
       continue
     fi
-    if [ "$1" = "plan" ]; then
-      say "PLAN: copy $SKILL_SRC to $target"
-      continue
-    fi
-    mkdir -p "$skills_dir" || die "install.sh: could not create $skills_dir" 1
-    # Only a path named exactly <agent home>/skills/tutor-any-lecture is removed.
-    # A symlink is removed as a link; what it points to is left alone.
-    if [ -e "$target" ] || [ -L "$target" ]; then
-      rm -rf "$target" || die "install.sh: could not remove the old copy at $target" 1
-    fi
-    cp -R "$SKILL_SRC" "$target" || die "install.sh: could not copy the skill to $target" 1
-    say "Copied the skill to $target"
+    for agent in $AGENT_NAMES; do
+      copy_skill "$1" "$skill" "$source" "$HOME/.$agent/skills"
+    done
   done
 }
 

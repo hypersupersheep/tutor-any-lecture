@@ -122,8 +122,10 @@ tutor-any-lecture selftest
 附加产出都是可选的,从不属于门禁。
 
 - **语音课**:实验性功能,只支持 Apple Silicon,规则用中文写。只有你要的时候才做:agent 写一份适合听的讲稿,再运行 `skills/tutor-any-lecture/scripts/tts_synthesize.py`,所用的 Python 要装有 `mlx-audio` 和 numpy,还需要 PATH 上有 ffmpeg 和 ffprobe。
-- **概念图**:`tutor-any-lecture map render --unit DIR` 把 map.json 按视图画出来,每个视图一份可编辑的 `map-<view>.excalidraw` 和一张图片 `map-<view>.png`(没有视图时是 `map.excalidraw` 和 `map.png`)。加 `--obsidian` 会改写成 `.excalidraw.md`,给 Obsidian 的 Excalidraw 插件用。画图片需要 Chrome、Chromium 或 Edge,查找方式和 `tutor-any-lecture doctor` 一样(先看 `CHROME_PATH`);还需要 Excalidraw 库,它只从固定版本的地址下载一次,和记录的 SHA-256 核对后存在配置文件夹里,之后离线也能画。`--no-png` 只写可编辑的文件。旧的配套 skill `skills/excalidraw-concept-map/` 画的是手写的 Mermaid 文件,这里用不到它。
-- **手写复习版**:一个独立的配套 skill,`skills/handwritten-notes-pdf/` 把一份简化标记的文件排成网格纸 PDF。它的说明用中文写。`npx skills add` 会列出它供你选,Claude Code 插件会把它带上;而方式三的安装脚本只复制 `skills/tutor-any-lecture`,不会复制它。所以用方式三安装后,或者用别的 agent 时,请自己把 `skills/handwritten-notes-pdf/` 复制到 agent 的 skills 文件夹。它需要一个手动装了 `websocket-client` 的 Python,还需要 Chrome 或 Chromium:按顺序找 `CHROME_PATH`、macOS 上 Chrome 的默认位置,以及 PATH 上的 `google-chrome`、`google-chrome-stable`、`chromium` 或 `chromium-browser`;所以在 Windows 上请设置 `CHROME_PATH`。它每次渲染都要联网加载库和字体。
+- **概念图**:`tutor-any-lecture map render --unit DIR` 把 map.json 按视图画出来,每个视图一份可编辑的 `map-<view>.excalidraw` 和一张图片 `map-<view>.png`(没有视图时是 `map.excalidraw` 和 `map.png`)。加 `--obsidian` 会改写成 `.excalidraw.md`,给 Obsidian 的 Excalidraw 插件用。画图片需要 Chrome、Chromium 或 Edge,查找方式和 `tutor-any-lecture doctor` 一样(先看 `CHROME_PATH`);还需要 Excalidraw 库,它只从固定版本的地址下载一次,和记录的 SHA-256 核对后存在配置文件夹里,之后离线也能画。`--no-png` 只写可编辑的文件。什么时候运行它,由 `skills/excalidraw-concept-map/` 告诉 agent。
+- **手写复习版**:`tutor-any-lecture sheet render --unit DIR` 把 agent 写的 `review-sheet.md` 排成 `review-sheet.pdf`:方格纸、钢笔墨水色,红色只用于家教的更正,每节最多一处高亮,右侧留出一条画了线的页边写笔记。加 `--cloze` 得到 `review-sheet-cloze.pdf`,里面是带编号的填空,答案在最后一页。标记怎么写,由 `skills/handwritten-notes-pdf/` 告诉 agent。复习版需要 Chrome、Chromium 或 Edge,查找方式和 `tutor-any-lecture doctor` 一样(先看 `CHROME_PATH`)。第一次渲染时从固定版本的地址下载一次字体和 KaTeX,逐个核对 SHA-256 后存在配置文件夹里,以后离线也能渲染;它们的许可见 `THIRD_PARTY_NOTICES.md`。
+
+方式一、二、三会带来全部三个 skill(`npx skills add` 会列出它们供你选,Claude Code 插件会带上它们,方式三的安装脚本会复制它们);方式四只上传主 skill。
 
 ## 安全和隐私
 

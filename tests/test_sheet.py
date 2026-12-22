@@ -326,6 +326,23 @@ def test_page_css_keeps_the_note_margin(build):
     assert "right: var(--margin);" in line and "border-left: 0.3mm solid var(--rule);" in line
 
 
+def test_companion_example_validates(tmp_path, assets):
+    example = Path(__file__).resolve().parents[1] / "skills" / "handwritten-notes-pdf" / "examples" / "review-sheet.md"
+    unit = tmp_path / "unit"
+    unit.mkdir()
+    shutil.copy(example, unit / "review-sheet.md")
+    assert [(r.name, r.status) for r in sheet.validate_unit(unit)] == [("markup", "PASS"), ("highlights", "PASS")]
+    text = example.read_text(encoding="utf-8")
+    page, answers = sheet.build_html(text, cloze=True, palette=load_palette(), assets=assets, lang="en")
+    assert len(answers) >= 3
+    in_formulas = re.findall(r"\$[^$\n]*\[\[(.+?)\]\][^$\n]*\$", text)
+    assert in_formulas and set(in_formulas) <= set(answers)
+    assert page.count(r"\underset{\scriptscriptstyle ") == len(in_formulas)
+    for s in ("@tag", "$$", "<<", ">> "):
+        assert s in text, s
+    assert len([line for line in text.splitlines() if line.startswith("##")]) >= 2
+
+
 # ---- the pinned files (A1, A2) --------------------------------------------------------------
 
 

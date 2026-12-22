@@ -223,6 +223,16 @@ def write_version(skill, version):
         (skill / "VERSION").write_text(version + "\n", encoding="utf-8", newline="\n")
 
 
+# The skills the installers copy, in their order, and the plan lines of a lone main skill for the other two.
+SKILLS = ["tutor-any-lecture", "handwritten-notes-pdf", "excalidraw-concept-map"]
+SKIPPED = [f"PLAN: skip {name} (not beside the skill folder)" for name in SKILLS[1:]]
+
+
+def skill_lines(out):
+    """The plan lines that copy or skip a skill."""
+    return [ln for ln in out.splitlines() if ln.startswith(("PLAN: copy ", "PLAN: skip "))]
+
+
 REPO_URL = "https://github.com/hypersupersheep/tutor-any-lecture"
 # VERSION as written into a skill copy -> the release tag it installs from (None: the default branch).
 VERSION_CASES = {
@@ -395,6 +405,46 @@ def test_sh_cli_only_copies_no_skill(tmp_path):
     assert str(tmp_path / ".claude") not in proc.stdout
     assert "PLAN: write " in proc.stdout
     assert "PLAN: --cli-only on" in proc.stdout
+
+
+@needs_bash
+def test_sh_plans_all_three_skills(tmp_path):
+    proc = run_rc(sh("--dry-run", "--agents", "claude"), home(tmp_path))
+    assert proc.returncode == 0, proc.stderr
+    assert [ln for ln in proc.stdout.splitlines() if ln.startswith("PLAN: copy ")] == [
+        f"PLAN: copy {(ROOT / 'skills' / name).resolve()} to {tmp_path / '.claude' / 'skills' / name}"
+        for name in SKILLS
+    ]
+
+
+@needs_bash
+def test_sh_skill_only_copy_skips_the_companions(tmp_path):
+    skill = copied_skill(tmp_path)
+    fake_git(tmp_path / "fakes", tmp_path / "git.log", 0)
+    env = with_fakes(home(tmp_path / "h"), tmp_path / "fakes")
+    script = str(skill / "scripts" / "install.sh")
+    proc = run_rc(["bash", script, "--dry-run", "--agents", "claude"], env)
+    assert proc.returncode == 0, proc.stderr
+    target = tmp_path / "h" / ".claude" / "skills" / "tutor-any-lecture"
+    assert skill_lines(proc.stdout) == [f"PLAN: copy {skill.resolve()} to {target}", *SKIPPED]
+    # Once for each companion, however many agents there are.
+    proc = run_rc(["bash", script, "--dry-run", "--agents", "claude,codex"], env)
+    assert skill_lines(proc.stdout)[2:] == SKIPPED
+
+
+@needs_bash
+def test_sh_skips_only_the_skill_that_is_its_own_source(tmp_path):
+    skills = tmp_path / ".claude" / "skills"
+    skills.mkdir(parents=True)
+    linked, other = SKILLS[1], SKILLS[2]
+    (skills / linked).symlink_to(ROOT / "skills" / linked)
+    (skills / other).symlink_to(ROOT / "skills" / linked)
+    proc = run_rc(sh("--dry-run", "--agents", "claude"), home(tmp_path))
+    assert proc.returncode == 0, proc.stderr
+    assert skill_lines(proc.stdout)[1:] == [
+        f"PLAN: skip {skills / linked} (same folder as the skill source)",
+        f"PLAN: copy {(ROOT / 'skills' / other).resolve()} to {skills / other}",
+    ]
 
 
 @needs_bash
@@ -625,6 +675,31 @@ def test_ps1_cli_only_copies_no_skill(tmp_path):
     assert "PLAN: copy" not in proc.stdout
     assert "PLAN: write " in proc.stdout
     assert "PLAN: -CliOnly on" in proc.stdout
+
+
+@needs_ps
+def test_ps1_plans_all_three_skills(tmp_path):
+    proc = run_rc(ps("-DryRun", "-Agents", "claude"), home(tmp_path))
+    assert proc.returncode == 0, proc.stderr
+    lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("PLAN: copy ")]
+    assert len(lines) == len(SKILLS)
+    assert all(line.endswith(name) for line, name in zip(lines, SKILLS)), lines
+
+
+@needs_ps
+def test_ps1_skill_only_copy_skips_the_companions(tmp_path):
+    skill = copied_skill(tmp_path)
+    fake_git(tmp_path / "fakes", tmp_path / "git.log", 0)
+    env = with_fakes(home(tmp_path / "h"), tmp_path / "fakes")
+    script = skill / "scripts" / "install.ps1"
+    proc = run_rc(ps("-DryRun", "-Agents", "claude", script=script), env)
+    assert proc.returncode == 0, proc.stderr
+    lines = skill_lines(proc.stdout)
+    assert len(lines) == 3 and lines[0].startswith("PLAN: copy ") and lines[0].endswith("tutor-any-lecture")
+    assert lines[1:] == SKIPPED
+    # Once for each companion, however many agents there are.
+    proc = run_rc(ps("-DryRun", "-Agents", "claude,codex", script=script), env)
+    assert skill_lines(proc.stdout)[2:] == SKIPPED
 
 
 @needs_ps

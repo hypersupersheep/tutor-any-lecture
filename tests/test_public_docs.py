@@ -317,10 +317,19 @@ def test_readme_quick_start_runs_selftest(path):
 @pytest.mark.parametrize("path", READMES, ids=lambda p: p.name)
 def test_readme_extras_say_what_they_need(path):
     text = section(path, "Optional extras")
-    for s in ("skills/tutor-any-lecture/scripts/tts_synthesize.py", "skills/handwritten-notes-pdf/",
-              "skills/excalidraw-concept-map/", "mlx-audio", "websocket-client", "CHROME_PATH"):
+    for s in ("skills/tutor-any-lecture/scripts/tts_synthesize.py", "mlx-audio", "skills/handwritten-notes-pdf/",
+              "skills/excalidraw-concept-map/", "tutor-any-lecture sheet render --unit DIR", "--cloze",
+              "review-sheet.md", "tutor-any-lecture map render --unit DIR", "npx skills add", "CHROME_PATH",
+              "SHA-256", "THIRD_PARTY_NOTICES.md"):
         assert s in text, s
-    assert "does not copy" in text or "不会复制" in text
+    for s in ("websocket-client", "does not copy", "不会复制", "Mermaid file", "Mermaid 文件"):
+        assert s not in text, s
+
+
+def test_readme_extras_match_in_both_languages():
+    en, zh = (code_spans(section(path, "Optional extras")) for path in READMES)
+    assert en == zh
+    assert len(en) >= 12
 
 
 @pytest.mark.parametrize("path, offline", [(README, "offline"), (README_ZH, "离线")], ids=["en", "zh"])

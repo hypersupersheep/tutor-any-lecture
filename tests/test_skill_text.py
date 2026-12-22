@@ -461,3 +461,56 @@ def test_photos_adapter_says_how_pages_get_their_text():
     assert "slides --photos" in step2 and "`vision`" in step2
     (coverage_row,) = [line for line in read(REFERENCES / "gate.md").splitlines() if line.startswith("| `coverage` |")]
     assert "not yet transcribed" in coverage_row
+
+
+# ---- the companion skills ----
+
+SHEET_SKILL = Path("skills/handwritten-notes-pdf/SKILL.md")
+MAP_SKILL = Path("skills/excalidraw-concept-map/SKILL.md")
+SHEET_MARKUP = [
+    "@tag TEXT", "# TITLE", "## HEADING", "- TEXT", "> TEXT", ">> TEXT", "!! TEXT", "$$TEX$$ << NOTE", "::: TITLE",
+    "★", "===", "$TEX$", "==TEXT==", "**TEXT**", "[[ANSWER]]", r"\$",
+]
+
+
+@pytest.mark.parametrize("path, limit, triggers", [
+    (SHEET_SKILL, 80, ("review sheet", "handwritten", "pdf")),
+    (MAP_SKILL, 60, ("concept map", "excalidraw", "map.json")),
+], ids=["handwritten-notes-pdf", "excalidraw-concept-map"])
+def test_companion_skills_follow_the_skill_rules(path, limit, triggers):
+    text = read(path)
+    assert len(text.splitlines()) <= limit
+    meta = frontmatter(path)
+    assert meta["name"] == path.parent.name
+    assert [w for w in triggers if w not in meta["description"][:180].lower()] == []
+    assert "tutor-any-lecture" in meta["description"]
+    assert not CJK.search(body(path))
+    assert [s for s in AGENT_SPECIFIC if s in body(path)] == []
+    links = relative_links(path)
+    assert links and [p for p in links if not (path.parent / p).exists()] == []
+    mentioned = subcommands_mentioned(path)
+    assert mentioned and set(mentioned) <= set(cli_subcommands())
+    for s in ("python", "websocket", "~/.claude", "notability", "lecture-tutor"):
+        assert s not in text.lower(), s
+
+
+def test_sheet_skill_names_its_commands_and_markup():
+    text = read(SHEET_SKILL)
+    for s in (
+        "`tutor-any-lecture sheet validate --unit DIR`",
+        "`tutor-any-lecture sheet render --unit DIR`",
+        "`tutor-any-lecture sheet render --unit DIR --cloze`",
+        "--force", "review-sheet.md", "review-sheet-cloze.pdf", "exit 3", "CHROME_PATH",
+    ):
+        assert s in text, s
+    rows = [line for line in section(text, "Markup").splitlines() if line.startswith("|")][2:]
+    assert [row.split("|")[1].strip() for row in rows] == [f"`{s}`" for s in SHEET_MARKUP]
+
+
+def test_map_skill_names_its_commands():
+    text = read(MAP_SKILL)
+    for s in ("`tutor-any-lecture map validate --unit DIR`", "`tutor-any-lecture map render --unit DIR`",
+              "--obsidian", "--no-png", "--force"):
+        assert s in text, s
+    for s in ("mermaid-to-excalidraw", "classDef", ":::", ".mmd"):
+        assert s not in text, s
