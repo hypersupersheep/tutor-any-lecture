@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 
 from tutor_any_lecture import ffmpeg, keyframes
 from tutor_any_lecture.cli import main
-from tutor_any_lecture.ffmpeg import Stream, sample_gray_frames
+from tutor_any_lecture.ffmpeg import Stream, sample_gray_frames, save_frame
 from tutor_any_lecture.keyframes import (
     DUPLICATE_BITS,
     SAMPLE_SECONDS,
@@ -288,6 +288,37 @@ def failing_on_second_call(error):
         return real(*args, **kwargs)
 
     return save
+
+
+# Gray videos whose level tells the time. moving: 5 pictures a second, 10 levels brighter every
+# second. sparse: one picture every 7 s, as a screen recording that stores only changes, 21 levels
+# brighter each. LEVEL gives the level on screen at 2 s sample k.
+MOVING = "color=c=black:s=64x64:r=5:d=20,format=gray,geq=lum='40+10*T'"
+SPARSE = "color=c=black:s=64x64:r=1:d=60,format=gray,geq=lum='40+3*T',select='not(mod(n,7))'"
+
+
+@pytest.mark.parametrize("graph, count, level", [
+    pytest.param(MOVING, 10, lambda k: 40 + 20 * k, id="moving"),
+    pytest.param(SPARSE, 29, lambda k: 40 + 21 * (2 * k // 7), id="sparse"),
+])
+def test_a_saved_frame_is_the_sampled_picture(tmp_path, ffmpeg_build, graph, count, level):
+    folder = tmp_path / "课程 资料"
+    folder.mkdir()
+    video = folder / "第1周 levels.mkv"
+    subprocess.run(
+        [ffmpeg_build, "-hide_banner", "-nostdin", "-f", "lavfi", "-i", graph,
+         "-c:v", "mpeg4", "-q:v", "2", str(video)],
+        check=True, capture_output=True,
+    )
+    samples = sample_gray_frames(video, 0, 2.0)
+    assert len(samples) >= count  # the last picture is on screen for at least this many samples
+    middle = 32 * 64 + 32
+    for k, sample in enumerate(samples):
+        assert abs(sample[middle] - level(k)) <= 3, f"sample {k}"
+        saved = folder / f"saved-{k}.jpg"
+        save_frame(video, 0, 2.0 * k, saved)
+        with Image.open(saved) as image, image.convert("L") as gray:
+            assert abs(gray.getpixel((32, 32)) - sample[middle]) <= 3, f"frame saved at {2 * k} s"
 
 
 def test_synthetic_scenes_keep_their_margins(ffmpeg_build, lecture_video):

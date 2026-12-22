@@ -125,15 +125,18 @@ def extract_audio(src: Path, dst_wav: Path) -> None:
 def sample_gray_frames(path: Path, index: int, every_s: float, size: int = 64) -> list[bytes]:
     """One ``size`` x ``size`` gray frame of stream ``index`` every ``every_s`` seconds, as raw bytes.
 
-    The frames come in time order, frame k at ``k * every_s`` seconds of the file's timeline
-    (the one ``save_frame``'s ``-ss`` seeks in), even when the video track starts after the
-    audio; a shorter tail is dropped.
+    The frames come in time order. Frame k is the picture on screen at ``k * every_s`` seconds
+    of the file's timeline: the last one whose time is not after it, or the first picture when
+    the video track has not started yet. ``save_frame`` saves the same picture for that second.
+    A shorter tail is dropped.
     """
     # start_time=0 pins the fps filter's first output to 0 s, so frame k is at k * every_s
     # whatever the first video timestamp; the frames before it repeat the first picture.
+    # round=up moves a picture's time up to the next sample, never back to one before it (the
+    # filter's default, near, does that), so a sample never shows a picture that comes later.
     proc = subprocess.run(
         [ffmpeg_exe(), "-hide_banner", "-nostdin", "-i", str(path), "-map", f"0:{index}",
-         "-vf", f"fps=1/{every_s:g}:start_time=0,scale={size}:{size}:flags=area,format=gray",
+         "-vf", f"fps=1/{every_s:g}:start_time=0:round=up,scale={size}:{size}:flags=area,format=gray",
          "-f", "rawvideo", "pipe:1"],
         capture_output=True,
     )
@@ -145,10 +148,18 @@ def sample_gray_frames(path: Path, index: int, every_s: float, size: int = 64) -
 
 
 def save_frame(path: Path, index: int, seconds: float, dst: Path) -> None:
-    """Save the frame of stream ``index`` at ``seconds`` to ``dst`` as a full-size JPEG."""
+    """Save the picture of stream ``index`` on screen at ``seconds`` to ``dst`` as a full-size JPEG.
+
+    It is the picture ``sample_gray_frames`` reads for that second: the last one whose time is
+    not after ``seconds``, or the first picture when the video track has not started yet.
+    """
+    # An accurate seek would drop every picture before ``seconds``, and so save the next one.
+    # -noaccurate_seek keeps the pictures from the key picture before ``seconds`` on, with times
+    # below 0; the fps filter's first output, at 0, is then the last picture not after ``seconds``.
     proc = subprocess.run(
-        [ffmpeg_exe(), "-hide_banner", "-nostdin", "-y", "-ss", f"{seconds:.3f}", "-i", str(path),
-         "-map", f"0:{index}", "-frames:v", "1", "-update", "1", "-q:v", "3", str(dst)],
+        [ffmpeg_exe(), "-hide_banner", "-nostdin", "-y", "-noaccurate_seek", "-ss", f"{seconds:.3f}",
+         "-i", str(path), "-map", f"0:{index}", "-vf", "fps=1:start_time=0:round=up",
+         "-frames:v", "1", "-update", "1", "-q:v", "3", str(dst)],
         capture_output=True,
     )
     if proc.returncode != 0 or not Path(dst).is_file():
