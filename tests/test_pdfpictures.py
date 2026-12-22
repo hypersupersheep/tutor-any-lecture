@@ -412,3 +412,23 @@ def test_no_document_names_the_images_flag():
              *Path("src").rglob("*.py")]
     assert SKILL_DIR / "SKILL.md" in files and len(files) > 60
     assert [path.as_posix() for path in files if "--images" in read(path)] == []
+
+
+def test_documents_say_how_picture_pages_are_read():
+    references = SKILL_DIR / "references"
+    skill = read(SKILL_DIR / "SKILL.md").splitlines()
+    (step4,) = [line for line in skill if line.startswith("4. When there is a slide PDF")]
+    for s in ("words_in_picture", "cannot view images", "references/adapters/photos.md"):
+        assert s in step4, s
+    step5 = skill[skill.index(step4) + 1]
+    assert step5.startswith("5. ") and "A transcript object with `warning` " in step5
+    local = read(references / "adapters" / "local.md")
+    for s in ("has_picture", "words_in_picture", "before the transcription starts", "handwritten notes"):
+        assert s in local, s
+    photos = read(references / "adapters" / "photos.md")
+    for s in ("Look first at the last page of each build", "--page 12-17", "cannot view images"):
+        assert s in photos, s
+    gate = read(references / "gate.md")
+    (coverage_row,) = [line for line in gate.splitlines() if line.startswith("| `coverage` |")]
+    assert "words_in_picture" in coverage_row and "cannot view images" in gate
+    assert "page-NNN.png" in read(references / "output-targets" / "markdown.md")
