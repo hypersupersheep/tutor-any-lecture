@@ -652,6 +652,107 @@ def test_a_failed_run_changes_nothing(ffmpeg_build, lecture, monkeypatch):
     assert not (fresh / "sources" / "keyframes.old").exists()
 
 
+def break_the_swap(monkeypatch, step, error):
+    # local helper: ``step`` of the swap raises ``error``; everything else works
+    def fail(*args, **kwargs):
+        raise error
+
+    if step == "rename":
+        real = Path.rename
+
+        def rename(self, target):
+            if self.name == "keyframes.partial":
+                raise error
+            return real(self, target)
+
+        monkeypatch.setattr(Path, "rename", rename)
+    elif step == "write_pages":
+        monkeypatch.setattr(keyframes, "write_pages", fail)
+    else:
+        monkeypatch.setattr(keyframes.os, "replace", fail)
+
+
+def leftovers(unit):
+    # local helper: what a run may leave behind, anywhere in the unit
+    return sorted(p.name for p in unit.rglob("*") if p.name.endswith(".partial") or p.name == "keyframes.old")
+
+
+@pytest.mark.parametrize("error", [OSError("boom"), KeyboardInterrupt()], ids=["OSError", "KeyboardInterrupt"])
+@pytest.mark.parametrize("step", ["rename", "write_pages", "replace"])
+def test_a_failure_during_the_swap_changes_nothing(ffmpeg_build, lecture, monkeypatch, step, error):
+    video, unit = lecture
+    extract_keyframes(video, unit)
+    folder, pages_json = UnitPaths(unit).keyframes, UnitPaths(unit).pages
+    (folder / "frame-001.jpg").write_bytes(b"mine")
+    frames = {p.name: p.read_bytes() for p in folder.iterdir()}
+    before = pages_json.read_bytes()
+    break_the_swap(monkeypatch, step, error)
+    with pytest.raises(type(error)):
+        extract_keyframes(video, unit, force=True)
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == frames
+    assert frames["frame-001.jpg"] == b"mine"
+    assert pages_json.read_bytes() == before
+    assert leftovers(unit) == []
+
+    fresh = unit.parent / "第2周"
+    with pytest.raises(type(error)):
+        extract_keyframes(video, fresh)
+    assert_nothing_written(fresh)
+    assert leftovers(fresh) == []
+
+
+def test_frames_a_killed_run_moved_aside_come_back(ffmpeg_build, lecture, monkeypatch):
+    video, unit = lecture
+    extract_keyframes(video, unit)
+    folder = UnitPaths(unit).keyframes
+    (folder / "frame-001.jpg").write_bytes(b"mine")
+    folder.rename(folder.with_name("keyframes.old"))
+    folder.with_name("keyframes.partial").mkdir()
+    before = UnitPaths(unit).pages.read_bytes()
+    monkeypatch.setattr(keyframes, "save_frame", failing_on_second_call(AcquireError("boom")))
+    with pytest.raises(AcquireError):
+        extract_keyframes(video, unit, force=True)
+    assert names(folder) == FRAMES and (folder / "frame-001.jpg").read_bytes() == b"mine"
+    assert UnitPaths(unit).pages.read_bytes() == before
+    assert leftovers(unit) == []
+
+
+@pytest.mark.parametrize("leftover, moved_aside", [
+    ("keyframes.partial", False), ("keyframes.partial", True), ("keyframes.old", False),
+], ids=["partial", "partial-and-frames-moved-aside", "old"])
+def test_a_leftover_that_cannot_be_removed_stops_the_run(
+    ffmpeg_build, lecture, monkeypatch, capsys, leftover, moved_aside
+):
+    video, unit = lecture
+    extract_keyframes(video, unit)
+    folder = UnitPaths(unit).keyframes
+    (folder / "frame-001.jpg").write_bytes(b"mine")
+    frames = {p.name: p.read_bytes() for p in folder.iterdir()}
+    before = UnitPaths(unit).pages.read_bytes()
+    stuck = folder.with_name(leftover)
+    stuck.mkdir()
+    (stuck / "frame-001.jpg").write_bytes(b"held open")
+    if moved_aside:
+        folder.rename(folder.with_name("keyframes.old"))
+
+    def rmtree(path, ignore_errors=False, **kwargs):
+        # As on Windows, where another program holds a file of the folder open.
+        if not ignore_errors:
+            raise PermissionError(13, "Permission denied", "frame-001.jpg")
+
+    saved = []
+    monkeypatch.setattr(keyframes.shutil, "rmtree", rmtree)
+    monkeypatch.setattr(keyframes, "save_frame", lambda *args: saved.append(args))
+    assert main(["keyframes", "--video", str(video), "--unit", str(unit), "--force"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == "" and len(captured.out.splitlines()) == 1
+    out = json.loads(captured.out)
+    assert out["status"] == "error" and str(stuck) in out["message"]
+    assert saved == []
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == frames
+    assert UnitPaths(unit).pages.read_bytes() == before
+
+
 def test_cli_keyframes_prints_the_pages_path(ffmpeg_build, lecture, capsys):
     video, unit = lecture
     argv = ["keyframes", "--video", str(video), "--unit", str(unit)]

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import socket
+import warnings
 
 import PIL
 import pytest
@@ -123,6 +124,20 @@ def test_a_large_photo_is_scaled_to_2000_pixels(tmp_path, capsys):
         assert copy.format == "PNG" and copy.size == (2000, 1000)
     with Image.open(slides_dir(unit) / "photo-002.jpg") as copy:
         assert copy.format == "JPEG" and copy.size == (1000, 2000)
+
+
+def test_a_very_large_photo_is_read_without_a_warning(tmp_path, capsys, monkeypatch):
+    # Pillow's limit is lowered instead of writing photos of 200 megapixels: 60x40 is above twice
+    # the limit, where Pillow refuses a picture.
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+    given = [write_photo(folder_of(tmp_path) / f"{n}.jpg", size=(60, 40)) for n in (1, 2, 3)]
+    unit = unit_of(tmp_path)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        code, out, err = run_photos(given, unit, capsys)
+    assert code == 0 and err == "" and caught == []
+    assert json.loads(out)["pages"] == 3
+    assert Image.MAX_IMAGE_PIXELS == 300_000_000
 
 
 def write_mpo(path, size):

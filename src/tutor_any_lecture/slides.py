@@ -80,6 +80,9 @@ def _page_labels(read: list[PageText]) -> list[str | None]:
 PAGE_PICTURE_RE = re.compile(r"page-[0-9]{3,}\.png")
 # The longest side, in pixels, of a picture an agent is asked to read.
 _LONGEST_SIDE = 2000
+# Pillow warns above this many pixels and refuses a picture above twice as many. Its own limit, 89
+# million, is for pictures from strangers; a phone's photo has up to 200 million.
+_PHOTO_PIXELS = 300_000_000
 
 
 def _draw_page(page) -> bytes | None:
@@ -631,6 +634,7 @@ def _photo_copy(photo: Path, data: bytes) -> tuple[bytes, str]:
     """
     from PIL import Image, ImageOps
 
+    Image.MAX_IMAGE_PIXELS = _PHOTO_PIXELS
     unreadable = f"{photo.name} is not a readable JPEG or PNG image"
     # Pillow raises many unrelated types on a bad file (UnidentifiedImageError, SyntaxError,
     # OSError, struct.error, ...); these tries hold only Pillow calls.

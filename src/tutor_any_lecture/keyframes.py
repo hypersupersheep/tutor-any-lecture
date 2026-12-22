@@ -178,13 +178,28 @@ def choose_frames(samples: list[tuple[float, bytes]]) -> tuple[list[int], list[i
 
 
 def _put_right(folder: Path, partial: Path, old: Path) -> None:
-    """Undo what a killed run left: its partial folder goes; its old folder comes back, or goes."""
-    shutil.rmtree(partial, ignore_errors=True)
+    """Undo what a killed run left: its old folder comes back, or goes; its partial folder goes.
+
+    A leftover that cannot be removed raises ``AcquireError``: with it in the way the swap could
+    not be made, or not be undone. The old frames come back first, whatever happens to the rest.
+    """
     if old.exists():
         if folder.exists():
-            shutil.rmtree(old, ignore_errors=True)
+            _remove_leftover(old)
         else:
             old.rename(folder)
+    if partial.exists():
+        _remove_leftover(partial)
+
+
+def _remove_leftover(folder: Path) -> None:
+    try:
+        shutil.rmtree(folder)
+    except OSError as e:
+        raise AcquireError(
+            f"could not remove {folder}, left by an earlier run: {e}; "
+            "close any program that uses it, or delete it by hand, then run the command again"
+        ) from e
 
 
 def extract_keyframes(video: Path, unit: Path, force: bool = False) -> tuple[list[Page], int, list[int]]:
@@ -196,9 +211,10 @@ def extract_keyframes(video: Path, unit: Path, force: bool = False) -> tuple[lis
     and carries the second it was taken at; its text stays empty. An existing pages.json
     stops the run (``FileExistsError``) unless ``force``, before the video is read. A
     missing video, one with no video stream, or one with no frame to keep raises before
-    the unit changes. The frames are saved to ``sources/keyframes.partial/`` and swapped in
-    with pages.json at the end; any exception up to then, ``KeyboardInterrupt`` and
-    ``SystemExit`` included, leaves the old key frames and pages.json as they were.
+    the unit changes, and so does a folder left by a killed run that cannot be removed. The
+    frames are saved to ``sources/keyframes.partial/`` and swapped in with pages.json at the
+    end; any exception up to then, ``KeyboardInterrupt`` and ``SystemExit`` included, leaves
+    the old key frames and pages.json as they were.
     source.json is neither read nor written.
     """
     video = Path(video)
