@@ -57,6 +57,7 @@ def test_exit_table():
         "FileNotFoundError": 1,
         "AcquireError": 1,
         "ValueError": 1,
+        "OSError": 1,
     }
 
 
@@ -66,6 +67,16 @@ def test_acquire_error_is_in_the_exit_table():
 
 def test_value_error_is_in_the_exit_table():
     assert cli.EXIT_BY_ERROR["ValueError"] == cli.EXIT_FAIL
+
+
+@pytest.mark.parametrize("command", [["map", "render", "--no-png"], ["map", "validate"]], ids=" ".join)
+def test_a_file_given_as_the_unit_is_one_line(tmp_path, capsys, command):
+    unit = tmp_path / "课程 资料.txt"
+    unit.write_text("a file, not a folder\n", encoding="utf-8", newline="\n")
+    assert main([*command, "--unit", str(unit)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and len(captured.err.splitlines()) == 1
+    assert unit.name in captured.err
 
 
 def test_main_prints_a_mapped_error_on_one_line(monkeypatch, capsys):

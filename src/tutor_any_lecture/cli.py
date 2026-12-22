@@ -39,6 +39,9 @@ EXIT_BY_ERROR: dict[str, int] = {
     "FileNotFoundError": EXIT_FAIL,
     "AcquireError": EXIT_FAIL,
     "ValueError": EXIT_FAIL,
+    # A file or folder that cannot be read or written. main() looks up the most special class
+    # first, so FileExistsError and FileNotFoundError keep their own rows.
+    "OSError": EXIT_FAIL,
 }
 
 
@@ -669,8 +672,8 @@ def _cmd_map_render(args) -> int:
     from . import conceptmap, drawing, headless, render_assets
 
     # The same check as map mermaid: a broken map.json raises ValueError (EXIT_FAIL) and an
-    # existing drawing or PNG FileExistsError (EXIT_ACTION). Every error here comes before
-    # anything is written.
+    # existing drawing or PNG FileExistsError (EXIT_ACTION). Every error handled here comes
+    # before anything is written; one of the writing itself (OSError) goes to main: EXIT_FAIL.
     try:
         path = drawing.render_map(Path(args.unit), args.view, obsidian=args.obsidian, force=args.force,
                                   png=not args.no_png)
@@ -678,7 +681,7 @@ def _cmd_map_render(args) -> int:
         print(f"map render: {e}, or rerun with --no-png for the editable file alone", file=sys.stderr)
         return EXIT_ACTION
     except drawing.RenderFailed as e:
-        print(f"map render: {e}", file=sys.stderr)
+        print(f"map render: {e}; rerun with --no-png for the editable file alone", file=sys.stderr)
         return EXIT_FAIL
     except conceptmap.MapInvalid as e:
         print(conceptmap.format_results(e.results), file=sys.stderr)

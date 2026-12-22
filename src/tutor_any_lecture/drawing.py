@@ -500,7 +500,11 @@ def legend_language(unit: Path) -> str:
 
 def render_map(unit: Path, view_id: str | None = None, obsidian: bool = False,
                force: bool = False, png: bool = True) -> Path | list[Path]:
-    """Write the map as editable Excalidraw drawings, each with a PNG; nothing is written if any step fails.
+    """Write the map as editable Excalidraw drawings, each with a PNG.
+
+    Nothing is written if any step before the writing fails. A file that cannot be written
+    raises OSError; those before it are new by then, and a second run with ``force``
+    completes them.
 
     With ``view_id``, or for a map without views: ``map.excalidraw`` and ``map.png`` (that
     view, or the whole map). A map with views: ``map-<view id>.excalidraw`` and

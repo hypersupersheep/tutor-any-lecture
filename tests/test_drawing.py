@@ -544,6 +544,7 @@ def test_cli_map_render_keeps_an_edited_drawing(tmp_path, capsys):
 
 BROWSER = "/opt/a browser/chrome"
 NO_PNG_HINT = ", or rerun with --no-png for the editable file alone\n"
+NOT_DRAWN_HINT = "; rerun with --no-png for the editable file alone\n"
 LIBRARY = {
     "https://files.example.com/react@1.0.0/react.js": b"// react\n",
     "https://files.example.com/react-dom@1.0.0/react-dom.js": b"// react-dom\n",
@@ -722,7 +723,8 @@ def test_a_page_error_is_one_line_and_writes_nothing(tmp_path, machine, capsys, 
     capsys.readouterr()
     assert main(png_argv(unit)) == 1
     captured = capsys.readouterr()
-    assert captured.out == "" and captured.err == f"map render: the browser could not draw map.png: {reason}\n"
+    assert captured.out == ""
+    assert captured.err == f"map render: the browser could not draw map.png: {reason}{NOT_DRAWN_HINT}"
     assert drawings(unit) == []
     assert len(browser.folders) == 2 and not any(folder.exists() for folder in browser.folders)
 
@@ -735,7 +737,7 @@ def test_every_png_is_drawn_before_the_first_file_is_written(tmp_path, machine, 
     monkeypatch.setattr(headless, "run", lambda argv, timeout=60.0: answers.pop(0))
     capsys.readouterr()
     assert main(png_argv(unit)) == 1
-    assert capsys.readouterr().err == "map render: the browser could not draw map-b.png: boom\n"
+    assert capsys.readouterr().err == f"map render: the browser could not draw map-b.png: boom{NOT_DRAWN_HINT}"
     assert drawings(unit) == []
 
 
@@ -748,6 +750,17 @@ def test_no_png_needs_neither_browser_nor_library(tmp_path, tmp_cfg, monkeypatch
     assert main(png_argv(unit, "--no-png")) == 0
     assert json.loads(capsys.readouterr().out) == {"path": str(unit / "map.excalidraw")}
     assert drawings(unit) == ["map.excalidraw"]
+
+
+def test_a_target_that_cannot_be_written_is_one_line(tmp_path, capsys):
+    unit = unit_at(tmp_path)
+    write_map(unit, map_with_edge("uses"))
+    (unit / "map.excalidraw").mkdir()
+    capsys.readouterr()
+    assert main(png_argv(unit, "--no-png", "--force")) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and len(captured.err.splitlines()) == 1
+    assert "map.excalidraw" in captured.err
 
 
 # ---- one real render (P6) ----------------------------------------------------------------
