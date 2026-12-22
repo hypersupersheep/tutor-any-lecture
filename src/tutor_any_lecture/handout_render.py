@@ -1,7 +1,9 @@
-"""The browser passes of the typeset handout.
+"""The typeset handout as a PDF: ``render_handout`` checks handout.md, measures its pages and prints them.
 
-``measure`` is the first: the page of ``handout_page.build_html`` sets its formulas, places its map and its
-side notes, and reports every place where something does not fit, with its line of handout.md.
+The browser runs twice. In the first pass, ``measure``, the page of ``handout_page.build_html`` sets its formulas,
+places its map and its side notes, and reports every place where something does not fit, with its line of
+handout.md. The second pass prints the page that the first one left, without its scripts: what was measured is
+what is printed.
 """
 
 from __future__ import annotations
@@ -9,11 +11,20 @@ from __future__ import annotations
 import html
 import json
 import re
+import sys
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import headless
-from .handout import Problem
+from . import handout_page, headless, render_assets
+from .checks import CheckResult
+from .conceptmap import load_map
+from .handout import Handout, Problem, read_handout
+from .handout_checks import HANDOUT, validate_unit
+from .plan import read_text
+from .profile import load_profile
+from .sheet import BROWSER_TIMEOUT_S
+from .unit import UnitPaths
 
 _STATUS_RE = re.compile(r'<div id="status">(.*?)</div>', re.DOTALL)
 _DONE_RE = re.compile(r"done pages=[0-9]+ problems=[0-9]+")  # applied with fullmatch
@@ -66,3 +77,108 @@ def measure(browser: str, page: str, folder: Path, timeout: float) -> Measured:
     if not _DONE_RE.fullmatch(status):
         raise RenderFailed(f"the page did not finish rendering (status '{status}')")
     return _read_report(dom)
+
+
+# ---- the fonts --------------------------------------------------------------------------
+
+
+def _fetch(names: list[str]) -> dict[str, Path]:
+    """The named render assets by name; one line on stderr comes before a download, which can take a while."""
+    manifest = {asset.name: asset for asset in render_assets.load_manifest()}
+    missing = [name for name in names if not render_assets.is_cached(manifest[name])]
+    if missing:
+        size = 6 if any(name.startswith("fonts/Noto") for name in missing) else 1  # in MB; the Chinese fonts have 5.3
+        print(f"handout render: fetching {len(missing)} files, about {size} MB, once; after that a render works offline",
+              file=sys.stderr)
+    return dict(zip(names, render_assets.ensure(names)))
+
+
+def _build(doc: Handout, m: dict | None, unit: Path, theme: str) -> str:
+    """The page of the first pass, once every font file it needs is at hand."""
+    pages = handout_page.build_pages(doc, m, unit)
+    faces = handout_page.faces(theme, pages.html, doc.lang, pages.pen)
+    return handout_page.build_html(doc, m, unit, theme, _fetch(handout_page.assets_of(faces)))
+
+
+# ---- the PDF ----------------------------------------------------------------------------
+
+
+def _count_pages(pdf: Path) -> int | None:
+    """The number of pages of ``pdf``, None when there is no such file or it cannot be opened."""
+    import pypdfium2  # it comes with pdfplumber
+
+    if not pdf.exists():
+        return None
+    try:
+        with closing(pypdfium2.PdfDocument(pdf)) as doc:
+            return len(doc)
+    except pypdfium2.PdfiumError:
+        return None
+
+
+def _print_pdf(browser: str, measured: Measured, folder: Path) -> Path:
+    """The second pass: the measured page as a PDF in ``folder``, with as many pages as were measured."""
+    page, pdf = folder / "print.html", folder / "out.pdf"
+    page.write_text(headless.static_page(measured.dom, drop=("status", "report")), encoding="utf-8", newline="\n")
+    flags = ["--no-pdf-header-footer", "--print-to-pdf-no-header", "--generate-pdf-document-outline",
+             f"--print-to-pdf={pdf}"]
+    try:
+        headless.load_page(browser, page.as_uri(), flags, BROWSER_TIMEOUT_S)
+    except headless.HeadlessFailed as e:
+        raise RenderFailed(str(e)) from None
+    printed = _count_pages(pdf)
+    if printed is None:
+        raise RenderFailed("the browser wrote no PDF")
+    if printed != len(measured.pages):
+        raise RenderFailed(f"the PDF has {printed} pages, expected {len(measured.pages)}")
+    return pdf
+
+
+# ---- the command ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Rendered:
+    path: Path
+    pages: int  # the map pages counted
+    theme: str
+
+
+def _layout(status: str, found: list[Problem]) -> list[CheckResult]:
+    """The entry of what the page reports, in line order and each detail once; none when it reports nothing."""
+    lines = [str(Problem(line, " ".join(text.split()))) for line, text in sorted(found, key=lambda p: p.line)]
+    return [CheckResult("layout", status, list(dict.fromkeys(lines)))] if lines else []
+
+
+def render_handout(unit: Path, theme: str | None, force: bool, results: list[CheckResult]) -> Rendered | None:
+    """Write handout.pdf into the unit, in ``theme`` or in that of the profile. None when something is wrong with it.
+
+    What the checks and the page say is added to ``results`` as it is found, so that the caller has it also when
+    this raises: FileExistsError for an existing PDF without ``force`` (the learner may have written on it), then
+    BrowserMissing or AssetUnavailable when the machine lacks something, and RenderFailed when the page, the browser
+    or the writing fails. Without a PDF the unit is left as it was.
+    """
+    paths = UnitPaths(Path(unit).absolute())
+    target = paths.handout_pdf
+    if target.exists() and not force:
+        raise FileExistsError(f"{target} already exists; rerun with --force to replace it")
+    results += validate_unit(paths.root)
+    if any(result.status == "FAIL" for result in results):
+        return None
+    browser = headless.find_browser()
+    if browser is None:
+        raise headless.BrowserMissing()
+    theme = theme or load_profile().handout_theme
+    doc, _ = read_handout(read_text(paths.handout, HANDOUT))
+    page = _build(doc, load_map(paths.map) if paths.map.exists() else None, paths.root, theme)
+    with headless.temp_folder() as work:
+        measured = measure(browser, page, work, BROWSER_TIMEOUT_S)
+        results += [*_layout("FAIL", measured.problems), *_layout("WARN", measured.warnings)]
+        if measured.problems:
+            return None
+        pdf = _print_pdf(browser, measured, work)
+        try:
+            headless.replace_file(pdf, target)
+        except OSError as e:
+            raise RenderFailed(f"could not write {target}: {e.strerror or e}") from None
+    return Rendered(target, len(measured.pages), theme)

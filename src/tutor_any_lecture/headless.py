@@ -8,6 +8,7 @@ runs, and its resolver rule keeps the page from reaching any host.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import doctor
+
+_DOCTYPE_RE = re.compile(r"\s*<!doctype[^>]*>\s*", re.IGNORECASE)
+_SCRIPT_RE = re.compile(r"<script\b.*?</script\s*>", re.DOTALL | re.IGNORECASE)
 
 
 class BrowserMissing(Exception):
@@ -108,3 +112,23 @@ def load_page(browser: str, uri: str, extra: list[str], timeout: float) -> str:
     with temp_folder() as profile:
         # A page from a file may load the cached fonts, files outside its own folder, only with this flag.
         return run(chrome_argv(browser, profile, uri, "--allow-file-access-from-files", *extra), timeout=timeout)
+
+
+def static_page(dom: str, drop: tuple[str, ...] = ()) -> str:
+    """The finished page of a first pass as the second one prints it: standards mode, no script to run again.
+
+    The elements whose id is in ``drop`` go out too; they hold text only."""
+    page = _SCRIPT_RE.sub("", _DOCTYPE_RE.sub("", dom, count=1))
+    for name in drop:
+        page = re.sub(rf'<(\w+)\b[^>]*\sid="{re.escape(name)}"[^>]*>.*?</\1\s*>', "", page, flags=re.DOTALL)
+    return "<!DOCTYPE html>\n" + page
+
+
+def replace_file(source: Path, target: Path) -> None:
+    """Copy ``source`` onto ``target`` in one step, so that no failure (an OSError) leaves half a file there."""
+    part = target.with_name(f"{target.name}.part")
+    try:
+        shutil.copyfile(source, part)
+        os.replace(part, target)
+    finally:
+        part.unlink(missing_ok=True)

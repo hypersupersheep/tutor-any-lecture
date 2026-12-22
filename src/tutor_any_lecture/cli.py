@@ -743,6 +743,33 @@ def _cmd_handout_validate(args) -> int:
     return _print_checks(validate_unit(Path(args.unit)))
 
 
+def _cmd_handout_render(args) -> int:
+    from . import conceptmap, handout_render, headless, render_assets
+
+    # An existing PDF (FileExistsError: EXIT_ACTION), a missing handout.md and a RenderFailed (a ValueError),
+    # both EXIT_FAIL, go to main, whose line then stands below the entries.
+    results = []
+    try:
+        try:
+            done = handout_render.render_handout(Path(args.unit), args.theme, args.force, results)
+        finally:
+            shown = [r for status in ("FAIL", "WARN") for r in results if r.status == status]
+            if shown:
+                print(conceptmap.format_results(shown), file=sys.stderr)
+    except headless.BrowserMissing:
+        print("handout render: no Chromium-family browser found; install Chrome, Chromium or Edge, "
+              "or set CHROME_PATH to the browser executable", file=sys.stderr)
+        return EXIT_ACTION
+    except render_assets.AssetUnavailable as e:
+        print(f"handout render: {e}", file=sys.stderr)
+        return EXIT_ACTION
+    if done is None:
+        return EXIT_FAIL
+    _print_json({"path": str(done.path), "pages": done.pages, "theme": done.theme,
+                 "warnings": sum(len(r.details) for r in shown)})
+    return EXIT_OK
+
+
 def _cmd_cite_link(args) -> int:
     from .citations import link_unit
 
@@ -1102,13 +1129,21 @@ def build_parser() -> argparse.ArgumentParser:
                      help="write review-sheet-cloze.pdf: a numbered blank for each [[answer]], the answers on the last page")
     shr.add_argument("--force", action="store_true", help="replace a PDF that already exists, with any notes on it")
     shr.set_defaults(func=_cmd_sheet_render)
-    handout = sub.add_parser("handout", help="check the typeset handout of the whole lecture")
+    handout = sub.add_parser("handout", help="check the typeset handout of the whole lecture, print it as a PDF")
     handout_sub = handout.add_subparsers(dest="handout_command", required=True)
     hv = handout_sub.add_parser(
         "validate", help="check handout.md: its markup, map, citations, quotations, figures, characters and limits"
     )
     hv.add_argument("--unit", type=_path, required=True, help="the unit folder")
     hv.set_defaults(func=_cmd_handout_validate)
+    hr = handout_sub.add_parser(
+        "render", help="write handout.pdf: A4 landscape, a map of the lecture first, then one idea a page"
+    )
+    hr.add_argument("--unit", type=_path, required=True, help="the unit folder")
+    hr.add_argument("--theme", choices=("ink", "pens"), default=None,
+                    help="the fonts and colours (default: handout_theme of the profile)")
+    hr.add_argument("--force", action="store_true", help="replace a PDF that already exists, with any notes on it")
+    hr.set_defaults(func=_cmd_handout_render)
     ver = sub.add_parser("verify", help="run the delivery gate on a unit and write verify.json")
     ver.add_argument("--unit", type=_path, required=True, help="the unit folder")
     ver.add_argument("--json", action="store_true", help="print the result as one JSON line instead of a table")

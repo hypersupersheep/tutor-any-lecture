@@ -12,9 +12,8 @@ DOM, the second prints that DOM, now without scripts, to the PDF.
 from __future__ import annotations
 
 import html
-import os
+import os  # not used here: tests/test_sheet.py replaces sheet.os.replace
 import re
-import shutil
 import unicodedata
 from dataclasses import dataclass
 from importlib import resources
@@ -431,8 +430,6 @@ def build_html(text: str, *, cloze: bool, palette: dict[str, str], assets: dict[
 
 _STATUS_RE = re.compile(r'<div id="status">(.*?)</div>', re.DOTALL)
 _DONE_RE = re.compile(r"done pages=([0-9]+) overflow=([0-9]+)")  # applied with fullmatch
-_DOCTYPE_RE = re.compile(r"\s*<!doctype[^>]*>\s*", re.IGNORECASE)
-_SCRIPT_RE = re.compile(r"<script\b.*?</script\s*>", re.DOTALL | re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -464,19 +461,15 @@ def _page_result(dom: str) -> tuple[int, int]:
 
 def _print_page(dom: str) -> str:
     """The finished page as the second pass loads it: standards mode, no script to run again."""
-    return "<!DOCTYPE html>\n" + _SCRIPT_RE.sub("", _DOCTYPE_RE.sub("", dom, count=1))
+    return headless.static_page(dom)
 
 
 def _put(pdf: Path, target: Path) -> None:
     """Copy ``pdf`` onto ``target`` in one step, so that no failure leaves half a file there."""
-    part = target.with_name(f"{target.name}.part")
     try:
-        shutil.copyfile(pdf, part)
-        os.replace(part, target)
+        headless.replace_file(pdf, target)
     except OSError as e:
         raise SheetError(f"sheet render: could not write {target}: {e.strerror or e}") from None
-    finally:
-        part.unlink(missing_ok=True)
 
 
 def render_sheet(unit: Path, cloze: bool = False, force: bool = False) -> Rendered:
