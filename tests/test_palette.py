@@ -17,6 +17,10 @@ ROLES = {
     "progress_pre": "#B8B8B8",
     "progress_post": "#121212",
     "progress_d7": "#5F5F5F",
+    "pen_ink": "#1B2B4B",
+    "pencil": "#6B6B6B",
+    "grid": "#DCE2EA",
+    "margin_rule": "#A7B0BD",
 }
 
 
@@ -28,6 +32,8 @@ def write_palette(path, roles):
 def test_packaged_palette_has_every_role():
     palette = load_palette()
     assert palette == ROLES
+    assert list(palette) == list(ROLES)
+    assert palette["pen_ink"] != palette["source"]
     assert all(value.lower() != "#d97757" for value in palette.values())
 
 

@@ -14,6 +14,7 @@ from pathlib import Path
 ROLES = (
     "ink", "paper", "source", "correction", "highlight",
     "progress_pre", "progress_post", "progress_d7",
+    "pen_ink", "pencil", "grid", "margin_rule",
 )
 _COLOUR_RE = re.compile(r"#[0-9A-Fa-f]{6}")  # applied with fullmatch
 
