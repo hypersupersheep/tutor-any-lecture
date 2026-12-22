@@ -1,42 +1,23 @@
-"""The typeset handout: ``handout.md``, read into pages and checked before any browser starts.
+"""The typeset handout: ``handout.md``, read into pages.
 
 ``read_handout`` turns the file into a ``Handout``: the map sections, then one idea a page, each page
 a list of items (blocks, tables, figures, code, remarks) with the side notes that follow them.
 Every piece keeps its line, and every text is held as ``markup`` nodes beside the text as written,
-so whoever draws the pages never reads the file again.
+so whoever draws the pages never reads the file again. ``handout_checks`` checks what it holds.
 """
 
 from __future__ import annotations
 
-import json
-import os
 import re
-import unicodedata
-import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from importlib import resources
-from pathlib import Path
 from typing import ClassVar, NamedTuple
 
 from . import citations, markup
-from .checks import CheckResult
-from .conceptmap import NODE_ID_RE, load_map, validate_map
-from .markup import DISPLAY_RE, FORMULA_RE, LINK_RE, MASK, Mark, Node, code_points, count, mask_formulas, numbered_lines
-from .notecheck import cited_quotes
-from .plan import load_plan, read_text
-from .slides import max_label
-from .textstats import cjk_range_script
-from .unit import UnitPaths
-from .verify import (DURATION_UNKNOWN, MISSING_TRANSCRIPT, LectureFacts, check_quote_source, lecture_facts,
-                     time_in_slides_only)
+from .conceptmap import NODE_ID_RE
+from .markup import DISPLAY_RE, FORMULA_RE, LINK_RE, Mark, Node, mask_formulas, numbered_lines
 
-HANDOUT = "handout.md"
 BLOCKS = ("definition", "theorem", "example", "algorithm", "proof")
-MAX_COLUMNS, MAX_ROWS = 5, 6  # of the grid of one map page; conceptmap.MAX_VIEW_NODES limits its nodes
-MAX_PAGES = 12
-NOTE_WORDS = 34
-PAGE_WORDS = 190
 
 
 class Problem(NamedTuple):
@@ -214,12 +195,12 @@ class Handout:
         return [item for page in self.pages for item in page.items if isinstance(item, Block)]
 
 
-def _item_fields(item: Item | Part) -> Iterator[list[Text]]:
+def item_fields(item: Item | Part) -> Iterator[list[Text]]:
     """The text fields of an item without its side notes; the cells of a table row come together."""
     if isinstance(item, Block):
         yield from ([text] for text in (item.name, item.title, item.label) if text is not None)
         for part in item.parts:
-            yield from _item_fields(part)
+            yield from item_fields(part)
     elif isinstance(item, Table):
         yield item.head
         yield from (row.cells for row in item.rows)
@@ -229,23 +210,23 @@ def _item_fields(item: Item | Part) -> Iterator[list[Text]]:
         yield [item.text]
 
 
-def _page_fields(page: Page) -> Iterator[list[Text]]:
+def page_fields(page: Page) -> Iterator[list[Text]]:
     yield from ([text] for text in (page.title, page.source) if text is not None)
     for item in page.items:
-        yield from _item_fields(item)
+        yield from item_fields(item)
         yield from ([note.text] for note in item.notes)
 
 
-def _fields(doc: Handout) -> Iterator[list[Text]]:
+def text_fields(doc: Handout) -> Iterator[list[Text]]:
     """Every text field of the handout; the cells of a table row come together."""
     yield from ([text] for text in (doc.label, doc.title, doc.source) if text is not None)
     for section in doc.maps:
         yield from ([text] for texts in section.details.values() for text in texts)
     for page in doc.pages:
-        yield from _page_fields(page)
+        yield from page_fields(page)
 
 
-def _parts(doc: Handout) -> Iterator[Item | Part]:
+def all_parts(doc: Handout) -> Iterator[Item | Part]:
     """What the blocks hold and what stands beside them, in file order."""
     for page in doc.pages:
         for item in page.items:
@@ -698,7 +679,7 @@ class _Reader:
                 first.setdefault(name, block.line)
             if sum(getattr(part, "right", False) for part in block.parts) > 1:
                 self._bad(block.line, "a block takes one element at the right")
-        for texts in _fields(self.doc):
+        for texts in text_fields(self.doc):
             for text in texts:
                 for name in _links(text.nodes):
                     if name not in first:
@@ -712,363 +693,3 @@ def read_handout(text: str) -> tuple[Handout, list[Problem]]:
     reader = _Reader(text)
     reader.read()
     return reader.doc, reader.problems
-
-
-# ---- the map ----------------------------------------------------------------------------
-
-
-def _read_map(path: Path) -> tuple[dict | None, list[Problem]]:
-    """The unit's map.json and what is wrong with it. None when there is none or it cannot be read."""
-    if not path.exists():
-        return None, []
-    try:
-        m = load_map(path)
-    except ValueError as e:  # its message starts with the file's name
-        return None, [Problem(0, str(e))]
-    failed = [result for result in validate_map(m) if result.status == "FAIL"]
-    problems = [Problem(0, f"map.json: {result.name}: {detail}") for result in failed for detail in result.details]
-    return (None if any(result.name == "schema" for result in failed) else m), problems
-
-
-def _starter_grid(nodes: list[dict]) -> str:
-    """A grid to start from: the main line in rows of four, then the other nodes."""
-    main = sorted((node for node in nodes if "order" in node), key=lambda node: node["order"])
-    rest = [node for node in nodes if "order" not in node]
-    rows = [line[i:i + 4] for line in (main, rest) for i in range(0, len(line), 4)]
-    return " / ".join("  ".join(node["id"] for node in row) for row in rows)
-
-
-def _edge_problems(edges: list[dict]) -> Iterator[Problem]:
-    seen: set[tuple[str, str]] = set()
-    for edge in edges:
-        a, b = edge["from"], edge["to"]
-        if a == b:
-            yield Problem(0, f"map.json: edge {a} -> {a} joins a node to itself")
-        elif (b, a) in seen:
-            yield Problem(0, f"map.json: {b} -> {a} and {a} -> {b}: keep one edge and put both relations in its verb")
-        else:
-            seen.add((a, b))
-
-
-def _section_problems(section: MapSection, nodes: dict[str, dict], view: list[str]) -> Iterator[Problem]:
-    """What is wrong with one section, which has a grid; ``view`` holds the ids of the nodes it draws."""
-    placed: set[str] = set()
-    strangers: dict[str, int] = {}  # an id that is no node of the view -> the first line that names it
-    for row in section.grid:
-        for name in filter(None, row.cells):
-            if name not in view:
-                strangers.setdefault(name, row.line)
-            elif name in placed:
-                yield Problem(row.line, f"node {name} is placed twice")
-            placed.add(name)
-    for name, lines in [*section.details.items(), *section.figures.items()]:
-        if name not in view:
-            strangers[name] = min(strangers.get(name, lines[0].line), lines[0].line)
-    for name, line in strangers.items():
-        where = f"node {name} is not in view {section.view}" if name in nodes else f"{name} is not a node of map.json"
-        yield Problem(line, where)
-    for name in view:
-        if name not in placed:
-            yield Problem(section.line, f"node {name} is not placed in the grid")
-    columns, rows = max(len(row.cells) for row in section.grid), len(section.grid)
-    if columns > MAX_COLUMNS or rows > MAX_ROWS:
-        yield Problem(section.line, f"the grid has {columns} columns and {rows} rows; "
-                                    f"{MAX_COLUMNS} and {MAX_ROWS} are the limits")
-    for name, lines in section.details.items():
-        if len(lines) > 2:
-            yield Problem(lines[2].line, f"node {name} has {len(lines)} detail lines; two is the limit")
-    for name, figures in section.figures.items():
-        if len(figures) > 1:
-            yield Problem(figures[1].line, f"node {name} has {len(figures)} figures; one is the limit")
-
-
-def _corner_is_empty(grid: list[GridRow]) -> bool:
-    """Whether the top left cell holds no node once empty rows and columns are closed up."""
-    rows = [row.cells for row in grid if any(row.cells)]
-    first = min((k for cells in rows for k, name in enumerate(cells) if name), default=0)
-    return bool(rows) and rows[0][first] is None
-
-
-def _section_warnings(section: MapSection, nodes: dict[str, dict], view: list[str],
-                      edges: list[dict]) -> Iterator[Problem]:
-    joined = {frozenset((edge["from"], edge["to"])) for edge in edges}
-    main = sorted((nodes[name] for name in view if "order" in nodes[name]), key=lambda node: node["order"])
-    for a, b in zip(main, main[1:]):
-        if frozenset((a["id"], b["id"])) not in joined:
-            pair = f"{a['id']} ({a['order']}) and {b['id']} ({b['order']})"
-            yield Problem(section.line, f"main line: no edge joins {pair}")
-    if _corner_is_empty(section.grid):
-        yield Problem(section.line, "the top left corner of the map is empty; reading starts there, "
-                                    "so put the first node of the main line in it")
-
-
-def _check_map(doc: Handout, m: dict | None, unusable: list[Problem]) -> tuple[list[Problem], list[Problem]]:
-    """The problems and the warnings of the map pages; ``unusable`` is what ``_read_map`` found."""
-    if unusable:
-        return unusable, []
-    if m is None:
-        return [Problem(doc.maps[0].line, "@map needs the unit's map.json")] if doc.maps else [], []
-    nodes = {node["id"]: node for node in m["nodes"]}
-    views = {view["id"]: list(dict.fromkeys(view["nodes"])) for view in m.get("views") or []} or {"": list(nodes)}
-    sections = {section.view: section for section in doc.maps}
-    explained = {name for block in doc.blocks() for name in block.ids}
-    problems, warnings = list(_edge_problems(m["edges"])), []
-    unknown = [section for section in doc.maps if section.view not in views]
-    for section in unknown:
-        problems.append(Problem(section.line, f"@map {section.view}: map.json has no view of that name" if section.view
-                                else "map.json has views; write one grid for each: @map VIEW"))
-    for view_id, view in views.items():
-        section = sections.get(view_id)
-        if section is None and unknown:
-            continue  # its section is most likely the one with the wrong name
-        if section is None or not section.grid:
-            grid = _starter_grid([nodes[name] for name in view])
-            problems.append(Problem(section.line if section else 1, f"no grid for {f'@map {view_id}'.strip()}; "
-                                    f"start from this one, a row to a line, and move the nodes: {grid}"))
-            continue
-        problems += _section_problems(section, nodes, view)
-        warnings += _section_warnings(section, nodes, view, m["edges"])
-    for section in doc.maps:
-        for name in dict.fromkeys(name for row in section.grid for name in row.cells):
-            if name in views.get(section.view, ()) and name not in explained:
-                explained.add(name)  # said once, at the first section that places the node
-                problems.append(Problem(section.line, f"node {name} has no block in the handout; "
-                                        f"add {{#{name}}} to the block that explains it"))
-    return problems, warnings
-
-
-# ---- citations and quotations -----------------------------------------------------------
-
-
-def _check_citations(doc: Handout, facts: LectureFacts) -> tuple[list[Problem], list[Problem]]:
-    """Every citation against the lecture, then every quotation at the place it cites, field by field."""
-    problems, warnings = [], []
-    last_slide = max_label(facts.pages) if facts.pages else None
-    time_lines = []  # of the fields that cite a time
-    for texts in _fields(doc):
-        for text in texts:
-            for c in citations.parse(mask_formulas(text.raw)):
-                problems += [Problem(text.line, detail)
-                             for detail in citations.resolve([c], last_slide, facts.duration)]
-                if c.kind == "time":
-                    time_lines.append(text.line)
-                    if facts.slides_only:
-                        problems.append(Problem(text.line, time_in_slides_only(c)))
-    if time_lines and not facts.slides_only:
-        first = min(time_lines)
-        if facts.duration is None:
-            warnings.append(Problem(first, DURATION_UNKNOWN))
-        if facts.transcript is None:
-            warnings.append(Problem(first, f"{MISSING_TRANSCRIPT}: quotations cited by a time are not checked"))
-    for texts in _fields(doc):
-        # A quotation and its source often stand in two cells, so a table row is one text. A ">" at its
-        # start, as in the cell "> 5%", would make a Markdown quotation of the whole.
-        raw = " | ".join(text.raw for text in texts).lstrip("> ")
-        if not cited_quotes(raw):
-            continue
-        if facts.transcript is None and any(c.kind == "time" for c in citations.parse(raw)):
-            continue  # the words may be the speaker's
-        result = check_quote_source(raw, facts.transcript, facts.pages, doc.lang)
-        found = [Problem(texts[0].line, detail) for detail in result.details]
-        if result.status == "FAIL":
-            problems += found
-        else:
-            warnings += found
-    return problems, warnings
-
-
-# ---- figures ----------------------------------------------------------------------------
-
-_DECLARATION_RE = re.compile(r"<!(DOCTYPE|ENTITY)", re.IGNORECASE)
-_REFUSED_ELEMENTS = frozenset({"script", "foreignobject", "image", "style", "iframe"})
-_URL_RE = re.compile(r"url\([\"'\s]*", re.IGNORECASE)
-_MM_RE = re.compile(r"([0-9]+(?:\.[0-9]*)?|\.[0-9]+)mm")  # applied with fullmatch
-_VIEW_BOX_NUMBER_RE = re.compile(r"[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?")  # with fullmatch
-
-
-def _local(name: str) -> str:
-    """An element's or attribute's name without its namespace, in lower case."""
-    return name.rpartition("}")[2].lower()
-
-
-def _refused_in(root: ET.Element) -> str | None:
-    """The first thing in document order that is more than shapes and text, as its message names it."""
-    for element in root.iter():
-        if _local(element.tag) in _REFUSED_ELEMENTS:
-            return f"<{_local(element.tag)}>"
-        for name, value in element.attrib.items():
-            local = _local(name)
-            if local.startswith("on") or local in ("href", "src") and not value.startswith("#"):
-                return f"{local}="
-            if any(value[m.end():m.end() + 1] != "#" for m in _URL_RE.finditer(value)):
-                return "url(...)"
-            if "\\" in value and not name.startswith("{"):  # CSS reads escapes there: u\72l( is url(
-                return f"{local}="
-    return None
-
-
-def _has_size(root: ET.Element) -> bool:
-    sizes = [_MM_RE.fullmatch(root.get(name, "").strip()) for name in ("width", "height")]
-    box = re.split(r"\s*,\s*|\s+", root.get("viewBox", "").strip())
-    return (_local(root.tag) == "svg" and all(size and float(size[1]) > 0 for size in sizes)
-            and len(box) == 4 and all(map(_VIEW_BOX_NUMBER_RE.fullmatch, box)))
-
-
-def _figure_problem(unit: Path, path: str) -> str | None:
-    """The first thing that is wrong with the figure at ``path``, or None."""
-    file = unit / path
-    if not os.path.isfile(file):
-        return f"figure {path}: no such file in the unit folder"
-    inside = unit.resolve() in file.resolve().parents
-    if Path(path).is_absolute() or not inside or file.suffix.lower() != ".svg":
-        return f"figure {path}: use an .svg file inside the unit folder"
-    try:
-        text = file.read_bytes().decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return f"figure {path}: not well-formed XML (not UTF-8)"
-    refused = None
-    if declaration := _DECLARATION_RE.search(text):  # before parsing: an entity can hold anything
-        refused = f"<!{declaration[1].upper()}>"
-    else:
-        try:
-            root = ET.fromstring(text)
-        except ET.ParseError as e:
-            return f"figure {path}: not well-formed XML ({e})"
-        refused = _refused_in(root)
-    if refused:
-        return f"figure {path} holds {refused}; a figure is plain shapes and text"
-    return None if _has_size(root) else f"figure {path} needs width and height in mm and a viewBox on its <svg>"
-
-
-def _figure_lines(doc: Handout) -> dict[str, int]:
-    """Every figure of the maps and the pages by its path, with the first line that shows it."""
-    figures = [figure for section in doc.maps for group in section.figures.values() for figure in group]
-    figures += [part for part in _parts(doc) if isinstance(part, Figure)]
-    lines: dict[str, int] = {}
-    for figure in figures:
-        lines[figure.path] = min(figure.line, lines.get(figure.path, figure.line))
-    return lines
-
-
-def _check_figures(doc: Handout, unit: Path) -> tuple[list[Problem], list[Problem]]:
-    found = ((line, _figure_problem(unit, path)) for path, line in _figure_lines(doc).items())
-    return [Problem(line, text) for line, text in found if text], []
-
-
-# ---- characters and limits --------------------------------------------------------------
-
-SHOWN_CHARACTERS = 5
-_CHINESE_FROM = 0x3000
-_IN_FORMULAS = frozenset({*range(0x0370, 0x0400), *range(0x2190, 0x2300), *map(ord, "±²³¹µ¼½¾¬")})
-_WORD_RE = re.compile(r"[^\W_]+")
-
-
-def _printed(raw: str) -> str:
-    """The characters of a text field that a page sets in a text font: no formula, no address, after NFC."""
-    return unicodedata.normalize("NFC", LINK_RE.sub(r"\1", mask_formulas(raw)).replace(MASK, " "))
-
-
-def _font_sets() -> dict[str, set[int]]:
-    """What the pinned fonts hold; ``tools/font_characters.py`` writes the file."""
-    path = resources.files("tutor_any_lecture").joinpath("data", "handout", "characters.json")
-    return {name: code_points(ranges) for name, ranges in json.loads(path.read_text(encoding="utf-8")).items()}
-
-
-def _check_characters(doc: Handout, text: str, m: dict | None) -> tuple[list[Problem], list[Problem], int]:
-    """Warn of the characters that no pinned font holds, and count those past the first five.
-
-    ``text`` is the whole file, ``m`` the unit's map.json when it can be read."""
-    fonts = _font_sets()
-    of_map = [node["label"] for node in m["nodes"]] + [edge.get("verb") for edge in m["edges"]] if m else []
-    of_map = [unicodedata.normalize("NFC", words) for words in of_map if isinstance(words, str)]
-    held = fonts["latin"]
-    if doc.chinese or any(ord(c) >= _CHINESE_FROM and ord(c) in fonts["zh"] for c in text + "".join(of_map)):
-        held = held | fonts["zh"]  # the Chinese fonts are loaded, for the whole document
-    texts = [(field.line, _printed(field.raw), held) for fields in _fields(doc) for field in fields]
-    for code in (part for part in _parts(doc) if isinstance(part, Code)):
-        texts += [(code.line + n, unicodedata.normalize("NFC", line), held | fonts["mono"])
-                  for n, line in numbered_lines(code.text)]
-    first: dict[str, int] = {}
-    for line, words, known in sorted(texts, key=lambda entry: entry[0]):
-        for c in words:
-            if ord(c) not in known and not c.isspace():
-                first.setdefault(c, line)
-    only_in_map = {c: 0 for words in of_map for c in words if ord(c) not in held and not c.isspace() and c not in first}
-    warnings = []
-    for c, line in [*only_in_map.items(), *first.items()][:SHOWN_CHARACTERS]:
-        hint = "write it as a formula ($...$)" if ord(c) in _IN_FORMULAS else "a system font will print it"
-        where = "" if line else "map.json: "
-        warnings.append(Problem(line, f"{where}'{c}' (U+{ord(c):04X}) is in none of the handout's fonts; {hint}"))
-    return [], warnings, len(only_in_map) + len(first) - len(warnings)
-
-
-def _words(raw: str) -> int:
-    """The words of a text field: runs of letters or digits, and two Chinese characters are one word."""
-    chinese, rest = 0, ""
-    for c in _printed(raw):
-        if cjk_range_script(c) == "han":
-            chinese += 1
-            rest += " "
-        elif not unicodedata.category(c).startswith("M"):  # a vowel sign or an accent does not end its word
-            rest += c
-    return len(_WORD_RE.findall(rest)) + (chinese + 1) // 2
-
-
-def _check_limits(doc: Handout) -> tuple[list[Problem], list[Problem]]:
-    warnings = []
-    for number, page in enumerate(doc.pages, len(doc.maps) + 1):  # the map pages come first
-        words = sum(_words(text.raw) for item in page.items for texts in _item_fields(item) for text in texts)
-        if words > PAGE_WORDS:
-            warnings.append(Problem(page.line, f"page {number} has {words} words outside formulas; "
-                                               f"{PAGE_WORDS} is the limit"))
-        for item in page.items:
-            for note in item.notes:
-                if (words := _words(note.text.raw)) > NOTE_WORDS:
-                    warnings.append(Problem(note.line, f"this side note has {words} words; {NOTE_WORDS} is the limit"))
-        highlights = sorted(text.line for texts in _page_fields(page) for text in texts
-                            for _ in range(count(text.nodes, "hl")))
-        if len(highlights) > 1:
-            warnings.append(Problem(highlights[1], f"this page has {len(highlights)} highlights; one is the limit"))
-    lines = [page.line for page in [*doc.maps, *doc.pages]]
-    if len(lines) > MAX_PAGES:
-        warnings.append(Problem(lines[MAX_PAGES], f"the handout has {len(lines)} pages; {MAX_PAGES} is the limit"))
-    return [], warnings
-
-
-# ---- the checks -------------------------------------------------------------------------
-
-CHECKS = ("markup", "map", "citations", "figures", "characters", "limits")
-
-
-def _results(name: str, problems: list[Problem], warnings: list[Problem], more: int = 0) -> list[CheckResult]:
-    """The entries of one check: FAIL with its problems, then WARN with its warnings, or one PASS.
-
-    ``more`` is the number of warnings that are counted and not shown."""
-    entries = [CheckResult(name, status, [str(p) for p in dict.fromkeys(sorted(found, key=lambda p: p.line))])
-               for status, found in (("FAIL", problems), ("WARN", warnings)) if found]
-    if more:
-        entries[-1].details.append(f"and {more} more")
-    return entries or [CheckResult(name, "PASS", [])]
-
-
-def validate_unit(unit: Path) -> list[CheckResult]:
-    """The six CHECKS of the unit's handout.md, always all and in their order.
-
-    A check with problems and warnings gives two entries. A missing handout.md raises FileNotFoundError.
-    """
-    paths = UnitPaths(unit)
-    if not paths.handout.exists():
-        raise FileNotFoundError(f"{HANDOUT}: not found in {unit}")
-    text = read_text(paths.handout, HANDOUT)
-    doc, problems = read_handout(text)
-    found = {name: ([], []) for name in CHECKS}
-    found["markup"] = (problems, [])
-    if text.strip():  # of an empty file nothing more can be said
-        m, unusable = _read_map(paths.map)
-        found["map"] = _check_map(doc, m, unusable)
-        plan = load_plan(paths.plan) if paths.plan.exists() else None
-        found["citations"] = _check_citations(doc, lecture_facts(paths.root, plan))
-        found["figures"] = _check_figures(doc, paths.root)
-        found["characters"] = _check_characters(doc, text, m)
-        found["limits"] = _check_limits(doc)
-    return [entry for name in CHECKS for entry in _results(name, *found[name])]

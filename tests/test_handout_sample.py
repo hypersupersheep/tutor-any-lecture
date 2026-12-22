@@ -8,7 +8,8 @@ import pytest
 
 from tools import sample_figures
 from tutor_any_lecture.cli import main
-from tutor_any_lecture.handout import CHECKS, Block, read_handout, validate_unit
+from tutor_any_lecture.handout import Block, read_handout
+from tutor_any_lecture.handout_checks import CHECKS, validate_unit
 from tutor_any_lecture.selftest import run_selftest
 
 # The bundled samples by note language, and each one's folder under data/.

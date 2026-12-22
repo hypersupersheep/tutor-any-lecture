@@ -667,10 +667,10 @@ def _cmd_sheet_render(args) -> int:
 
 
 def _cmd_handout_validate(args) -> int:
-    from . import handout
+    from .handout_checks import validate_unit
 
     # A missing handout.md, and a file of the unit that cannot be read (a ValueError), go to main: EXIT_FAIL.
-    return _print_checks(handout.validate_unit(Path(args.unit)))
+    return _print_checks(validate_unit(Path(args.unit)))
 
 
 def _cmd_cite_link(args) -> int:

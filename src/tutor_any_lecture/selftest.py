@@ -18,7 +18,7 @@ from shutil import rmtree
 from .acquire.importer import import_transcript
 from .cards import export_tsv
 from .conceptmap import export_mermaid
-from .handout import validate_unit as validate_handout
+from .handout_checks import validate_unit as validate_handout
 from .items import assign_unit
 from .plan import load_plan
 from .slides import extract_pdf
