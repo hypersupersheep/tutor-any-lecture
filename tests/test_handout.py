@@ -1,0 +1,316 @@
+"""The handout: reading handout.md, and the checks of handout validate. No test here starts a browser."""
+import pytest
+
+from tutor_any_lecture import handout, markup
+
+HEAD = "@label Lecture 2\n# Sets (slides 1-9)\n## A page (slides 1-9)\n"  # what follows stands from line 4 on
+
+
+def read(text):
+    return handout.read_handout(text)
+
+
+def problems(text):
+    return [str(p) for p in read(text)[1]]
+
+
+def raws(texts):
+    return [t.raw for t in texts]
+
+
+# ---- the document (M2) ------------------------------------------------------------------
+
+EVERY_ELEMENT = """@lang en
+@label Lecture 7
+# Matrices (slides 1-24)
+@map
+a  b
+.  c
+a: a *line*
+a: ![](figures/a.svg)
+
+## Eigenvalues (slides 3-9, 04:10-17:35)
+::: definition Eigenvalue {#a #b}
+A *scalar*.
+$$Av=\\lambda v$$
+:::
+> plain note
+>> pen note
+::: theorem Lemma 4 | Distinct {#c}
+Text.
+:::
+::: example Lemma 4 | A matrix
+Find it.
+| x | $m$ | value |
+|:--|:-:|--:|
+| a | b | c |
+{right}
+---
+Solved.
+:::
+::: algorithm Power
+Input: numbers.
+1. Loop
+  1. Again
+    1. Deep
+:::
+::: proof Idea
+Short.
+:::
+!! key One.
+> on the remark
+!! note Two.
+!! exam Three.
+| p | q |
+|--|:-:|
+| 1 | 2 |
+> on the table
+![A *plot*](figures/p.svg)
+> on the figure
+```python
+x = 1
+
+y = "*"
+```
+> on the code
+::: definition Last
+![](figures/q.svg) {right}
+:::
+"""
+
+
+def test_reads_every_element():
+    doc, found = read(EVERY_ELEMENT)
+    assert found == []
+    assert (doc.lang, doc.label.raw, doc.title.raw, doc.title.line, doc.source.raw) == (
+        "en", "Lecture 7", "Matrices", 3, "(slides 1-24)")
+    (section,) = doc.maps
+    assert (section.view, section.line) == ("", 4)
+    assert [(row.line, row.cells) for row in section.grid] == [(5, ["a", "b"]), (6, [None, "c"])]
+    assert [(t.line, t.raw) for t in section.details["a"]] == [(7, "a *line*")]
+    assert [(f.line, f.path) for f in section.figures["a"]] == [(8, "figures/a.svg")]
+
+    (page,) = doc.pages
+    assert (page.line, page.title.raw, page.source.raw) == (10, "Eigenvalues", "(slides 3-9, 04:10-17:35)")
+    assert [(item.kind, item.line) for item in page.items] == [
+        ("definition", 11), ("theorem", 17), ("example", 20), ("algorithm", 29), ("proof", 35),
+        ("remark", 38), ("remark", 40), ("remark", 41), ("table", 42), ("figure", 46), ("code", 48), ("definition", 54)]
+    definition, theorem, example, algorithm, proof, key, note, exam, table, figure, code, last = page.items
+
+    assert (definition.ids, definition.title.raw, definition.name) == (["a", "b"], "Eigenvalue", None)
+    assert [(p.kind, p.line) for p in definition.parts] == [("paragraph", 12), ("display", 13)]
+    assert definition.parts[1].tex == r"Av=\lambda v"
+    assert [(n.line, n.pen, n.text.raw) for n in definition.notes] == [(15, False, "plain note"), (16, True, "pen note")]
+    assert (theorem.name.raw, theorem.title.raw, theorem.ids) == ("Lemma 4", "Distinct", ["c"])
+    assert [(p.kind, p.line) for p in example.parts] == [
+        ("paragraph", 21), ("table", 22), ("solution", 26), ("paragraph", 27)]
+    inner = example.parts[1]
+    assert (inner.align, inner.right, raws(inner.head)) == ("lcr", True, ["x", "$m$", "value"])
+    assert [(row.line, raws(row.cells)) for row in inner.rows] == [(24, ["a", "b", "c"])]
+    assert [(p.kind, p.line, getattr(p, "level", None)) for p in algorithm.parts] == [
+        ("paragraph", 30, None), ("step", 31, 0), ("step", 32, 1), ("step", 33, 2)]
+    assert (proof.label.raw, proof.title) == ("Idea", None)
+    assert [(r.mark, r.text.raw) for r in (key, note, exam)] == [("key", "One."), ("note", "Two."), ("exam", "Three.")]
+    assert (table.align, table.right) == ("lc", False)
+    assert (figure.caption.raw, figure.path, figure.right) == ("A *plot*", "figures/p.svg", False)
+    assert markup.count(figure.caption.nodes, "term") == 1
+    assert (code.lang, code.text, code.right) == ("python", 'x = 1\n\ny = "*"', False)
+    assert last.parts[0].right is True
+    assert [[(n.line, n.text.raw) for n in item.notes] for item in (key, note, exam, table, figure, code, last)] == [
+        [(39, "on the remark")], [], [], [(45, "on the table")], [(47, "on the figure")], [(53, "on the code")], []]
+
+
+def test_a_bar_in_a_cell():
+    doc, found = read(HEAD + "| $|x|$ | a\\|b |\n|--|--|\n| $\\|y\\|$ | c |\n")
+    (table,) = doc.pages[0].items
+    assert (found, raws(table.head), raws(table.rows[0].cells)) == ([], ["$|x|$", "a|b"], [r"$\|y\|$", "c"])
+
+
+SOURCE = "a page title ends with its source, such as (slides 12-18, 14:20-31:05)"
+OPEN = "the ::: block opened here is not closed"
+RIGHT = "{right} works inside a block only"
+LANG = "write @lang TAG, such as @lang en or @lang zh"
+TABLE = "| a | b |\n|--|--|\n| 1 | 2 |\n"
+
+
+@pytest.mark.parametrize("text, detail", [
+    (HEAD + "===\n", "line 4: === belongs to the review sheet; in a handout a new page starts with ## TITLE"),
+    (HEAD + "Loose words.\n", "line 4: text stands in a block (::: ... :::), in a !! line or in a side note (> )"),
+    (HEAD + "::: definition A\nText.\n", f"line 4: {OPEN}"),
+    (HEAD + "::: definition A\nText.\n## B (slide 2)\n::: proof\nText.\n:::\n", f"line 4: {OPEN}"),
+    (HEAD + "::: example A sum\nAdd.\n:::\n",
+     "line 4: write ::: example PRINCIPLE | TITLE: an example names what it is an example of"),
+    (HEAD + "::: theorem Uniqueness\nText.\n:::\n",
+     "line 4: write ::: theorem NAME | TITLE (such as Proposition 1 | Characteristic equation)"),
+    ("# T\n## A page\n", f"line 2: {SOURCE}"),
+    ("# T\n## A page (slide 14-16)\n", f"line 2: {SOURCE}"),
+    (HEAD + "| a | b |\n| 1 | 2 |\n",
+     "line 4: a table needs a second line that sets each column: |:--|:-:|--:|"),
+    (HEAD + "| a | b |\n|--|--|\n| 1 |\n", "line 6: this table row has 1 cells and the head has 2"),
+    (HEAD + "| a | b |\n|--|\n| 1 | 2 |\n", "line 5: this table row has 1 cells and the head has 2"),
+    (HEAD + "::: definition A\n![](a.svg) {right}\n![](b.svg) {right}\n:::\n",
+     "line 4: a block takes one element at the right"),
+    (HEAD + ":::\n", "line 4: this ::: closes no block"),
+    (HEAD + "::: lemma A | B {#a}\n[x](#a)\n---\n1. One\n:::\n",
+     "line 4: a block is one of: definition, theorem, example, algorithm, proof"),
+    ("", "the file is empty"),
+    (" \n\n", "the file is empty"),
+    (HEAD + "@map\na  b\na: text\n", "line 4: @lang, @label and @map stand before the first ## page"),
+    (HEAD + "@label Late\n", "line 4: @lang, @label and @map stand before the first ## page"),
+    ("@lang\n# T\n", f"line 1: {LANG}"),
+    ("@lang chinese\n# T\n", f"line 1: {LANG}"),
+    (HEAD + TABLE + "{right}\n", f"line 7: {RIGHT}"),
+    (HEAD + "```python {right}\nx\n```\n", f"line 4: {RIGHT}"),
+    (HEAD + "![](a.svg) {right}\n", f"line 4: {RIGHT}"),
+    ("# T\n@map\na\n@map v\na\n@map v\na\n", "line 6: @map v stands twice; keep one"),
+    ("# T\n@map\na\na-b\n",
+     "line 4: in the @map section a line is a grid row (node ids and dots) or a detail (ID: text)"),
+    ("# T\n# U\n", "line 2: the title (# ) may appear once; a page starts with ## TITLE"),
+    ("## A page (slide 1)\n", "line 1: the handout needs a title line: # TITLE (source)"),
+    ("# T\nLoose.\n\nMore.\n", "line 2: this line stands before the first page; start a page with ## TITLE (source)"),
+    (HEAD + "> A note.\n", "line 4: a side note follows the block it explains; this one follows nothing"),
+    (HEAD + "!! hint Text.\n", "line 4: write !! key TEXT, !! note TEXT or !! exam TEXT"),
+    (HEAD + "![a](b c.svg)\n",
+     "line 4: a figure is ![caption](figures/NAME.svg), with {right} to set it at the right of its block"),
+    (HEAD + "::: definition\nText.\n:::\n", "line 4: a definition needs a title: ::: definition TITLE"),
+    (HEAD + "::: proof {#p}\nText.\n:::\n", "line 4: a proof takes no {#id}; put it on the theorem"),
+    (HEAD + "::: definition A\n---\n:::\n", "line 5: --- opens the solution of an example, once"),
+    (HEAD + "::: definition A\n$$x$$.\n:::\n", "line 5: a display formula is one line: $$...$$"),
+])
+def test_markup_problems(text, detail):
+    assert problems(text) == [detail]
+
+
+def test_a_block_left_open_does_not_swallow_the_pages_after_it():
+    doc, _ = read(HEAD + "::: definition A\nText.\n## B (slide 2)\n::: proof\nText.\n:::\n")
+    assert [(p.title.raw, [item.kind for item in p.items]) for p in doc.pages] == [
+        ("A page", ["definition"]), ("B", ["proof"])]
+
+
+@pytest.mark.parametrize("line", ["> a note", "!! key a remark"])
+def test_a_block_that_is_not_closed_before_its_notes_is_said_once(line):
+    where = "its side notes" if line.startswith(">") else "a !! line"
+    text = HEAD + f"::: definition A\nText.\n{line}\n{line}\n::: proof\nText.\n:::\n"
+    assert problems(text) == [f"line 6: close the block (:::) before {where}"]
+
+
+def test_a_code_block_left_open_does_not_swallow_the_pages_after_it():
+    fence = "a code block opens with ```LANGUAGE and closes with ``` on its own line"
+    text = HEAD + "::: definition A\n```python\nx = 1\n:::\n## B (slide 2)\n```python\ny = 2\n```\n"
+    doc, found = read(text)
+    assert [str(p) for p in found] == [f"line 5: {fence}"]
+    assert [code.text for code in (doc.pages[0].items[0].parts[0], doc.pages[1].items[0])] == ["x = 1", "y = 2"]
+
+
+@pytest.mark.parametrize("tag, chinese", [
+    ("en", False), ("zh", True), ("zh-Hans", True), ("ZH-hant-TW", True), ("fil", False), ("pt-BR", False)])
+def test_a_language_tag(tag, chinese):
+    doc, found = read(f"@lang {tag}\n# T\n")
+    assert (doc.lang, doc.chinese, found) == (tag, chinese, [])
+
+
+def test_the_language_is_english_unless_the_file_says_otherwise():
+    assert read("# T\n")[0].lang == "en"
+
+
+def test_problems_stand_in_line_order():
+    found = problems("## A\n===\n::: proof\n[x](#no) and $y\n")
+    assert [p.split(":")[0] for p in found] == ["line 1", "line 1", "line 2", "line 3", "line 4", "line 4"]
+
+
+# ---- the text inside a line (M3) --------------------------------------------------------
+
+
+def paragraph(line):
+    """The nodes of ``line`` as the paragraph of a block, which must have no problem."""
+    doc, found = read(HEAD + f"::: definition A {{#a}}\n{line}\n:::\n")
+    assert found == []
+    return doc.pages[0].items[0].parts[0].text.nodes
+
+
+def plain(nodes):
+    return "".join(n.text if n.kind == "text" else plain(n.children) for n in nodes)
+
+
+def counts(line):
+    nodes = paragraph(line)
+    return {kind: n for kind in ("term", "strong", "hl", "fix", "formula", "link") if (n := markup.count(nodes, kind))}
+
+
+def test_inline_marks():
+    assert counts("按*本金*计息") == {"term": 1}
+    assert counts("2 * 3 * 4") == counts("2*3*4") == {}
+    assert counts("**a** and ==b==") == {"strong": 1, "hl": 1}
+    (fix,) = [n for n in paragraph("so ~~162.98~~{{162.89}}.") if n.kind == "fix"]
+    assert [(part.kind, plain(part.children)) for part in fix.children] == [("wrong", "162.98"), ("right", "162.89")]
+
+
+@pytest.mark.parametrize("line, expected", [
+    ("*a **b** c*", {"term": 1, "strong": 1}),
+    ("***a***", {"term": 1, "strong": 1}),
+    ("a *b * c", {}),
+    ("$a*b$ and $c*d$", {"formula": 2}),
+    ("*a $x*y$ b*", {"term": 1, "formula": 1}),
+    ("costs \\$5, then \\$6", {}),
+    ("see [the first](#a) and [](#a)", {"link": 2}),
+    ("see [the *first*](https://example.org/#a)", {"term": 1}),
+    ("~~$x$~~{{$y$}}", {"fix": 1, "formula": 2}),
+])
+def test_marks_beside_each_other(line, expected):
+    assert counts(line) == expected
+
+
+def test_a_page_link_keeps_its_block_and_its_text():
+    (link,) = [n for n in paragraph("see [the first](#a)") if n.kind == "link"]
+    assert (link.text, plain(link.children)) == ("a", "the first")
+
+
+FIX = "~~wrong~~{{right}} takes one word or one number in each part"
+TEX_FIX = r"\fix{wrong}{right} takes one word or one number in each part"
+WHY = r"\why{reason}{sign} is not closed"
+STACKED = ("a reason above a relation sign cannot hold a stacked fraction; "
+           "move it into the sentence before the formula")
+
+
+@pytest.mark.parametrize("line, message", [
+    ("a ==b", "a highlight ==...== is not closed"),
+    ("a $b", "an inline formula $...$ is not closed"),
+    ("a [[b]]", "[[...]] is the review sheet's answer mark; a handout has no blanks"),
+    ("$a=[[b]]$", "[[...]] is the review sheet's answer mark; a handout has no blanks"),
+    ("~~two words~~{{b}}", FIX),
+    ("~~a~~{{two words}}", FIX),
+    ("~~x~~", FIX),
+    ("~~x~~ {{y}}", FIX),
+    ("~~wrong", FIX),
+    (r"$\fix{a b}{c}$", TEX_FIX),
+    (r"$\fix{a}$", TEX_FIX),
+    (r"$$x=\fix{a}{b c}$$", TEX_FIX),
+    (r"$a\why{by 1}{=$", WHY),
+    (r"$a\why{by 1$", WHY),
+    (r"$$a\why{by \{1\}{=}b$$", WHY),
+    (r"$a\why{\frac{1}{2}}{=}b$", STACKED),
+    (r"$a\why{\dfrac12}{=}b$", STACKED),
+    (r"$a\why{\tfrac12}{=}b$", STACKED),
+    (r"$a\why{1 \over 2}{=}b$", STACKED),
+    (r"$$a\why{\binom{n}{k}}{=}b$$", STACKED),
+    ("[x](#foo)", "no block is named #foo"),
+    ("[x](#foo-bar)", "no block is named #foo-bar"),
+])
+def test_inline_problems(line, message):
+    assert problems(HEAD + f"::: definition A\n{line}\n:::\n") == [f"line 5: {message}"]
+
+
+@pytest.mark.parametrize("line", [
+    r"$a\why{by \overline{x}}{=}b$", r"$$a\why{$v\neq0$}{\iff}b\why{ii}=c$$", r"$\tfrac12\fix{4}{3}$",
+])
+def test_reasons_and_corrections_of_a_formula(line):
+    assert problems(HEAD + f"::: definition A\n{line}\n:::\n") == []
+
+
+def test_inline_problems_of_a_side_note():
+    assert problems(HEAD + "!! key Text.\n> " + r"$a\why{\frac12}{=}b$" + "\n") == [f"line 5: {STACKED}"]
+
+
+def test_an_id_on_two_blocks():
+    block = "::: definition A {#x}\nText.\n:::\n"
+    assert problems(HEAD + block + block) == ["line 7: #x names two blocks; the first stands at line 4"]
