@@ -20,7 +20,7 @@ A handout needs map.json. When plan.outputs leaves out `map`, write map.json for
 2. Take the content from explanation.md and map.json. Check every formula and number again against the slides, and write terms and symbols as the note does; in a handout that is in another language than the note, use the lecturer's own terms.
 3. Sort the content by topic and give each idea a page. Then write handout.md.
 4. Run `handout validate` until nothing is left to correct, then `handout render`, then look at every page (the last section).
-5. Deliver handout.pdf after the pretest, when the unit has one, because the handout shows the answers. When the note is corrected later, correct handout.md too and render it again.
+5. Deliver handout.pdf after the pretest, when the unit has one, because the handout shows the answers. When the note is corrected later, correct handout.md too and render it again. If the learner has the PDF already, ask first: `--force` replaces the one they may have written on, so they keep theirs under another name.
 
 ## The pages
 
@@ -39,7 +39,7 @@ Write one `@map` section, or one `@map VIEW` for each view when map.json has vie
 - Below the grid a node takes at most two detail lines (`ID: TEXT`) and one small figure (`ID: ![](figures/x.svg)`). A detail is a few words or a short formula. A label or a detail takes at most two lines.
 - Every node needs a block that carries its `{#id}`, and the map prints the page of that block. One block may carry several ids: `{#one #two}`.
 - A pitfall has no block of its own: its id goes on the block or the example that shows the mistake.
-- Put the id of a node of the type theorem on a `::: theorem` block, also when it is a claim (`::: theorem Claim 1 | TITLE`). The map then prints that name above the label. On any other block it prints the word Theorem. The key node shows its label alone.
+- Put the id of a node of the type theorem on a `::: theorem` block, also when it is a claim (`::: theorem Claim 1 | TITLE`). The map then prints that name above the label. On any other block it prints the word Theorem. The key node shows neither its type nor a name above its label.
 
 ## What stands on a page
 
@@ -196,4 +196,4 @@ A whole handout with formulas and figures is in the unit that `tutor-any-lecture
    - the title of every page says its idea, nothing is cut off, and no page is nearly empty;
    - every formula is set and its reasons can be read, and a figure says what the text says;
    - the red handwriting stands only at corrections, and room is left for the learner's hand.
-4. Correct handout.md and render again, until nothing is left to correct. The text checks do not replace the look.
+4. Correct handout.md and render again, now with `--force`, until nothing is left to correct. The text checks do not replace the look.

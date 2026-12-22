@@ -193,7 +193,7 @@ map.json is `{"nodes": [{"id", "label", "type", "order"?, "key"?, "citation"?}],
 - A node id uses letters, digits and underscores, starts with a letter, and is not `end`.
 - Every edge names existing nodes and has a verb.
 - `order` numbers the main line in lecture order, each value used once. `key: true` marks the idea the rest of the view depends on, at most one per view.
-- Node labels and edge verbs are written in plan.note_language: in English, verbs such as "defines", "is used in", "fails when"; in Chinese, "定义", "用于", "不适用于". A handout prints these words as they are, so when plan.outputs lists handout they are written in the handout's language instead; when a handout is asked for later, it is written in the language of map.json, or the labels and verbs are rewritten first (see [handout](handout.md), The map's language).
+- Node labels and edge verbs are written in plan.note_language: in English, verbs such as "defines", "is used in", "fails when"; in Chinese, "定义", "用于", "不适用于". A handout prints these words as they are, so when plan.outputs lists handout they are written in the handout's language instead; when a handout is asked for later, it is written in the language of map.json, or the labels and verbs are rewritten first (see [handout](handout.md), The map's language). Keep a Chinese label to 8 characters: with its order number it then stays on one line of the drawing. A longer one is broken by width and can be cut inside a word.
 - A handout needs map.json also when plan.outputs leaves out map.
 - At most 12 nodes per view. A map of more than 12 nodes needs views, and then every node belongs to at least one view.
 

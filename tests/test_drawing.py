@@ -152,7 +152,10 @@ def test_sample_maps_have_no_stray_last_line(sample):
     wrapped = [wrap(label, LABEL_LIMIT, LABEL_SIZE) for label in labels]
     wrapped += [wrap(e["verb"], VERB_LIMIT, VERB_SIZE) for e in m["edges"]]
     broken = [lines for lines in wrapped if len(lines) > 1]
-    assert broken
+    if sample == "sample-zh":  # a longer Chinese label would be broken by width, inside a word
+        assert [lines for lines in wrapped[:len(labels)] if len(lines) > 1] == []
+    else:
+        assert broken
     assert [lines for lines in broken if len(lines[-1].replace(" ", "")) <= 2] == []
 
 

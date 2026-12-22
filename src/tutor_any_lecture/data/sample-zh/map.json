@@ -37,7 +37,7 @@
     },
     {
       "id": "quoted",
-      "label": "直接比较名义年利率",
+      "label": "只比较名义年利率",
       "type": "pitfall",
       "order": 6,
       "citation": "(slide 3)"

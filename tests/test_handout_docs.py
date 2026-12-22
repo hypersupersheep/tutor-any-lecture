@@ -213,7 +213,7 @@ def test_handout_contract_names_the_bundled_sample(tmp_path, capsys):
 
 def test_handout_contract_ends_with_a_look():
     assert missing(["`tutor-any-lecture handout validate --unit DIR`", "`tutor-any-lecture handout render --unit DIR`",
-                    "--theme", "--force", "exit 3", "every page"], contract("Render and look")) == []
+                    "--theme", "--force", "exit 3", "every page", "now with `--force`"], contract("Render and look")) == []
 
 
 # ---- the skill ----
@@ -232,7 +232,8 @@ def test_skill_offers_the_handout():
     extras = skill_section("Optional extras")
     assert missing(["handout validate --unit DIR", "handout render --unit DIR", "sheet render --unit DIR",
                     "(references/handout.md)", "every page", "pretest"], extras) == []
-    assert "handout" in line_starting(skill_section("Pretest, then deliver"), "Only then deliver the files")
+    deliver = line_starting(skill_section("Pretest, then deliver"), "Only then deliver the files")
+    assert missing(["handout", "make them first"], deliver) == []
     assert "unless a handout is made" in line_starting(skill_section("Write"), "For each output plan.json leaves out")
 
 
