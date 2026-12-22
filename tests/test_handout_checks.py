@@ -369,6 +369,8 @@ SIZE = "figure figures/f.svg needs width and height in mm and a viewBox on its <
         ("url(...)", svg("<g fill=\"URL( 'https://example.org/x')\"/>")),
         ("url(...)", svg('<g fill="url(#a) url(b.svg#c)"/>')),
         ("url(...)", svg('<g fill="&#117;rl(&quot;b.svg&quot;)"/>')),
+        ("image-set(...)", svg("""<g style="mask: image-set('https://example.org/a.png' 1x)"/>""")),
+        ("image-set(...)", svg('<g mask="-webkit-IMAGE-SET(&quot;a.png&quot; 1x)"/>')),
         ("style=", svg(r'<g style="fill:u\72l(https://example.org/x)"/>')),
         ("<!DOCTYPE>", '<!DOCTYPE svg [<!ENTITY a "b">]>' + svg()),
         ("<!DOCTYPE>", "<!doctype svg>" + svg()),

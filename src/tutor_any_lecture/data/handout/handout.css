@@ -1,0 +1,241 @@
+/* The typeset handout: one layout, two themes (body.theme-ink, body.theme-pens).
+   Geometry is in mm and pt and is the same in both themes; a theme changes only fonts,
+   colours and which device (ground, frame, rule) marks a block. */
+
+@page { size: 297mm 210mm; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--paper); color: var(--ink);
+  font-family: var(--serif); font-size: var(--body); line-height: var(--lh);
+  font-kerning: normal; font-variant-numeric: lining-nums;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  hyphens: manual;
+}
+#status, #report { display: none; }
+
+/* ---------- themes ---------- */
+.theme-ink {
+  --paper: #FDFDFC; --ink: #121212; --mute: #5F5F5F; --faint: #B8B8B8;
+  --tint: #ECECE9; --hair: #B8B8B8; --dot: #C4C4C0;
+  --source: #1D2BD6; --pen: #D3222A; --hl: #FFF24A;
+  --side: #3C3C3C; --why: #5F5F5F; --srcline: #1D2BD6; --ref: #1D2BD6;
+  --serif: "Literata", "Noto Serif SC", serif;
+  --sans: "Instrument Sans", "Noto Sans SC", sans-serif;
+  --mono: "Fira Mono", "Noto Sans SC", monospace;
+  --time: "Instrument Sans", "Noto Sans SC", sans-serif;
+  --hand: "Nanum Pen Script", var(--sans);
+  --body: 9.8pt; --lh: 1.45; --ktx: 1.13em; --code: 7.5pt; --srcsize: 7.4pt; --refsize: .86em; --gap: .03em; --mgap: .05em;
+  --fig-a: #121212; --fig-b: #5F5F5F; --fig-c: #B8B8B8;
+}
+.theme-pens {
+  --paper: #FFFFFF; --ink: #1F2430; --mute: #6B7280; --faint: #C3C7CF;
+  --tint: #F3F4F6; --hair: #D5D8DD; --dot: #CDD0D6;
+  --red: #B5382A; --red-bg: #FDF4F2; --blue: #2563A6; --blue-bg: #EFF5FC;
+  --green: #2F7D32; --def: #4B5563;
+  --source: #6B7280; --pen: #B5382A; --hl: #FFF24A;
+  --side: #2F7D32; --why: #2563A6; --srcline: #6B7280; --ref: #6B7280;
+  --serif: "Libertinus Serif", "Noto Serif SC", serif;
+  --sans: "Fira Sans", "Noto Sans SC", sans-serif;
+  --mono: "Fira Mono", "Noto Sans SC", monospace;
+  --time: "Fira Sans", "Noto Sans SC", sans-serif;
+  --hand: "Nanum Pen Script", var(--sans);
+  --body: 11pt; --lh: 1.33; --ktx: 1.03em; --code: 7.5pt; --srcsize: 7.6pt; --refsize: .96em; --gap: 0em; --mgap: 0em;
+  --fig-a: #1F2430; --fig-b: #6B7280; --fig-c: #AEB4BE;
+}
+
+/* ---------- page frame ---------- */
+.page { position: relative; width: 297mm; height: 210mm; overflow: hidden; contain: strict; break-after: page; background: var(--paper); }
+.page:last-of-type { break-after: auto; }
+.head { position: absolute; left: 14mm; top: 10.6mm; width: 178mm; }
+.page.map .head { width: 271mm; }
+.eyebrow { display: flex; justify-content: space-between; align-items: baseline; height: 3.4mm; }
+.lec { font: 600 8pt/1 var(--sans); color: var(--mute); white-space: nowrap; }
+.src { font: 400 var(--srcsize)/1 var(--time); color: var(--srcline); white-space: nowrap; font-variant-numeric: tabular-nums lining-nums; }
+h1 { font: 600 17pt/1.12 var(--sans); margin: 2.6mm 0 0; letter-spacing: -.006em; }
+.head .rule { border-top: .2mm solid var(--hair); margin-top: 3.3mm; }
+.foot { position: absolute; left: 14mm; right: 12mm; bottom: 8.2mm; display: flex; justify-content: space-between;
+  font: 400 7.2pt/1 var(--sans); color: var(--mute); }
+.dots { position: absolute; left: 0; top: 0; width: 297mm; height: 210mm; pointer-events: none; }
+.dots path { fill: var(--dot); }
+
+/* ---------- body: content column | side column ---------- */
+.body { position: absolute; left: 14mm; top: 32.5mm; width: 271mm; height: 163mm; }
+.col { position: absolute; left: 0; top: 0; width: 178mm; display: flex; flex-direction: column; row-gap: 3.1mm; word-spacing: var(--gap); }
+.col > .m { min-width: 0; }
+.side { position: absolute; left: 186mm; top: 0; width: 85mm; height: 163mm; }
+.s { position: absolute; left: 0; top: 0; width: 85mm; font: 400 8.7pt/1.44 var(--sans); color: var(--side); overflow-wrap: anywhere; }
+.s p { margin: 0 0 1.7mm; }
+.s p:last-child { margin-bottom: 0; }
+.s .penote { font: 400 15pt/1.02 var(--hand); color: var(--pen); margin-top: .4mm; }
+.s .katex { font-size: 1.08em; }
+
+/* ---------- inline pieces ---------- */
+.katex { font-family: KaTeX_Main, var(--serif); font-size: var(--ktx); white-space: nowrap; }
+em { font-style: italic; }
+b { font-weight: 600; }
+mark { background: var(--hl); color: inherit; padding: .1mm .7mm; margin: 0 -.3mm; border-radius: .4mm; }
+.ref { font-family: var(--time); color: var(--ref); white-space: nowrap; font-size: var(--refsize); font-variant-numeric: tabular-nums lining-nums; word-spacing: 0; }
+.ref a { color: inherit; text-decoration: none; }
+a.pl { color: inherit; text-decoration: none; font: 600 .82em var(--sans); white-space: nowrap; border-bottom: .15mm solid var(--faint); }
+/* a correction by the tutor: the wrong word struck in red, the right one after it in the pen face */
+.fix { white-space: nowrap; }
+.wrong, .katex .wrong { position: relative; display: inline-block; }
+.wrong::after { content: ""; position: absolute; left: -.5mm; right: -.5mm; top: 36%; border-top: .35mm solid var(--pen); transform: rotate(-28deg); }
+.fix .pen { font: 400 1.75em/0 var(--hand); color: var(--pen); margin-left: .8mm; position: relative; top: .1em; }
+.katex .pen { margin-left: .16em; position: relative; top: .12em; }
+.katex .pen, .katex .pen * { font-family: var(--hand) !important; color: var(--pen); }
+.katex .pen > .mord { font-size: 1.75em; }
+.katex .why { color: var(--why); }
+.katex .why .textsf { font-family: var(--sans); }
+.nb { white-space: nowrap; }
+
+/* ---------- blocks ---------- */
+.blk { position: relative; padding: 2.5mm 4.4mm 2.9mm 4.6mm; }
+.bh { display: flex; align-items: baseline; gap: 2.3mm; margin-bottom: 1.3mm; }
+.kind { font: 600 8.2pt/1 var(--sans); white-space: nowrap; color: var(--mute); word-spacing: 0; }
+.chip { font: 600 7.8pt/1 var(--sans); white-space: nowrap; word-spacing: 0;
+  padding: .85mm 1.7mm .9mm; border-radius: .5mm; background: var(--ink); color: var(--paper); position: relative; top: -.15mm; }
+.tag { font: 600 7.5pt/1 var(--sans); white-space: nowrap; border: .2mm solid currentColor; border-radius: 3mm; word-spacing: 0;
+  padding: .75mm 2mm .8mm; position: relative; top: -.1mm; }
+.bt { font: 600 10.2pt/1.25 var(--sans); word-spacing: 0; }
+.blk p, .proof p { margin: 0 0 1.1mm; }
+.blk p:last-child, .proof p:last-child { margin-bottom: 0; }
+.display { margin: 1.5mm 0 1.7mm; text-align: center; }
+.display:last-child { margin-bottom: .3mm; }
+.display .katex-display { margin: 0; }
+.blk.split { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6mm; align-items: start; }
+.bl { min-width: 0; }
+.rt { padding-top: .5mm; word-spacing: 0; }
+.sol { margin-top: 1.1mm; }
+.sol .kind { margin-right: 2mm; }
+
+/* proof, remark, table, figure, code: no box, aligned to the text edge of the boxes */
+.proof { position: relative; padding: 0 4.4mm 0 4.6mm; }
+.proof .kind { margin-right: 2.2mm; }
+.qed { position: absolute; right: 4.4mm; bottom: .8mm; width: 1.9mm; height: 1.9mm; border: .22mm solid var(--mute); }
+.rem { display: flex; align-items: baseline; gap: 2.3mm; padding: 0 4.4mm 0 4.6mm; }
+.rem > span:last-child { min-width: 0; }
+.tblwrap { padding: 0 4.4mm 0 4.6mm; }
+table.tbl { border-collapse: collapse; font-size: .95em; }
+.tbl th { font: 600 7.6pt/1.2 var(--sans); color: var(--ink); text-align: left; padding: 1.3mm 5mm 1.2mm 0; border-top: .4mm solid var(--ink); border-bottom: .2mm solid var(--ink); white-space: nowrap; word-spacing: 0; }
+.tbl td { padding: .75mm 5mm .65mm 0; vertical-align: middle; white-space: nowrap; }
+.tbl tr:last-child td { border-bottom: .3mm solid var(--ink); padding-bottom: 1.2mm; }
+.tbl tr:first-child td { padding-top: 1.3mm; }
+.tbl th:last-child, .tbl td:last-child { padding-right: 1mm; }
+.tbl .c { text-align: center; } .tbl .r { text-align: right; }
+.tbl td.r { font-variant-numeric: tabular-nums lining-nums; }
+.figure { padding: 0 4.4mm 0 4.6mm; }
+.blk .figure { padding: 0; margin: 1.4mm 0 0; }
+svg.fig { display: block; word-spacing: 0; }
+.col p > .math > .katex, .col p > .nb > .math > .katex, .col li .math > .katex { margin: 0 var(--mgap); }
+.cap { font: 400 7.5pt/1.35 var(--sans); color: var(--mute); margin-top: 1.2mm; word-spacing: 0; }
+.rt .cap { max-width: 52mm; }
+svg.fig text { font-family: var(--sans); fill: var(--ink); }
+svg.fig .fm { font-family: KaTeX_Math, var(--serif); font-style: italic; }
+svg.fig .fn { font-family: KaTeX_Main, var(--serif); }
+.code { position: relative; border: .2mm solid var(--faint); padding: 2.1mm 3.2mm 2.2mm; background: var(--paper); }
+.col > .m > .code { margin: 0 4.4mm 0 4.6mm; }
+.code pre { margin: 0; font: 400 var(--code)/1.42 var(--mono); white-space: pre; color: var(--ink); word-spacing: 0; }
+.code .cm { color: var(--mute); }
+.code .lang { position: absolute; right: 2.2mm; top: 1.9mm; font: 400 7.1pt/1 var(--sans); color: var(--mute); }
+ol.steps { list-style: none; margin: 0; padding: 0; counter-reset: st; }
+ol.steps li { counter-increment: st; display: grid; grid-template-columns: 5.2mm minmax(0, 1fr); align-items: baseline; margin: 0 0 .4mm; }
+ol.steps li::before { content: counter(st); font: 600 7.6pt/1 var(--sans); color: var(--mute); }
+ol.steps li.in1 > span { padding-left: 6mm; }
+ol.steps li.in2 > span { padding-left: 12mm; }
+
+/* ink: ground = definition, frame = theorem, side rule = example, head and foot rules = algorithm */
+.theme-ink .definition { background: var(--tint); }
+.theme-ink .theorem::after { content: ""; position: absolute; inset: 0; border: .3mm solid var(--ink); border-left-width: 1mm; pointer-events: none; }
+.theme-ink .example::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: .3mm; background: var(--ink); }
+.theme-ink .example .kind { color: var(--ink); }
+.theme-ink .algorithm { border-top: .6mm solid var(--ink); border-bottom: .3mm solid var(--ink); }
+.theme-ink .rem .chip.o { background: none; color: var(--ink); }
+.theme-ink .rem .chip.o::after { content: ""; position: absolute; inset: 0; border: .25mm solid var(--ink); border-radius: .5mm; }
+
+/* pens: red = theorem, algorithm, the key remark and the frames of the other remarks; blue = example and the reason above a relation sign;
+   grey = definition; green = side notes */
+.theme-pens .blk::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: .85mm; }
+.theme-pens .definition { background: var(--tint); }
+.theme-pens .definition::before { background: var(--def); }
+.theme-pens .definition .kind { color: var(--def); }
+.theme-pens .theorem, .theme-pens .algorithm { background: var(--red-bg); }
+.theme-pens .theorem::before, .theme-pens .algorithm::before { background: var(--red); }
+.theme-pens .theorem .chip, .theme-pens .algorithm .chip, .theme-pens .rem .chip { background: var(--red); color: #fff; }
+.theme-pens .theorem .bt, .theme-pens .algorithm .bt, .theme-pens .rem > .chip:not(.o) + span { color: var(--red); }
+.theme-pens .rem .chip.o { background: none; color: var(--red); }
+.theme-pens .rem .chip.o::after { content: ""; position: absolute; inset: 0; border: .25mm solid var(--red); border-radius: .5mm; }
+.theme-pens ol.steps li::before { color: var(--red); }
+.theme-pens .example { background: var(--blue-bg); }
+.theme-pens .example::before { background: var(--blue); }
+.theme-pens .example .kind, .theme-pens .example .tag, .theme-pens .example .bt { color: var(--blue); }
+.theme-pens .proof .kind { color: var(--red); }
+
+/* ---------- Chinese pages ---------- */
+:lang(zh) { --lh: 1.62; }
+:lang(zh) .col { word-spacing: 0; }
+:lang(zh) .kind, :lang(zh) .lec { font-size: 8.2pt; }
+:lang(zh) .s { line-height: 1.6; font-size: 8.6pt; }
+:lang(zh) em { font-style: normal; font-weight: 600; }
+.cq { font-family: "Noto Serif SC", serif; }
+.cq.hang { margin-left: -.5em; }
+.s .cq, .bt .cq, h1 .cq, .node .cq { font-family: "Noto Sans SC", sans-serif; }
+
+/* ---------- the map ---------- */
+.mapc { position: absolute; left: 14mm; top: 35mm; width: 271mm; height: 157mm; }
+.mapc svg.wires { position: absolute; left: 0; top: 0; overflow: visible; }
+.node { position: absolute; display: flex; flex-direction: column; width: max-content; max-width: var(--node-max, 56mm);
+  padding: 2.2mm 3.2mm 2.5mm; color: var(--ink); text-decoration: none; }
+.node .kick { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm; margin-bottom: 1.4mm; color: var(--mute); white-space: nowrap; }
+.node .kd > span:first-child { font: 600 7.2pt/1 var(--sans); }
+.node .kd .of { font: 400 7.1pt/1 var(--sans); margin-left: 1.1mm; }
+.node .kd .of .katex { font-size: 1em; }
+.node .pg { font: 400 7.1pt/1 var(--sans); color: var(--mute); white-space: nowrap; }
+.node .lab { font: 600 10.2pt/1.2 var(--sans); text-wrap: balance; }
+.node .det { font-size: 9.5pt; line-height: 1.32; margin-top: .9mm; }
+.node .det .katex { font-size: 1.1em; }
+.node .nfig { margin-top: 1.6mm; }
+.node::before { content: ""; position: absolute; inset: 0; pointer-events: none; border: 0 solid var(--ink); }
+.node.main { padding: 2.6mm 3.7mm 2.9mm; }
+.node.main .lab { font-size: 11.2pt; }
+.node.main .det { font-size: 10.3pt; }
+.node.focus { background: var(--ink); color: var(--paper); padding: 4.2mm 5.4mm 4mm; border-radius: 1.8mm; }
+.node.focus .lab { font-size: 16.5pt; letter-spacing: -.005em; }
+.node.focus .det { font-size: 12.8pt; margin-top: 2mm; }
+.node.focus .sub { display: flex; justify-content: space-between; align-items: baseline; gap: 5mm; margin-top: 1.7mm; }
+.node.focus .sub .det { font: 400 9pt/1.3 var(--sans); margin-top: 0; opacity: .85; }
+.node.focus .pg { color: inherit; opacity: .85; margin-left: auto; }
+.rel { position: absolute; width: max-content; max-width: var(--rel-max, 31mm); font: 400 8pt/1.15 var(--sans); color: var(--mute); background: var(--paper);
+  padding: .5mm 1.5mm .6mm; text-align: center; text-wrap: balance; }
+.rel.main { color: var(--ink); font-weight: 600; }
+.rel.beside { background: none; padding-left: .4mm; padding-right: .4mm; }
+.wire { fill: none; stroke: var(--mute); stroke-width: .22mm; }
+.wire.main { stroke: var(--ink); stroke-width: .62mm; }
+.head-a { fill: var(--mute); } .head-a.main { fill: var(--ink); }
+
+.theme-ink .k-definition { background: var(--tint); }
+.theme-ink .k-theorem::before { border-width: .25mm; }
+.theme-ink .k-theorem.main::before { border-width: .62mm; }
+.theme-ink .k-method::before { border-top-width: .62mm; border-bottom-width: .25mm; }
+.theme-ink .k-example::before { border-left-width: .3mm; }
+.theme-ink .node.k-example .lab { font-weight: 400; }
+.theme-ink .k-pitfall::before { border: .25mm dashed var(--ink); }
+.theme-ink .node.focus::before { border: 0; }
+
+.theme-pens .node, .theme-pens .node::before { border-radius: 1.2mm; }
+.theme-pens .node.focus { border-radius: 2mm; }
+.theme-pens .k-definition { background: var(--tint); }
+.theme-pens .k-theorem::before { border: .3mm solid var(--red); }
+.theme-pens .node.k-theorem .lab, .theme-pens .node.k-method .lab, .theme-pens .node.k-pitfall .lab { color: var(--red); }
+.theme-pens .k-theorem.main { background: var(--red); }
+.theme-pens .node.k-theorem.main, .theme-pens .node.k-theorem.main .lab, .theme-pens .node.k-theorem.main .kick, .theme-pens .node.k-theorem.main .pg { color: #fff; }
+.theme-pens .k-method, .theme-pens .k-method::before, .theme-pens .k-example, .theme-pens .k-example::before { border-radius: 0; }
+.theme-pens .k-method::before { border-color: var(--red); border-top-width: .62mm; border-bottom-width: .3mm; }
+.theme-pens .k-example::before { border-color: var(--blue); border-left-width: .3mm; }
+.theme-pens .node.k-example .lab, .theme-pens .node.k-example .kick .kd { color: var(--blue); }
+.theme-pens .node.k-pitfall .kick .kd, .theme-pens .node.k-method .kick .kd { color: var(--red); }
+.theme-pens .k-pitfall::before { border: .3mm dashed var(--red); }
+.theme-pens .wire.eg { stroke: var(--blue); } .theme-pens .head-a.eg { fill: var(--blue); }
+.theme-pens .node.focus, .theme-pens .node.focus .lab { color: #fff; }
+.theme-pens .node.focus::before { border: 0; }

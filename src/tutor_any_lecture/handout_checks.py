@@ -203,6 +203,7 @@ def _check_citations(doc: Handout, facts: LectureFacts) -> tuple[list[Problem], 
 _DECLARATION_RE = re.compile(r"<!(DOCTYPE|ENTITY)", re.IGNORECASE)
 _REFUSED_ELEMENTS = frozenset({"script", "foreignobject", "image", "style", "iframe"})
 _URL_RE = re.compile(r"url\([\"'\s]*", re.IGNORECASE)
+_IMAGE_SET_RE = re.compile(r"image-set\(", re.IGNORECASE)  # it takes an address without url(
 _MM_RE = re.compile(r"([0-9]+(?:\.[0-9]*)?|\.[0-9]+)mm")  # applied with fullmatch
 _VIEW_BOX_NUMBER_RE = re.compile(r"[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?")  # with fullmatch
 
@@ -223,6 +224,8 @@ def _refused_in(root: ET.Element) -> str | None:
                 return f"{local}="
             if any(value[m.end():m.end() + 1] != "#" for m in _URL_RE.finditer(value)):
                 return "url(...)"
+            if _IMAGE_SET_RE.search(value):
+                return "image-set(...)"
             if "\\" in value and not name.startswith("{"):  # CSS reads escapes there: u\72l( is url(
                 return f"{local}="
     return None
