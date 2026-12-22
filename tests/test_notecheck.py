@@ -408,6 +408,12 @@ def test_math_forms_github_does_not_render_warn():
     assert math_form(MATH_NOTE + "$$\nx\n$$\n\nIt costs $5.\n") == (
         "WARN", three + ["line 14: unescaped $ outside math: write \\$ for a currency sign"])
     assert math_form(sample_note()) == ("PASS", [])
+    # The row spacing of an aligned block, and a row that starts with a bracket, are no \[ and \(.
+    rows = ["\\begin{aligned}", "a &= b \\\\[2pt]", "&= (c) \\\\(c) &= d", "\\end{aligned}"]
+    for block in ("\n".join(["$$", *rows, "$$"]), "$$" + " ".join(rows) + "$$"):
+        assert "\\\\[2pt]" in block and "\\\\(c)" in block
+        assert math_form(f"## A\n\nThe rows follow.\n\n{block}\n") == ("PASS", [])
+    assert math_form("## A\n\nA break \\\\[2pt] in prose.\n") == ("PASS", [])
     names = [r.name for r in check_note(MATH_NOTE, "en", "deep", 90, "markdown")]
     assert names[names.index("bullets") + 1] == "math_form"
 

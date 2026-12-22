@@ -548,11 +548,17 @@ def _details_shape_problems(text: str) -> list[str]:
     return [message for _, _, message in sorted(problems)]
 
 
+# \( and \[ that open math; after another backslash they are a line break, as in \\[4pt].
+_PAREN_MATH_OPEN_RE = re.compile(r"(?<!\\)\\\(")
+_BRACKET_MATH_OPEN_RE = re.compile(r"(?<!\\)\\\[")
+
+
 def _math_form_problems(text: str) -> list[str]:
     """Math that GitHub does not render, and stray dollar signs, at most one of each per line.
 
     ``text`` is the note outside code. A stray $ is one left after removing \\$, display
-    math (across lines) and inline math; each removed span keeps its newlines.
+    math (across lines) and inline math; each removed span keeps its newlines. \\( and \\[
+    are looked for in the same rest, so the row spacing of an aligned block gives nothing.
     """
     def keep_newlines(m: re.Match) -> str:
         return "\n" * m.group().count("\n")
@@ -560,10 +566,10 @@ def _math_form_problems(text: str) -> list[str]:
     rest = DISPLAY_MATH_RE.sub(keep_newlines, text.replace("\\$", ""))
     rest = INLINE_MATH_RE.sub(keep_newlines, rest)
     problems: list[str] = []
-    for n, (line, left) in enumerate(zip(text.split("\n"), rest.split("\n")), 1):
-        if "\\(" in line:
+    for n, left in enumerate(rest.split("\n"), 1):
+        if _PAREN_MATH_OPEN_RE.search(left):
             problems.append(f"line {n}: \\( … \\) does not render on GitHub: write $…$")
-        if "\\[" in line:
+        if _BRACKET_MATH_OPEN_RE.search(left):
             problems.append(f"line {n}: \\[ … \\] does not render on GitHub: write $$…$$")
         if "$" in left:
             problems.append(f"line {n}: unescaped $ outside math: write \\$ for a currency sign")
