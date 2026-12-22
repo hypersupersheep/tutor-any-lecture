@@ -2,11 +2,12 @@
 import html
 import json
 import re
+import shutil
 from pathlib import Path
 
 import pytest
 
-from tutor_any_lecture import handout_page, render_assets, sheet
+from tutor_any_lecture import handout_page, handout_render, headless, render_assets, sheet
 from tutor_any_lecture.handout import read_handout
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -479,3 +480,247 @@ def test_the_extended_face_has_a_range(theme):
     assert config["faces"][0] == [*{"ink": ["Literata"], "pens": ["Libertinus Serif"]}[theme], 400, "normal", "Aa1"]
     assert f'<link rel="stylesheet" href="{ASSETS[sheet.KATEX_CSS].as_uri()}">' in page
     assert f'<script src="{ASSETS[sheet.KATEX_JS].as_uri()}"></script>' in page
+
+
+# ---- the browser and its report, without a browser (B1, B2) -------------------------------
+
+
+def test_a_page_is_loaded_with_the_network_rule(monkeypatch):
+    seen = {}
+
+    def run(argv, timeout):
+        seen.update(argv=argv, timeout=timeout)
+        seen["profile"] = Path(next(arg for arg in argv if arg.startswith("--user-data-dir=")).partition("=")[2])
+        assert seen["profile"].is_dir()
+        return "the page"
+
+    monkeypatch.setattr(headless, "run", run)
+    assert headless.load_page("chrome", "file:///page.html", ["--dump-dom"], 7) == "the page"
+    assert "--host-resolver-rules=MAP * ~NOTFOUND" in seen["argv"]
+    assert "--allow-file-access-from-files" in seen["argv"]
+    assert seen["argv"][0] == "chrome" and seen["argv"][-2:] == ["--dump-dom", "file:///page.html"]
+    assert seen["timeout"] == 7 and not seen["profile"].exists()
+
+
+def test_a_failed_browser_leaves_no_profile(monkeypatch):
+    profiles = []
+
+    def run(argv, timeout):
+        profiles.append(Path(next(arg for arg in argv if arg.startswith("--user-data-dir=")).partition("=")[2]))
+        raise headless.HeadlessFailed("no")
+
+    monkeypatch.setattr(headless, "run", run)
+    with pytest.raises(headless.HeadlessFailed):
+        headless.load_page("chrome", "file:///page.html", [], 7)
+    assert len(profiles) == 1 and not profiles[0].exists()
+
+
+def dom_of(status, report=None):
+    shown = "" if status is None else f'<div id="status">{html.escape(status, quote=False)}</div>\n'
+    if report is not None:
+        report = report if isinstance(report, str) else json.dumps(report, ensure_ascii=False)
+        shown += f'<pre id="report">{html.escape(report, quote=False)}</pre>'
+    return f"<html><head></head><body>{shown}</body></html>"
+
+
+REPORT = {"problems": [], "warnings": [], "maps": [], "pages": [{"page": 1, "title": "A"}], "doc_width_mm": 297}
+
+
+def test_a_report_is_read(tmp_path, monkeypatch):
+    text = "“a” &lt; b < c & \u00a0d"
+    page = {"page": 1, "title": "A", "used_mm": 91.1, "room_mm": 163, "notes_end_mm": 80.2}
+    dom = dom_of("done pages=1 problems=1", {
+        **REPORT, "problems": [{"line": 4, "text": text}], "warnings": [{"line": 0, "text": "w"}], "pages": [page],
+        "maps": [{"id": "map1", "nodes": 2}]})
+    asked = []
+
+    def load_page(*args):
+        asked.append(args)
+        return dom
+
+    monkeypatch.setattr(headless, "load_page", load_page)
+    found = handout_render.measure("chrome", "<p>每 page</p>\n", tmp_path, 9)
+    assert asked == [("chrome", (tmp_path / "page.html").as_uri(), ["--dump-dom"], 9)]
+    assert (tmp_path / "page.html").read_bytes() == "<p>每 page</p>\n".encode()
+    assert found.dom == dom
+    assert found.problems == [(4, text)] and found.warnings == [(0, "w")]
+    assert found.pages == [page] and found.maps == [{"id": "map1", "nodes": 2}]
+
+
+FAILED = "handout render: "
+UNFINISHED = FAILED + "the page did not finish rendering (status '{}')"
+UNREADABLE = FAILED + "the page's report cannot be read"
+
+
+@pytest.mark.parametrize("dom, message", [
+    (dom_of("error: KaTeX did not load"), FAILED + "the page reported an error: KaTeX did not load"),
+    (dom_of("error: a < b", REPORT), FAILED + "the page reported an error: a < b"),
+    (dom_of("running", ""), UNFINISHED.format("running")),
+    (dom_of("done pages=1", REPORT), UNFINISHED.format("done pages=1")),
+    (dom_of(None, REPORT), UNFINISHED.format("")),
+    ("", UNFINISHED.format("")),
+    (dom_of("done pages=1 problems=0"), UNREADABLE),
+    (dom_of("done pages=1 problems=0", "{"), UNREADABLE),
+    (dom_of("done pages=1 problems=0", []), UNREADABLE),
+    (dom_of("done pages=1 problems=0", {"problems": []}), UNREADABLE),
+    (dom_of("done pages=1 problems=0", {**REPORT, "problems": [{"line": 1}]}), UNREADABLE),
+    (headless.HeadlessFailed("the browser exited with 4: bad"), FAILED + "the browser exited with 4: bad"),
+])
+def test_a_page_that_did_not_finish_is_one_line(tmp_path, monkeypatch, dom, message):
+    def load_page(*args):
+        if isinstance(dom, Exception):
+            raise dom
+        return dom
+
+    monkeypatch.setattr(headless, "load_page", load_page)
+    with pytest.raises(handout_render.RenderFailed) as caught:
+        handout_render.measure("chrome", "", tmp_path, 9)
+    assert str(caught.value) == message
+    assert isinstance(caught.value, ValueError)
+
+
+# ---- a real browser, where one is installed (J1, B2) --------------------------------------
+
+SYSTEM_FONTS = ("/System/Library/Fonts/Supplemental/Arial.ttf", "C:/Windows/Fonts/arial.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf")
+KATEX_STUB = r"""window.katex = {render: (tex, el) => {
+  if (tex.includes("\\bad")) throw new Error("KaTeX parse error: Undefined control sequence");
+  el.textContent = tex;
+}};
+"""
+
+
+@pytest.fixture
+def real_browser(tmp_path):
+    """The installed browser's assets: a stub KaTeX and one system font for every face."""
+    if headless.find_browser() is None:
+        pytest.skip("no Chromium-family browser")
+    font = next((path for path in SYSTEM_FONTS if Path(path).is_file()), None)
+    if font is None:
+        pytest.skip("none of the system fonts this test knows is installed")
+    folder = tmp_path / "资 料"
+    folder.mkdir()
+    files = {sheet.KATEX_JS: folder / "katex.min.js", sheet.KATEX_CSS: folder / "katex.min.css"}
+    files[sheet.KATEX_JS].write_text(KATEX_STUB, encoding="utf-8", newline="\n")
+    files[sheet.KATEX_CSS].write_text("", encoding="utf-8")
+    for name in (NANUM, *handout_page.HANDOUT_FONTS):
+        files[name] = folder / Path(name).name
+        shutil.copyfile(font, files[name])
+    return files
+
+
+@pytest.fixture(params=["ink", "pens"])
+def measured(request, tmp_path, real_browser):
+    """Measures a handout in each theme."""
+    def measured(text, m=None):
+        page = handout_page.build_html(read(text), m, tmp_path, request.param, real_browser)
+        return handout_render.measure(headless.find_browser(), page, tmp_path, 60)
+
+    return measured
+
+
+TOP = "@label Lecture 1\n# Growth (slides 1-9)\n\n## A page (slides 1-9)\n\n"  # the first definition starts on line 6
+
+
+def definitions(count, ids=""):
+    return "".join(f"::: definition Set {n}{ids}\nA *set* is a collection of things.\n:::\n" for n in range(1, count + 1))
+
+
+def words(count):
+    return " ".join(["word"] * count)
+
+
+def test_a_clean_page_has_no_problem(measured):
+    found = measured(TOP + definitions(1) + "> A set has no order.\n!! key Order does not count.\n")
+    assert found.problems == found.warnings == []
+    assert found.maps == []
+    assert [(page["page"], page["title"], page["room_mm"]) for page in found.pages] == [(1, "A page", 163)]
+    assert 10 < found.pages[0]["used_mm"] < 60
+    assert not any("words" in page for page in found.pages)
+
+
+def test_words_and_highlights_are_no_problem(measured):
+    text = TOP + definitions(1) + f"> {' '.join(['a set'] * 20)}\n!! key ==One== and ==two==.\n"
+    found = measured(text)
+    assert found.problems == found.warnings == []
+
+
+def test_an_overfull_page_is_one_problem(measured):
+    [(line, text)] = measured(TOP + definitions(14)).problems
+    assert line == 4
+    assert text.startswith('page 1 "A page" is ')
+    assert text.endswith(" mm too tall: start a new page (## TITLE) before line 30, or cut text")
+
+
+def test_what_leaves_an_overfull_page_at_the_right_is_still_said(measured):
+    found = measured(TOP + definitions(14) + f"```\n{'wide ' * 200}\n```\n")
+    assert [line for line, text in found.problems if text == "this line of code runs off the page"] == [48]
+    assert [line for line, _ in found.problems] == [4, 48, 48]  # too tall; wider than its place, off the page
+
+
+def test_notes_that_end_below_the_page(measured):
+    [(line, text)] = measured(TOP + definitions(7) + f"> {words(30)}\n" * 5).problems
+    assert line == 27
+    assert text.startswith("the side notes of page 1 end ")
+    assert text.endswith(" mm below the page; shorten the notes from this line on")
+
+
+def map_of(labels, edges):
+    return {"nodes": [{"id": name, "label": label, "type": "definition"} for name, label in labels.items()],
+            "edges": [{"from": a, "to": b, "verb": verb} for a, b, verb in edges]}
+
+
+def with_map(grid, m):
+    """A handout with this grid from line 4 on, where one block explains all nodes, and its map."""
+    ids = " ".join(f"#{node['id']}" for node in m["nodes"])
+    page = f"## A page (slides 1-9)\n{definitions(1, f' {{{ids}}}')}"
+    return f"@label Lecture 1\n# Growth (slides 1-9)\n@map\n{grid}\n{page}", m
+
+
+def test_a_map_that_is_too_wide(measured):
+    names = [f"n{n}" for n in range(5)]
+    m = map_of({name: f"A rather long statement about convergence number {name[1:]}" for name in names},
+               [(a, b, "is the reason behind") for a, b in zip(names, names[1:])])
+    found = measured(*with_map(" ".join(names), m))
+    assert len([text for line, text in found.problems
+                if line == 3 and " mm too wide: its columns are as wide as n0 (" in text]) == 1
+
+
+def test_edges_that_cross(measured):
+    labels = {"a": "Set", "b": "A pair whose order counts", "c": "Union of two sets", "d": "Subset"}
+    m = map_of(labels, [("a", "d", "needs"), ("b", "c", "gives")])
+    found = measured(*with_map("a b\nc d", m))
+    assert found.problems == [
+        (3, "edges a -> d and b -> c cross: swap two of these nodes in the grid, or drop one edge")]
+    assert [(drawn["id"], drawn["nodes"], drawn["edges"]) for drawn in found.maps] == [("map1", 4, 2)]
+
+
+def test_the_empty_top_left_corner_is_not_said_twice(measured):
+    m = map_of({name: name.upper() for name in "abcde"}, [("a", "b", "x"), ("c", "d", "x"), ("d", "e", "x")])
+    found = measured(*with_map(". . a\n. . b\nc d e", m))
+    assert not any("top left" in text for _, text in found.warnings)
+
+
+def test_another_empty_corner_is_a_warning(measured):
+    m = map_of({name: name.upper() for name in "abcde"}, [("a", "b", "x"), ("c", "d", "x"), ("d", "e", "x")])
+    found = measured(*with_map("c d e\n. . b\n. . a", m))
+    assert found.warnings == [(3, "the bottom left corner of the map is empty")]
+
+
+def test_a_formula_that_cannot_be_set(measured):
+    found = measured(TOP + "::: definition Set\n$x$ and $\\bad$ here.\n:::\n")
+    assert found.problems == [(7, "formula \\bad: Undefined control sequence")]
+
+
+def test_a_font_that_did_not_load(measured, real_browser):
+    for name in ("fonts/FiraMono-Regular-latin.woff2",):
+        real_browser[name].write_bytes(b"not a font")
+    found = measured(TOP + definitions(1))
+    assert any(line == 0 and text.startswith("font not loaded: ") for line, text in found.problems)
+
+
+def test_a_missing_katex_is_one_line(measured, real_browser):
+    real_browser[sheet.KATEX_JS].unlink()
+    with pytest.raises(handout_render.RenderFailed) as caught:
+        measured(TOP + "::: definition Set\n$x$ and $y$\n:::\n")
+    assert str(caught.value) == "handout render: the page reported an error: KaTeX did not load"

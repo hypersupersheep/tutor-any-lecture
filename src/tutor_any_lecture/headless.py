@@ -101,3 +101,10 @@ def temp_folder() -> Iterator[Path]:
         yield folder
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def load_page(browser: str, uri: str, extra: list[str], timeout: float) -> str:
+    """One run of ``browser`` on the local page at ``uri``, with a profile of its own; the browser's stdout."""
+    with temp_folder() as profile:
+        # A page from a file may load the cached fonts, files outside its own folder, only with this flag.
+        return run(chrome_argv(browser, profile, uri, "--allow-file-access-from-files", *extra), timeout=timeout)

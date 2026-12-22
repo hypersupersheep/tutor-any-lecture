@@ -85,6 +85,7 @@
     return { left: b.left + parseFloat(cs.paddingLeft), right: b.right - parseFloat(cs.paddingRight), top: b.top, bottom: b.bottom };
   };
 
+  if (!window.katex) { say("error: KaTeX did not load"); return; }
   try {
     // ---------- 1. formulas ----------
     const macros = {
@@ -201,7 +202,7 @@
         n.el.style.left = n.x + "px"; n.el.style.top = n.y + "px";
       });
       const has = (c, r) => list.some((n) => n.ci === c && n.ri === r);
-      [[0, 0, 1, 1, "top left"], [ncol - 1, 0, -1, 1, "top right"], [0, nrow - 1, 1, -1, "bottom left"], [ncol - 1, nrow - 1, -1, -1, "bottom right"]].forEach(([c, r, dc, dr, name]) => {
+      [[ncol - 1, 0, -1, 1, "top right"], [0, nrow - 1, 1, -1, "bottom left"], [ncol - 1, nrow - 1, -1, -1, "bottom right"]].forEach(([c, r, dc, dr, name]) => {
         if (ncol > 1 && nrow > 1 && !has(c, r) && !has(c + dc, r) && !has(c, r + dr)) problem(line, `the ${name} corner of the map is empty`, out.warnings);
       });
 
@@ -361,12 +362,6 @@
 
     // ---------- 4. content pages: side notes, dot grid, measurements ----------
     const BOXES = ".note, .rt, .bl, .bb, .blk, .proof, .rem, .figure, .tblwrap, .code, .node, .rel, .head, .foot";
-    const count = (el) => {             // words outside formulas; two Chinese characters count as one word
-      const c = el.cloneNode(true);
-      c.querySelectorAll(".katex, svg, pre, .math").forEach((k) => k.replaceWith(" "));
-      const t = c.textContent, cjk = (t.match(/[\u3400-\u9fff]/g) || []).length;
-      return (t.replace(/[\u3000-\u9fff\uff00-\uffef]/g, " ").match(/[A-Za-z0-9\u00c0-\u024f]+/g) || []).length + Math.ceil(cjk / 2);
-    };
     document.querySelectorAll(".page").forEach((pg) => {
       const pline = +pg.dataset.line || 0, h1 = pg.querySelector("h1"), title = h1.textContent;
       const row = { page: +pg.dataset.page, title };
@@ -374,9 +369,8 @@
       if (linesOf(h1) > 1) problem(pline, `the page title takes ${linesOf(h1)} lines; shorten it to one`);
       const lec = pg.querySelector(".lec").getBoundingClientRect(), src = pg.querySelector(".src").getBoundingClientRect();
       if (src.width && src.left < lec.right + 4 * MM) problem(pline, "the source line runs into the lecture label; shorten one of them");
-      const marks = pg.querySelectorAll("mark");
-      if (marks.length > 1) problem(lineOf(marks[1]), `this page has ${marks.length} highlights; one is the limit`);
 
+      let tooLow = false;                 // the page's content or its notes end below it, which is said once
       const col = pg.querySelector(".col");
       if (col) {
         const room = pg.querySelector(".body").clientHeight, top = col.getBoundingClientRect().top;
@@ -396,11 +390,11 @@
           }
           notes.push({ line: lineOf(s), top: at, h, own });
           floor = at + h + G.noteGap;
-          s.querySelectorAll(".note").forEach((p) => { const w = count(p); if (w > CFG.noteWords) problem(lineOf(p), `this side note has ${w} words; ${CFG.noteWords} is the limit`); });
         });
         const used = blocks.length ? blocks[blocks.length - 1].getBoundingClientRect().bottom - top : 0;
         const notesEnd = notes.length ? Math.max(...notes.map((n) => n.top + n.h)) : 0;
-        row.used_mm = mm(used); row.room_mm = mm(room); row.notes_end_mm = mm(notesEnd); row.words = count(col);
+        row.used_mm = mm(used); row.room_mm = mm(room); row.notes_end_mm = mm(notesEnd);
+        tooLow = used > room + 1 || notesEnd > room + 1;
         if (used > room + 1) {
           const first = blocks.find((b) => b.getBoundingClientRect().bottom - top > room + 1);
           problem(pline, `page ${row.page} "${title}" is ${mm(used - room)} mm too tall: start a new page (## TITLE) before line ${lineOf(first)}, or cut text`);
@@ -408,7 +402,6 @@
           const last = notes.find((n) => n.top + n.h > room + 1);
           problem(last.line, `the side notes of page ${row.page} end ${mm(notesEnd - room)} mm below the page; shorten the notes from this line on`);
         }
-        if (row.words > CFG.pageWords) problem(pline, `page ${row.page} has ${row.words} words outside formulas; ${CFG.pageWords} is the limit`);
         // a right element must leave room for the text beside it
         pg.querySelectorAll(".blk.split").forEach((bb) => {
           const left = bb.querySelector(".bl").getBoundingClientRect().width;
@@ -430,7 +423,7 @@
         if (!box || !k) return;
         const c = content(box), over = Math.max(k.right - c.right, c.left - k.left);
         if (over > G.tol) problem(lineOf(host), `${what} is ${mm(over)} mm wider than the place it stands in; ${what === "this formula" ? "split it, shorten it or set it on its own line ($$...$$)" : "shorten it"}`);
-        if (k.right > pr.right + G.tol || k.bottom > pr.bottom + G.tol) problem(lineOf(host), `${what} runs off the page`);
+        if (k.right > pr.right + G.tol || (!tooLow && k.bottom > pr.bottom + G.tol)) problem(lineOf(host), `${what} runs off the page`);
       };
       pg.querySelectorAll(".katex-html").forEach((el) => { if (!el.closest(".node")) stick(el, ink(el), "this formula"); });
       pg.querySelectorAll("table.tbl").forEach((el) => stick(el.parentElement, el.getBoundingClientRect(), "this table"));

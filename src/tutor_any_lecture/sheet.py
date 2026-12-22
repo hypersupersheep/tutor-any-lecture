@@ -444,13 +444,10 @@ class Rendered:
 
 def browser_pass(browser: str, uri: str, extra: list[str], timeout: float) -> str:
     """One headless run on the page at ``uri``, with a profile of its own; the browser's stdout."""
-    with headless.temp_folder() as profile:
-        # A page from a file may load the cached fonts, files outside its own folder, only with this flag.
-        argv = headless.chrome_argv(browser, profile, uri, "--allow-file-access-from-files", *extra)
-        try:
-            return headless.run(argv, timeout=timeout)
-        except headless.HeadlessFailed as e:
-            raise SheetError(f"sheet render: {e}") from None
+    try:
+        return headless.load_page(browser, uri, extra, timeout)
+    except headless.HeadlessFailed as e:
+        raise SheetError(f"sheet render: {e}") from None
 
 
 def _page_result(dom: str) -> tuple[int, int]:
