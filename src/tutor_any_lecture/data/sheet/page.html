@@ -151,6 +151,8 @@ window.addEventListener("unhandledrejection", (event) => wrong(event.reason));
     if (block.matches(".pagebreak")) { if (used) page = null; continue; }
     const n = fix(block);
     if (n > ROWS) throw new Error(`a block is taller than a page, split it: ${block.textContent.trim().slice(0, 40)}`);
+    // An empty line is space between two blocks: none at the top of a page, and it never starts one.
+    if (block.matches(".row:empty:not(.star)") && (!page || !used || used + n > ROWS)) continue;
     if (!page) turn();
     if (used + n > ROWS) {
       const last = page.lastElementChild;

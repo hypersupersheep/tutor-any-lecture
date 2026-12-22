@@ -2,6 +2,7 @@
 import hashlib
 import http.client
 import json
+import os
 import re
 import sys
 import urllib.request
@@ -234,6 +235,17 @@ def test_chrome_argv():
     ]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="there is no root user on Windows")
+def test_chrome_argv_adds_no_sandbox_only_for_root(monkeypatch):
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    argv = headless.chrome_argv("chrome", "/tmp/profile", "file:///page.html", "--dump-dom")
+    assert argv.count("--no-sandbox") == 1
+    assert argv[argv.index("--headless=new") + 1] == "--no-sandbox"
+    monkeypatch.setattr(os, "geteuid", lambda: 1000)
+    other = headless.chrome_argv("chrome", "/tmp/profile", "file:///page.html", "--dump-dom")
+    assert other == [arg for arg in argv if arg != "--no-sandbox"]
+
+
 def child(code):
     return [sys.executable, "-c", code]
 
@@ -258,10 +270,13 @@ def test_run_reports_a_timeout_and_an_exit(tmp_path):
 
 def test_no_websocket_and_no_devtools_protocol():
     package = ROOT / "src" / "tutor_any_lecture"
-    sources = {p: p.read_text(encoding="utf-8") for p in package.rglob("*.py")}
+    sources = {p: p.read_text(encoding="utf-8")
+               for pattern in ("*.py", "*.html", "*.json") for p in package.rglob(pattern)}
     assert len(sources) > 20
+    assert {p.suffix for p in sources} == {".py", ".html", ".json"}
     imports = re.compile(r"^\s*(?:import|from)\s+websocket", re.MULTILINE)
-    assert [p.name for p, text in sources.items() if imports.search(text) or "remote-debugging" in text] == []
+    assert [p.name for p, text in sources.items()
+            if imports.search(text) or "remote-debugging" in text or "webSocketDebuggerUrl" in text] == []
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     dependencies = pyproject.split("\ndependencies = [", 1)[1].split("\n]", 1)[0]
     assert "pyyaml" in dependencies and "websocket" not in dependencies

@@ -7,6 +7,7 @@ runs, and its resolver rule keeps the page from reaching any host.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -37,9 +38,12 @@ def find_browser() -> str | None:
 
 def chrome_argv(browser: str, profile: Path | str, url: str, *extra: str) -> list[str]:
     """The command that opens ``url`` headless with its own ``profile`` folder; ``extra`` says what to output."""
+    # The browser refuses to start as root with its sandbox on; a container's only user is often root.
+    root = os.name == "posix" and os.geteuid() == 0
     return [
         browser,
         "--headless=new",
+        *(["--no-sandbox"] if root else []),
         "--disable-gpu",
         "--no-first-run",
         "--no-default-browser-check",

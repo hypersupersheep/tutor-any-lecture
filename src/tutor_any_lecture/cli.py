@@ -633,6 +633,29 @@ def _cmd_sheet_validate(args) -> int:
     return EXIT_FAIL if any(r.status == "FAIL" for r in results) else EXIT_OK
 
 
+def _cmd_sheet_render(args) -> int:
+    from . import conceptmap, headless, render_assets, sheet
+
+    # An existing PDF (FileExistsError: EXIT_ACTION) and a SheetError (a ValueError: EXIT_FAIL) go to main.
+    try:
+        done = sheet.render_sheet(Path(args.unit), cloze=args.cloze, force=args.force)
+    except headless.BrowserMissing:
+        print("sheet render: no Chromium-family browser found; install Chrome, Chromium or Edge, "
+              "or set CHROME_PATH to the browser executable", file=sys.stderr)
+        return EXIT_ACTION
+    except render_assets.AssetUnavailable as e:
+        print(f"sheet render: {e}", file=sys.stderr)
+        return EXIT_ACTION
+    except sheet.SheetInvalid as e:
+        print(conceptmap.format_results(e.results), file=sys.stderr)
+        return EXIT_FAIL
+    if done.overflow:
+        print(f"review-sheet.md: {done.overflow} display formula(s) wider than the line even at 60%; "
+              "split each into two $$ lines", file=sys.stderr)
+    _print_json({"path": str(done.path), "pages": done.pages, "overflow": done.overflow})
+    return EXIT_OK
+
+
 def _cmd_cite_link(args) -> int:
     from .citations import link_unit
 
@@ -920,11 +943,19 @@ def build_parser() -> argparse.ArgumentParser:
     mr.add_argument("--no-png", action="store_true",
                     help="write the editable file only; needs no browser and no download")
     mr.set_defaults(func=_cmd_map_render)
-    sheet = sub.add_parser("sheet", help="check the review sheet")
+    sheet = sub.add_parser("sheet", help="check the review sheet, print it as a PDF")
     sheet_sub = sheet.add_subparsers(dest="sheet_command", required=True)
     shv = sheet_sub.add_parser("validate", help="check the markup of review-sheet.md and its one highlight per section")
     shv.add_argument("--unit", type=_path, required=True, help="the unit folder")
     shv.set_defaults(func=_cmd_sheet_validate)
+    shr = sheet_sub.add_parser(
+        "render", help="write review-sheet.pdf: the sheet as handwriting on squared paper, with a margin for notes"
+    )
+    shr.add_argument("--unit", type=_path, required=True, help="the unit folder")
+    shr.add_argument("--cloze", action="store_true",
+                     help="write review-sheet-cloze.pdf: a numbered blank for each [[answer]], the answers on the last page")
+    shr.add_argument("--force", action="store_true", help="replace a PDF that already exists, with any notes on it")
+    shr.set_defaults(func=_cmd_sheet_render)
     ver = sub.add_parser("verify", help="run the delivery gate on a unit and write verify.json")
     ver.add_argument("--unit", type=_path, required=True, help="the unit folder")
     ver.add_argument("--json", action="store_true", help="print the result as one JSON line instead of a table")

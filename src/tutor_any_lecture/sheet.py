@@ -1,27 +1,46 @@
-"""The review sheet: ``review-sheet.md`` in light markup, checked and laid out as a page.
+"""The review sheet: ``review-sheet.md`` in light markup, checked, laid out as a page and printed.
 
 A line's first characters say what it is (a heading, a formula, a correction, a box);
 inside a line stand formulas, one highlight per section, answers and citations. The
 markup is read once, by ``_read``, for the check and for the page alike. ``build_html``
 fills ``data/sheet/page.html``, whose script sets the formulas and cuts the sheet into A4
 pages: pen ink on squared paper, red for corrections only, a margin kept for notes.
+``render_sheet`` runs the browser twice: the first run finishes the page and prints its
+DOM, the second prints that DOM, now without scripts, to the PDF.
 """
 
 from __future__ import annotations
 
 import html
+import os
 import re
+import shutil
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 
-from . import citations, render_assets
+from . import citations, headless, render_assets
 from .checks import CheckResult
-from .plan import read_text
+from .palette import load_palette
+from .plan import load_plan, read_text
 from .textstats import CJK_RE
 from .unit import UnitPaths
 
 SHEET = "review-sheet.md"
+BROWSER_TIMEOUT_S = 120  # for each pass; a page that fails says so long before
+
+
+class SheetError(ValueError):
+    """The sheet could not be rendered; the message is one line that says why."""
+
+
+class SheetInvalid(Exception):
+    """Raised by ``render_sheet`` when a check fails; ``results`` holds them all."""
+
+    def __init__(self, results: list[CheckResult]) -> None:
+        super().__init__(f"{SHEET} failed validation")
+        self.results = results
+
 
 # ---- reading the markup -----------------------------------------------------------------
 
@@ -400,3 +419,96 @@ def build_html(text: str, *, cloze: bool, palette: dict[str, str], assets: dict[
     }
     template = resources.files("tutor_any_lecture").joinpath("data", "sheet", "page.html").read_text(encoding="utf-8")
     return re.sub("|".join(parts), lambda m: parts[m.group()], template), writer.answers
+
+
+# ---- the PDF ------------------------------------------------------------------------------
+
+_STATUS_RE = re.compile(r'<div id="status">(.*?)</div>', re.DOTALL)
+_DONE_RE = re.compile(r"done pages=([0-9]+) overflow=([0-9]+)")  # applied with fullmatch
+_DOCTYPE_RE = re.compile(r"\s*<!doctype[^>]*>\s*", re.IGNORECASE)
+_SCRIPT_RE = re.compile(r"<script\b.*?</script\s*>", re.DOTALL | re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Rendered:
+    path: Path
+    pages: int
+    overflow: int  # the display formulas wider than the line even at 60%
+
+
+def browser_pass(browser: str, uri: str, extra: list[str], timeout: float) -> str:
+    """One headless run on the page at ``uri``, with a profile of its own; the browser's stdout."""
+    with headless.temp_folder() as profile:
+        # A page from a file may load the cached fonts, files outside its own folder, only with this flag.
+        argv = headless.chrome_argv(browser, profile, uri, "--allow-file-access-from-files", *extra)
+        try:
+            return headless.run(argv, timeout=timeout)
+        except headless.HeadlessFailed as e:
+            raise SheetError(f"sheet render: {e}") from None
+
+
+def _page_result(dom: str) -> tuple[int, int]:
+    """(pages, overflow) from the finished page's status; SheetError with the page's own error, or its status."""
+    found = _STATUS_RE.search(dom)
+    status = html.unescape(found[1]) if found else ""
+    if status.startswith("error: "):
+        raise SheetError(f"{SHEET}: the page reported an error: {status.removeprefix('error: ')}")
+    done = _DONE_RE.fullmatch(status)
+    if done is None:
+        raise SheetError(f"{SHEET}: the page did not finish rendering (status '{status}')")
+    return int(done[1]), int(done[2])
+
+
+def _print_page(dom: str) -> str:
+    """The finished page as the second pass loads it: standards mode, no script to run again."""
+    return "<!DOCTYPE html>\n" + _SCRIPT_RE.sub("", _DOCTYPE_RE.sub("", dom, count=1))
+
+
+def _put(pdf: Path, target: Path) -> None:
+    """Copy ``pdf`` onto ``target`` in one step, so that no failure leaves half a file there."""
+    part = target.with_name(f"{target.name}.part")
+    try:
+        shutil.copyfile(pdf, part)
+        os.replace(part, target)
+    except OSError as e:
+        raise SheetError(f"sheet render: could not write {target}: {e.strerror or e}") from None
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def render_sheet(unit: Path, cloze: bool = False, force: bool = False) -> Rendered:
+    """Write review-sheet.pdf, or with ``cloze`` review-sheet-cloze.pdf, into the unit.
+
+    An existing PDF raises FileExistsError unless ``force``: the learner may have written on
+    it. A failing check raises SheetInvalid; then BrowserMissing or AssetUnavailable when the
+    machine lacks something, and SheetError when the page or the browser fails. Whatever is
+    raised, the unit is left as it was.
+    """
+    paths = UnitPaths(Path(unit).absolute())
+    target = paths.review_sheet_cloze_pdf if cloze else paths.review_sheet_pdf
+    if target.exists() and not force:
+        raise FileExistsError(f"{target} already exists; rerun with --force to replace it")
+    text = _read_sheet(paths.root)
+    results = validate_sheet(text)
+    if any(r.status == "FAIL" for r in results):
+        raise SheetInvalid(results)
+    if cloze and not any(_count(line.nodes + line.tex, "answer") for line in _read(text)):
+        raise SheetError(f"{SHEET}: --cloze needs at least one [[answer]]")
+    lang = load_plan(paths.plan).note_language if paths.plan.exists() else "en"
+    browser = headless.find_browser()
+    if browser is None:
+        raise headless.BrowserMissing()
+    assets = fetch_sheet_assets()
+    page, _ = build_html(text, cloze=cloze, palette=load_palette(), assets=assets, lang=lang)
+    with headless.temp_folder() as work:
+        first, second, pdf = work / "page.html", work / "print.html", work / "out.pdf"
+        first.write_text(page, encoding="utf-8", newline="\n")
+        dom = browser_pass(browser, first.as_uri(), ["--dump-dom"], BROWSER_TIMEOUT_S)
+        pages, overflow = _page_result(dom)
+        second.write_text(_print_page(dom), encoding="utf-8", newline="\n")
+        flags = ["--no-pdf-header-footer", "--print-to-pdf-no-header", f"--print-to-pdf={pdf}"]
+        browser_pass(browser, second.as_uri(), flags, BROWSER_TIMEOUT_S)
+        if not pdf.exists():
+            raise SheetError("sheet render: the browser wrote no PDF")
+        _put(pdf, target)
+    return Rendered(target, pages, overflow)
