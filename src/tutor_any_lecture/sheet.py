@@ -16,12 +16,13 @@ import os
 import re
 import shutil
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
-from . import citations, headless, render_assets
+from . import headless, markup, render_assets
 from .checks import CheckResult
+from .markup import DISPLAY_RE, FORMULA_RE, LINK_RE, Mark, Node, code_points, count, mask_formulas, numbered_lines
 from .palette import load_palette
 from .plan import load_plan, read_text
 from .unit import UnitPaths
@@ -44,7 +45,6 @@ class SheetInvalid(Exception):
 
 # ---- reading the markup -----------------------------------------------------------------
 
-_LINE_END_RE = re.compile(r"\r\n|\r|\n")  # not splitlines(): N must be the line an editor shows
 _BLOCKS = (  # (kind, the whole line, its text in group 1), tried in this order
     ("tag", re.compile(r"@tag(?:\s+(.*))?")),
     ("title", re.compile(r"#(?:\s+(.*))?")),
@@ -59,20 +59,17 @@ _BLOCKS = (  # (kind, the whole line, its text in group 1), tried in this order
     ("li", re.compile(r"-\s+(.*)")),
     ("text", re.compile(r"(.*)")),
 )
-_DISPLAY_RE = re.compile(r"\$\$((?:\\.|(?!\$\$)[^\\])+)\$\$(?:\s*<<\s*(.*))?")  # applied with fullmatch
-_FORMULA_RE = re.compile(r"\$((?:\\.|[^$\\])+)\$")
-_LINK_RE = re.compile(r"\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))*)\)")
+_DISPLAY_LINE_RE = re.compile(DISPLAY_RE.pattern + r"(?:\s*<<\s*(.*))?")  # applied with fullmatch
 _PLUS_RE = re.compile(r"(?<![A-Za-z0-9+])\+\+(?=\S).*?(?<=\S)\+\+")  # not the two names in "C++ and g++"
 # The tokens of a formula that decide whether a place in it is text; group 1 is a command that sets its argument as text.
 _TEX_RE = re.compile(
     r"(\\(?:text(?:rm|sf|tt|normal|bf|md|it|up)?|emph|[hm]box)(?![A-Za-z]))\s*|\\.|.", re.DOTALL)
-_MASK = "\ue000"  # stands for each character of a formula or of \$ while a line is searched
 
 _MARKUP = {  # in the order the details of one line are given
     "title": "the title (# ) may appear once; use ## for a section",
     "display": "a display formula is one line: $$...$$, optionally followed by << note",
-    "formula": "an inline formula $...$ is not closed",
-    "highlight": "a highlight ==...== is not closed",
+    "formula": markup.FORMULA_OPEN,
+    "highlight": markup.HIGHLIGHT_OPEN,
     "plus": "++...++ is not markup; use one ==...== per section",
     "answer": "an answer [[...]] is empty, nested or not closed",
     "text": "a blank cannot stand inside \\text{...}: close the text before it",
@@ -81,23 +78,13 @@ _MARKUP = {  # in the order the details of one line are given
 
 
 @dataclass
-class _Node:
-    """One piece of a line. ``text`` holds the characters of a "text", the TeX of a "formula",
-    the raw text of an "answer" and the address of an "a"; ``children`` what stands inside."""
-
-    kind: str  # "text", "dollar", "formula", "answer", "hl", "em", "src" or "a"
-    text: str = ""
-    children: list[_Node] = field(default_factory=list)
-
-
-@dataclass
 class _Line:
     number: int
     kind: str  # a kind of _BLOCKS, or "endbox"
     star: bool
     text: str
-    nodes: list[_Node]  # the text's pieces; of a display formula, the note's
-    tex: list[_Node]    # a display formula's pieces
+    nodes: list[Node]  # the text's pieces; of a display formula, the note's
+    tex: list[Node]    # a display formula's pieces
     problems: set[str]  # keys of _MARKUP
 
 
@@ -117,7 +104,7 @@ def _answer_at(s: str, i: int, in_tex: bool) -> tuple[str, int] | None:
         if not in_tex and s.startswith("\\$", j):  # a dollar sign opens no formula
             j += 2
             continue
-        formula = None if in_tex else _FORMULA_RE.match(s, j)
+        formula = None if in_tex else FORMULA_RE.match(s, j)
         if formula and "[[" in formula[1]:
             return None
         j = formula.end() if formula else j + 1
@@ -138,7 +125,7 @@ def _ends_in_text(tex: str) -> bool:
     return command or groups[-1]
 
 
-def _tex(tex: str, problems: set[str]) -> list[_Node]:
+def _tex(tex: str, problems: set[str]) -> list[Node]:
     """A formula's pieces: its TeX and the answers in it. ``problems`` gains "answer" and "text" where they apply."""
     nodes, start, i = [], 0, 0
     while (i := tex.find("[[", i)) >= 0:
@@ -149,89 +136,38 @@ def _tex(tex: str, problems: set[str]) -> list[_Node]:
             continue
         if _ends_in_text(tex[:i]):
             problems.add("text")
-        nodes += [_Node("text", tex[start:i]), _Node("answer", found[0])]
+        nodes += [Node("text", tex[start:i]), Node("answer", found[0])]
         start = i = found[1]
-    return [*nodes, _Node("text", tex[start:])]
+    return [*nodes, Node("text", tex[start:])]
 
 
-def _citation(group: str) -> list[_Node]:
-    """The citation's parts, each a "src" that the page keeps on one line; a comma ends the part before it."""
-    _, *later = (part.start() for part in citations.PART_RE.finditer(group))
-    nodes = []
-    for start, end in zip([0, *later], [*later, len(group)]):
-        part = group[start:end].rstrip()
-        children, done = [], 0
-        for link in _LINK_RE.finditer(part):
-            children += [_Node("text", part[done:link.start()]), _Node("a", link[2], [_Node("text", link[1])])]
-            done = link.end()
-        nodes += [_Node("src", children=[*children, _Node("text", part[done:])]), _Node("text", group[start + len(part):end])]
-    return nodes
+def _atom(s: str, i: int, problems: set[str]) -> tuple[list[Node], int] | None:
+    """What starts at ``i`` and is never cut by ``==`` or ``**``, with the position after it.
 
-
-def _atom(s: str, i: int, problems: set[str]) -> tuple[list[_Node], int] | None:
-    """What starts at ``i`` and is never cut by ``==`` or ``**``, with the position after it."""
-    if s.startswith("\\$", i):
-        return [_Node("dollar")], i + 2
-    if s[i] == "$" and (m := _FORMULA_RE.match(s, i)):
-        return [_Node("formula", m[1], _tex(m[1], problems))], m.end()
+    An "answer" is the sheet's own kind of node: ``text`` is what stands between the brackets, as written."""
+    if shared := markup.atom(s, i):
+        return shared
+    if s[i] == "$" and (m := FORMULA_RE.match(s, i)):
+        return [Node("formula", m[1], _tex(m[1], problems))], m.end()
     if s.startswith("[[", i):
         found = _answer_at(s, i, in_tex=False)
-        return ([_Node("answer", found[0], _inline(found[0], problems))], found[1]) if found else None
-    if s[i] == "[" and (m := _LINK_RE.match(s, i)):
+        return ([Node("answer", found[0], _inline(found[0], problems))], found[1]) if found else None
+    if s[i] == "[" and (m := LINK_RE.match(s, i)):
         return _inline(m[1], problems), m.end()  # on paper a link is its text
-    if s[i] in "(（" and (m := citations.GROUP_RE.match(s, i)) and citations.parse(m[0]):
-        return _citation(m[0]), m.end()
     return None
 
 
-def _find(s: str, mark: str, i: int) -> int:
-    """The position of the first ``mark`` from ``i`` on that is not inside an atom, or -1."""
-    while i < len(s):
-        if s.startswith(mark, i):
-            return i
-        atom = _atom(s, i, set())
-        i = atom[1] if atom else i + 1
-    return -1
+_MARKS = {"==": Mark("hl", "highlight"), "**": Mark("em"), "[[": Mark(None, "answer")}
 
 
-def _inline(s: str, problems: set[str]) -> list[_Node]:
+def _inline(s: str, problems: set[str]) -> list[Node]:
     """The pieces of a line's text; ``problems`` gains "highlight" and "answer" where they apply."""
-    nodes: list[_Node] = []
-
-    def literal(text: str) -> None:
-        if nodes and nodes[-1].kind == "text":
-            nodes[-1].text += text
-        else:
-            nodes.append(_Node("text", text))
-
-    i = 0
-    while i < len(s):
-        atom = _atom(s, i, problems)
-        if atom:
-            nodes += atom[0]
-            i = atom[1]
-            continue
-        two = s[i:i + 2]
-        if two in ("==", "**"):
-            end = _find(s, two, i + 2)
-            if end > i + 2:
-                nodes.append(_Node("hl" if two == "==" else "em", children=_inline(s[i + 2:end], problems)))
-                i = end + 2
-                continue
-        problem = {"==": "highlight", "[[": "answer"}.get(two)
-        if problem:
-            problems.add(problem)
-            literal(two)
-            i += 2
-        else:
-            literal(s[i])
-            i += 1
-    return nodes
+    return markup.inline(s, _MARKS, _atom, problems)
 
 
 def _text_problems(s: str) -> set[str]:
     """"formula" and "plus": what is left in a line's text once the inline formulas are taken out."""
-    masked = _FORMULA_RE.sub(lambda m: _MASK * len(m[0]), s.replace("\\$", _MASK * 2))
+    masked = mask_formulas(s)
     return {name for name, found in (("formula", "$" in masked), ("plus", _PLUS_RE.search(masked))) if found}
 
 
@@ -240,7 +176,7 @@ def _read(text: str) -> list[_Line]:
     lines: list[_Line] = []
     box: _Line | None = None  # the one that is open
     titled = False
-    for number, raw in enumerate(_LINE_END_RE.split(text), 1):
+    for number, raw in numbered_lines(text):
         s = raw.strip()
         star = s.startswith("★")
         if star:
@@ -258,10 +194,10 @@ def _read(text: str) -> list[_Line]:
                 line.problems.add("title")
             titled = True
         elif kind == "display":
-            m = _DISPLAY_RE.fullmatch(s)
+            m = _DISPLAY_LINE_RE.fullmatch(s)
             if m is None or not m[1].strip():
                 line.problems.add("display")
-                line.nodes = [_Node("text", s)]
+                line.nodes = [Node("text", s)]
                 continue
             line.tex = _tex(m[1].strip(), line.problems)
             line.text = m[2] or ""
@@ -275,17 +211,13 @@ def _read(text: str) -> list[_Line]:
 # ---- the check --------------------------------------------------------------------------
 
 
-def _count(nodes: list[_Node], kind: str) -> int:
-    return sum((node.kind == kind) + _count(node.children, kind) for node in nodes)
-
-
 def _highlight_details(lines: list[_Line]) -> list[str]:
     details = []
     where, seen = "before the first ## heading", 0
     for line in lines:
         if line.kind == "h2":
             where, seen = f"in section '{line.text}'", 0
-        for _ in range(_count(line.nodes, "hl")):
+        for _ in range(count(line.nodes, "hl")):
             seen += 1
             if seen > 1:
                 details.append(f"line {line.number}: a second highlight {where}; keep one per section")
@@ -360,25 +292,16 @@ _CLASSES = {
 }
 
 
-def _code_points(ranges: str) -> set[int]:
-    """The code points of one entry of _CHARACTERS."""
-    points: set[int] = set()
-    for item in ranges.split():
-        first, _, last = item.partition("-")
-        points.update(range(int(first, 16), int(last or first, 16) + 1))
-    return points
-
-
 def _fonts_for(text: str) -> set[str]:
     """The font files that the sheet ``text`` needs, decided by its characters and its red lines."""
-    lines = [line.strip() for line in _LINE_END_RE.split(text)]
+    lines = [line.strip() for _, line in numbered_lines(text)]
     # The star of a starred line is markup: the page draws it with KaTeX's own font. Controls and spaces need no glyph.
     printed = {c for line in lines for c in line.removeprefix("★") if unicodedata.category(c)[0] not in "CZ"}
-    left = {ord(c) for c in printed} - _code_points(_CHARACTERS[HAND])
+    left = {ord(c) for c in printed} - code_points(_CHARACTERS[HAND])
     fonts = {HAND}
-    if left & _code_points(_CHARACTERS[HAND_EXT]):
+    if left & code_points(_CHARACTERS[HAND_EXT]):
         fonts.add(HAND_EXT)
-    if left - _code_points(_CHARACTERS[HAND_EXT]):
+    if left - code_points(_CHARACTERS[HAND_EXT]):
         fonts.add(WENKAI)
     if any(line.kind == "red" for line in _read(text)):
         fonts.add(RED_PEN)
@@ -407,10 +330,10 @@ class _Writer:
         self.answers: list[str] = []
         self.shown: list[str] = []  # each answer as HTML, for the answers block
 
-    def inline(self, nodes: list[_Node], line: int) -> str:
+    def inline(self, nodes: list[Node], line: int) -> str:
         return "".join(self._piece(node, line) for node in nodes)
 
-    def _piece(self, node: _Node, line: int) -> str:
+    def _piece(self, node: Node, line: int) -> str:
         if node.kind == "text":
             return html.escape(node.text)
         if node.kind == "dollar":
@@ -429,7 +352,7 @@ class _Writer:
         n = len(self.answers)
         return f'<span class="gap"><span class="blank" data-n="{n}"></span><span class="bn">{n}</span></span>'
 
-    def formula(self, nodes: list[_Node], line: int, display: bool = False) -> str:
+    def formula(self, nodes: list[Node], line: int, display: bool = False) -> str:
         tex = ""
         for node in nodes:
             if node.kind == "text":
@@ -575,7 +498,7 @@ def render_sheet(unit: Path, cloze: bool = False, force: bool = False) -> Render
     results = validate_sheet(text)
     if any(r.status == "FAIL" for r in results):
         raise SheetInvalid(results)
-    if cloze and not any(_count(line.nodes + line.tex, "answer") for line in _read(text)):
+    if cloze and not any(count(line.nodes + line.tex, "answer") for line in _read(text)):
         raise SheetError(f"{SHEET}: --cloze needs at least one [[answer]]")
     lang = load_plan(paths.plan).note_language if paths.plan.exists() else "en"
     browser = headless.find_browser()
