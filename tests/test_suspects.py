@@ -47,6 +47,72 @@ def test_inflections_of_a_slide_term_are_not_suspects():
     assert [s["heard"] for s in found] == ["schedual"]
 
 
+@pytest.mark.parametrize(
+    "slide, texts, expected",
+    [
+        ("Sample size", ["a simple idea"], [("simple", "Sample")]),
+        ("Sample size", ["a simple idea", "THE SAMPLE"], []),
+        ("Sample size", ["a simple idea", "draw two samples"], []),
+        ("Sample size", ["draw a sample", "a simple idea"], []),
+        ("Black-Scholes", ["the blackscholes price", "a black box"], [("blackscholes", "Black-Scholes")]),
+        ("Black-Scholes", ["the blackscholes price", "Black wrote it", "with Scholes"], []),
+        ("Die Erwartung", ["zwei Erwartungen"], [("Erwartungen", "Erwartung")]),
+        ("Die Erwartung", ["zwei Erwartungen", "eine Erwartung"], []),
+        ("The Poincaré inequality", ["Poincarre said"], [("Poincarre", "Poincaré")]),
+        ("The Poincaré inequality", ["Poincarre said", "by Poincare"], []),
+        # The nearest term is heard; the next one (Rodrik, 0.857) is not tried.
+        ("Rodrik Roderic", ["Roderick said"], [("Roderick", "Roderic")]),
+        ("Rodrik Roderic", ["Roderick said", "Roderic wrote"], []),
+    ],
+)
+def test_a_term_the_transcript_also_has_raises_no_suspect(slide, texts, expected):
+    found = flag_suspects(spoken(*texts), [Page(1, None, slide)], "en")
+    assert [(s["heard"], s["nearest"]) for s in found] == expected
+
+
+def test_a_derived_form_does_not_make_the_term_heard():
+    found = flag_suspects(spoken("estimating it", "the estimatian"), [Page(1, None, "estimation error")], "en")
+    assert [(s["heard"], s["nearest"]) for s in found] == [("estimatian", "estimation")]
+
+
+@pytest.mark.parametrize(
+    "word, term",
+    [
+        ("certainly", "certain"),
+        ("theoretically", "theoretical"),
+        ("actually", "actual"),
+        ("possibly", "possible"),
+        ("systematically", "systematic"),
+        ("justifiable", "justified"),
+        ("informing", "information"),
+        ("estimating", "estimation"),
+    ],
+)
+def test_derived_forms_of_the_nearest_term_are_not_suspects(word, term):
+    assert flag_suspects(spoken(word), [Page(1, None, term)], "en") == []
+
+
+@pytest.mark.parametrize(
+    "word, term, ratio",
+    [
+        ("Roderick", "Rodrik", 0.857),
+        ("covariant", "covariance", 0.842),
+        ("mission", "missing", 0.857),
+        ("since", "science", 0.833),
+        ("independent", "independence", 0.87),
+    ],
+)
+def test_words_that_only_look_alike_stay_suspects(word, term, ratio):
+    found = flag_suspects(spoken(word), [Page(1, None, term)], "en")
+    assert [(s["heard"], s["nearest"], s["ratio"]) for s in found] == [(word, term, ratio)]
+
+
+def test_only_the_nearest_term_decides_a_derived_form():
+    # "certainly" is a derived form of "certain", but "certainty" is nearer.
+    found = flag_suspects(spoken("certainly"), [Page(1, None, "certain certainty")], "en")
+    assert [(s["heard"], s["nearest"], s["ratio"]) for s in found] == [("certainly", "certainty", 0.889)]
+
+
 def test_no_slide_terms_no_suspects():
     transcript = Transcript([Segment(0.0, 2.0, "the martingail property")], None)
     assert flag_suspects(transcript, [Page(1, None, "a b c")], "") == []
@@ -160,6 +226,14 @@ def test_a_cjk_term_the_transcript_also_has_stays_a_suspect():
     )
     assert flag_suspects(transcript, [ZH_PAGE], "zh") == [
         {"heard": "弃权定价", "nearest": "期权定价", "ratio": 0.75, "count": 2, "times": [95.0, 120.0]}]
+
+
+def test_words_in_letters_in_a_chinese_lecture_follow_the_latin_rules():
+    # The script of the run decides, not the language: blackscholes is dropped because Black
+    # and Scholes are heard, certainly because it is a derived form of certain.
+    transcript = spoken("我们用 blackscholes 公式", "Black 和 Scholes, certainly", "弃权定价", language="zh")
+    assert flag_suspects(transcript, [Page(1, None, "Black-Scholes certain 期权定价")], "zh") == [
+        {"heard": "弃权定价", "nearest": "期权定价", "ratio": 0.75, "count": 1, "times": [20.0]}]
 
 
 def test_short_cjk_terms_are_never_compared():

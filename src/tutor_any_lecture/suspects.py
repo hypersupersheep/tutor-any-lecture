@@ -1,8 +1,10 @@
 """ASR suspects: transcript words, or stretches of CJK text, that look like a misheard slide term.
 
 Flag only, never fix: the transcript is read and left byte-identical. sources/suspects.json
-lists each pair of heard word and slide term once, with its count and first times; the agent
-checks each pair, and the real errors go in the note's errata section.
+lists each pair of heard word and slide term once, with its count and first times. To keep
+the list short, a word in letters is left out when the transcript also has its slide term, or
+when it is a plain derived form of that term. The agent checks each pair, and the real errors
+go in the note's errata section.
 """
 
 from __future__ import annotations
@@ -20,6 +22,8 @@ from .unit import UnitPaths
 THRESHOLD = 0.8
 # Word endings cut off to find a plain inflection of a slide term ("payments", "included").
 INFLECTION_ENDINGS = ("ing", "ed", "es", "s", "e", "d")
+# Word endings cut off to find a plain English derived form of the nearest slide term ("certainly").
+DERIVED_ENDINGS = ("ly", "ally", "able", "ably", "ible", "ibly", "ation", "ating")
 # The lengths of a CJK slide term that is compared: a shorter one leaves too little to tell
 # a mishearing from another word, and term_list keeps no run longer than 10.
 CJK_TERM_MIN, CJK_TERM_MAX = 4, 10
@@ -48,6 +52,28 @@ def _stems(word: str) -> set[str]:
         if word.endswith(ending) and len(word) - len(ending) >= 4:
             stems.add(word[: -len(ending)])
     return stems
+
+
+def _derived_forms(word: str) -> set[str]:
+    """``_stems`` of ``word``, and ``word`` minus each of ``DERIVED_ENDINGS`` it ends with, when
+    4+ characters remain. Only one ending is cut."""
+    return _stems(word) | {
+        word[: -len(ending)]
+        for ending in DERIVED_ENDINGS
+        if word.endswith(ending) and len(word) - len(ending) >= 4
+    }
+
+
+def _latin_words(text: str) -> list[str]:
+    """The runs of letters of no CJK script in ``text``, as written."""
+    return [run for run, script in cjk_runs(text) if script is None]
+
+
+def _is_heard(term: str, heard_stems: set[str]) -> bool:
+    """Whether every word of ``term`` (one at least) shares a stem with ``heard_stems``, the
+    stems of the whole transcript's words; the words need not stand side by side."""
+    words = _latin_words(norm(term))
+    return bool(words) and all(_stems(word) & heard_stems for word in words)
 
 
 def _best_match(key: str, matchers: list[tuple[str, difflib.SequenceMatcher]]) -> tuple[str, float]:
@@ -103,19 +129,24 @@ def flag_suspects(transcript: Transcript, pages: list[Page], lang: str) -> list[
     Latin path: each run of letters of no CJK script (``cjk_runs``) is a token, compared
     after ``norm`` with every slide term; a ratio of ``THRESHOLD`` or more is a suspect. A
     token whose stems meet the stems of a slide term is a plain inflection of that term
-    ("payments" for "payment"), not a suspect.
+    ("payments" for "payment"), not a suspect. Its nearest term, chosen among all slide terms,
+    then decides alone: the token is no suspect when the transcript has that term anywhere, as
+    written or inflected (``_is_heard``: it was heard correctly), or when the token is a plain
+    derived form of it (``_derived_forms``: "certainly" for "certain").
 
     CJK path: every window of a CJK run as long as a CJK term (``_cjk_index``) is compared,
     after NFKC (``norm``'s NFKD would split a Hangul syllable), with the terms of that length;
     it is a suspect when it is not in the NFKC slide text and differs from a term in exactly
     one position. Its ratio is ``(L - 1) / L`` for a term of L characters; ``THRESHOLD`` does
-    not apply.
+    not apply. Whether the transcript also has the term makes no difference here.
 
     One entry per pair of compared form and nearest term: ``heard`` (as the earliest segment
     has it), ``nearest``, ``ratio``, ``count`` (the segments that have the word) and ``times``
     (the start times of the first ``MAX_TIMES`` of them). Segments are read in time order.
     Entries come in the order of their first time, then of where the heard text starts, the
-    shorter first. ``lang`` is kept for the interface; tokens are chosen by script, so it has no effect.
+    shorter first.
+
+    ``lang`` is kept for the interface; tokens are chosen by script, so it has no effect.
     """
     terms = term_list(pages)
     if not terms:
@@ -128,6 +159,11 @@ def flag_suspects(transcript: Transcript, pages: list[Page], lang: str) -> list[
     slide_nfkc = _nfkc(page_text)
     index = _cjk_index(terms)
     lengths = sorted({length for length, _, _ in index})
+
+    heard_stems: set[str] = set()
+    for segment in transcript.segments:
+        for word in _latin_words(segment.text):
+            heard_stems |= _stems(norm(word))
 
     # One computation per distinct compared form: None means "not a suspect".
     cache: dict[str, tuple[str, float] | None] = {}
@@ -156,7 +192,11 @@ def flag_suspects(transcript: Transcript, pages: list[Page], lang: str) -> list[
                 cache[key] = None
                 if key not in slide_text and not _stems(key) & term_stems:
                     term, ratio = _best_match(key, matchers)
-                    if ratio >= THRESHOLD:
+                    if (
+                        ratio >= THRESHOLD
+                        and not _is_heard(term, heard_stems)
+                        and not _derived_forms(key) & _derived_forms(norm(term))
+                    ):
                         cache[key] = (term, ratio)
             hit = cache[key]
             if hit is not None:
