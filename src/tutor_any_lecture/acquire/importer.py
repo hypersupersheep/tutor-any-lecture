@@ -20,6 +20,7 @@ from ..transcript import (
     Segment,
     Transcript,
     health,
+    no_times_message,
     parse_meeting_export,
     parse_srt,
     parse_txt,
@@ -91,7 +92,7 @@ def import_transcript(
     else:
         segments = _parse_text(file, suffix, duration)
     if not segments:
-        raise EmptyTranscript("no timed segments found")
+        raise EmptyTranscript(no_times_message(file.name))
 
     h = health(segments, duration)
     paths.ensure()

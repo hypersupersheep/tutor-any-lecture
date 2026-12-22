@@ -2,6 +2,7 @@ import dataclasses
 import hashlib
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -21,6 +22,13 @@ def slides_only_info():
     return SourceInfo(
         kind="slides-only", title="deck", url=None, platform=None, duration=None, lecture_language=None,
         acquisition="slides", health={}, tool_versions={}, inputs_sha256={},
+    )
+
+
+def no_times(name):
+    return (
+        f"{name} holds no times that can be read: export the transcript as VTT or SRT, or as text whose lines "
+        "start with a time in brackets such as [1:05], or use the recording"
     )
 
 
@@ -137,8 +145,29 @@ def test_cli_import_empty_is_error(tmp_path, capsys):
     unit = tmp_path / "u"
     code = main(["acquire", "import", "--file", str(f), "--unit", str(unit)])
     assert code == 1
-    assert json.loads(capsys.readouterr().out) == {"status": "error", "message": "no timed segments found"}
+    assert json.loads(capsys.readouterr().out) == {"status": "error", "message": no_times("plain.txt")}
     assert not UnitPaths(unit).transcript.exists() and not UnitPaths(unit).source.exists()
+
+
+def test_cli_import_names_times_it_cannot_read(tmp_path, capsys):
+    # The file has times, in a layout the parser does not read: the sentence is true of it too.
+    code, out, unit = run_import_of_bad_file(
+        tmp_path, capsys, "stamps.txt", b"0:00 welcome\n0:15 second line\n")
+    assert code == 1
+    assert json.loads(out) == {"status": "error", "message": no_times("stamps.txt")}
+    assert not UnitPaths(unit).transcript.exists() and not UnitPaths(unit).source.exists()
+
+
+def test_no_document_quotes_the_old_sentence():
+    root = Path(__file__).resolve().parent.parent
+    documents = sorted((root / "skills").rglob("*.md"))
+    modules = sorted((root / "src").rglob("*.py"))
+    assert documents and modules
+    old = "no timed segments found"
+    assert [p.name for p in documents if f"{old}`" in p.read_text(encoding="utf-8")] == []
+    assert [p.name for p in modules if old in p.read_text(encoding="utf-8")] == []
+    adapter = root / "skills" / "tutor-any-lecture" / "references" / "adapters" / "import.md"
+    assert "holds no times that can be read" in adapter.read_text(encoding="utf-8")
 
 
 def test_cli_import_refuses_then_force(tmp_path, capsys):

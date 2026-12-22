@@ -13,7 +13,22 @@ from .textstats import join_lines
 
 
 class EmptyTranscript(ValueError):
-    """An input file held no timed segment."""
+    """A transcript file, or speech recognition, gave no segment with a time."""
+
+
+# The message of EmptyTranscript when speech recognition returned nothing.
+NO_SPEECH = "speech recognition found no speech: check that this is the right recording and that it has sound"
+
+
+def no_times_message(name: str) -> str:
+    """The message of EmptyTranscript for the transcript file ``name``.
+
+    True of a file without times and of one whose times stand in a layout the parsers do not read.
+    """
+    return (
+        f"{name} holds no times that can be read: export the transcript as VTT or SRT, or as text whose lines "
+        "start with a time in brackets such as [1:05], or use the recording"
+    )
 
 
 class AcquireError(RuntimeError):

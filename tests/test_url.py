@@ -15,7 +15,7 @@ from tutor_any_lecture.acquire.url import NeedsUserFile, _unroll_auto, acquire_u
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.profile import PUBLIC_VIDEO_AUDIO_NOTICE, ConsentRequired, Profile
 from tutor_any_lecture.source import url_without_tokens
-from tutor_any_lecture.transcript import AcquireError, Segment, Transcript, parse_vtt
+from tutor_any_lecture.transcript import AcquireError, EmptyTranscript, Segment, Transcript, parse_vtt
 from tutor_any_lecture.unit import UnitPaths
 
 BANNED = {"cookiefile", "cookiesfrombrowser", "username", "allow_unplayable_formats"}
@@ -354,6 +354,17 @@ def test_switch_on_downloads_audio_then_deletes(fake_ydl_no_caps, fake_asr, tmp_
     call = fake_asr.calls[0]
     assert call["audio_existed"] and not Path(call["audio"]).exists()
     assert call["language"] is None and call["initial_prompt"] == "" and call["budget_minutes"] == 80.0
+
+
+def test_audio_without_speech_says_so(monkeypatch, fake_ydl_no_caps, fake_asr, tmp_path, profile_on):
+    monkeypatch.setattr(asr, "transcribe", lambda *args, **kwargs: asr.AsrTranscript([], "en", device="mlx"))
+    with pytest.raises(EmptyTranscript) as caught:
+        acquire_url("https://y/x", tmp_path, profile_on, False)
+    assert str(caught.value) == (
+        "speech recognition found no speech: check that this is the right recording and that it has sound"
+    )
+    assert fake_ydl_no_caps.downloads
+    assert not UnitPaths(tmp_path).transcript.exists()
 
 
 def test_audio_format_is_bestaudio_only(fake_ydl_no_caps, fake_asr, tmp_path, profile_on):

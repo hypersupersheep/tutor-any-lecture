@@ -22,6 +22,7 @@ from ..slides import load_pages, slide_terms
 from ..source import SourceInfo, slide_digests, url_without_tokens
 from ..textstats import unspaced
 from ..transcript import (
+    NO_SPEECH,
     AcquireError,
     EmptyTranscript,
     Health,
@@ -382,7 +383,7 @@ def acquire_url(
         raise ConsentRequired(PUBLIC_VIDEO_AUDIO_NOTICE)
     transcript = _asr_from_audio(url, unit, profile, duration, budget_minutes)
     if not transcript.segments:
-        raise EmptyTranscript("no timed segments found")
+        raise EmptyTranscript(NO_SPEECH)
     h = health(transcript.segments, duration)
     _write(paths, info, stored_url, duration, transcript, "asr", h)
     return h

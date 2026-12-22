@@ -19,7 +19,7 @@ from tutor_any_lecture import __version__, asr, slides
 from ..ffmpeg import TEXT_SUBTITLE_CODECS, extract_audio, media_duration, media_streams, subtitle_vtt
 from ..profile import Profile
 from ..source import SourceInfo, sha256_file, slide_digests
-from ..transcript import AcquireError, EmptyTranscript, Health, Segment, Transcript, health, parse_vtt
+from ..transcript import NO_SPEECH, AcquireError, EmptyTranscript, Health, Segment, Transcript, health, parse_vtt
 from ..unit import UnitPaths, refuse_overwrite
 
 # The tool's temporary folders sit under one parent in the system temp folder: on POSIX
@@ -268,7 +268,7 @@ def _transcribe_into_unit(
 
     transcript = asr.transcribe(audio, language, prompt, budget, backend=name, model=model)
     if not transcript.segments:
-        raise EmptyTranscript("no timed segments found")
+        raise EmptyTranscript(NO_SPEECH)
 
     h = health(transcript.segments, duration)
     paths = UnitPaths(unit).ensure()

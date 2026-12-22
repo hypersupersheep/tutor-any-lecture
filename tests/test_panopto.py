@@ -118,8 +118,12 @@ def test_panopto_refuses_overwrite(tmp_path):
 def test_empty_transcript_writes_nothing(tmp_path):
     extract = write_extract(tmp_path, "empty.json", {"title": "T", "transcript": "", "contents": []})
     unit = tmp_path / "u"
-    with pytest.raises(EmptyTranscript):
+    with pytest.raises(EmptyTranscript) as caught:
         import_panopto(extract, unit, False)
+    assert str(caught.value) == (
+        "empty.json holds no times that can be read: export the transcript as VTT or SRT, or as text whose lines "
+        "start with a time in brackets such as [1:05], or use the recording"
+    )
     u = UnitPaths(unit)
     assert not u.transcript.exists()
     assert not u.chapters.exists()

@@ -9,7 +9,15 @@ from pathlib import Path
 
 from .. import __version__
 from ..source import SourceInfo, sha256_file, slide_digests, url_without_tokens
-from ..transcript import EmptyTranscript, Health, Transcript, clock_seconds, health, parse_stamped_txt
+from ..transcript import (
+    EmptyTranscript,
+    Health,
+    Transcript,
+    clock_seconds,
+    health,
+    no_times_message,
+    parse_stamped_txt,
+)
 from ..unit import UnitPaths, refuse_overwrite
 
 _LINE_STAMP = re.compile(r"^\[(\d+:\d{2}(?::\d{2})?)\]", flags=re.M)
@@ -93,7 +101,7 @@ def import_panopto(extract: Path, unit: Path, force: bool) -> Health:
     duration = _duration(text)
     segments = parse_stamped_txt(text, duration)
     if not segments:
-        raise EmptyTranscript("no timed segments found")
+        raise EmptyTranscript(no_times_message(extract.name))
 
     # The length is the transcript's own last stamp, and health says so.
     h = health(segments, duration, from_transcript=True)

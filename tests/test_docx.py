@@ -168,7 +168,8 @@ def _raw(data: bytes):
      "then try again"),
     ("notes.docx", _zip_without_document, "notes.docx is not a readable .docx file: it has no word/document.xml"),
     ("handout.docx", lambda folder, name: make_docx(folder, ["Week 3 reading list"], name=name),
-     "no timed segments found"),
+     "handout.docx holds no times that can be read: export the transcript as VTT or SRT, or as text whose lines "
+     "start with a time in brackets such as [1:05], or use the recording"),
 ], ids=["not-a-zip", "compound-file", "no-document-part", "no-time-stamps"])
 def test_cli_docx_errors_are_the_error_object(tmp_path, capsys, name, build, message):
     path = build(tmp_path / "课程 资料", name)

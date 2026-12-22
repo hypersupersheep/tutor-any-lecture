@@ -42,7 +42,7 @@ When `#transcriptTabPane` is empty there are three possible reasons: speech reco
 7. **Import:** `tutor-any-lecture acquire panopto --extract extract.json --unit DIR`. Outcome, one JSON object on stdout:
    - `{"status": "ok", "health": {…}}`, exit 0: `sources/transcript.json`, `sources/chapters.json` and `sources/source.json` (`"kind": "platform"`, `"platform": "panopto"`, the lecture date when the details show one) are written. The duration is the last transcript time;
    - `{"status": "unhealthy", "health": {…}}`, exit 1: the files are written, but read `status`, show the health numbers and tell the learner before planning on that transcript;
-   - `{"status": "error", "message": …}`, exit 1, nothing written: the extract held no timed transcript lines (`no timed segments found`), or the file is not a Panopto extract. Show `message` to the learner;
+   - `{"status": "error", "message": …}`, exit 1, nothing written: the extract holds no times that can be read, or the file is not a Panopto extract. Show `message` to the learner;
    - exit 3, one line on stderr: the unit already has a transcript; rerun with `--force` to replace it.
 8. Run `tutor-any-lecture slides suspects --unit DIR` once the slides are in (see [moodle](moodle.md)).
 

@@ -27,7 +27,7 @@ Files may be UTF-8 with or without a byte-order mark, with Windows or Unix line 
 4. Outcome, one JSON object on stdout:
    - `{"status": "ok", "health": {…}}`, exit 0: `sources/transcript.json` and `sources/source.json` (`"kind": "transcript"`, `"acquisition": "import"`) are written;
    - `{"status": "unhealthy", "health": {…}}`, exit 1: the files are written, but read `status`, show the health numbers (`coverage`, `repetition`, `spots_ok`, `overrun`, `loop`) and tell the learner before planning on that transcript. A transcript that covers only part of the lecture, or ends after the given duration, lands here;
-   - `{"status": "error", "message": …}`, exit 1, nothing written: the file does not exist, is not one of these kinds, held no timed text (`no timed segments found`), was not UTF-8, or could not be parsed. Show `message` to the learner and ask for another export;
+   - `{"status": "error", "message": …}`, exit 1, nothing written: the file does not exist, is not one of these kinds, holds no times that can be read (the message says which exports have them), was not UTF-8, or could not be parsed. Show `message` to the learner and ask for another export;
    - exit 3, one line on stderr: the unit already has `sources/transcript.json`; rerun with `--force` to replace it.
 5. Run `tutor-any-lecture slides suspects --unit DIR` when the unit has slides.
 

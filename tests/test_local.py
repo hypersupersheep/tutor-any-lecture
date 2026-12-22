@@ -151,7 +151,10 @@ def test_local_empty_transcript_writes_nothing(monkeypatch, tmp_path, tmp_cfg, c
     assert not UnitPaths(unit).transcript.exists() and not UnitPaths(unit).source.exists()
     code = main(["acquire", "local", "--file", str(src), "--unit", str(unit)])
     assert code == 1
-    assert json.loads(capsys.readouterr().out) == {"status": "error", "message": "no timed segments found"}
+    assert json.loads(capsys.readouterr().out) == {
+        "status": "error",
+        "message": "speech recognition found no speech: check that this is the right recording and that it has sound",
+    }
 
 
 def test_cli_acquire_local_ok(monkeypatch, tmp_path, tmp_cfg, capsys):
