@@ -534,3 +534,18 @@ def test_changelog_names_the_review_sheet():
     entry = section(read(Path("CHANGELOG.md")), "2.0.0-dev.0")
     (bullet,) = [line for line in entry.splitlines() if line.startswith("- ") and "review sheet" in line]
     assert bullet.startswith("- Get Anki cards") and "fill-in-the-blank" in bullet
+
+
+def test_changelog_tells_version_1_users_what_to_remove():
+    entry = section(read(Path("CHANGELOG.md")), "2.0.0-dev.0")
+    (bullet,) = [line for line in entry.splitlines() if line.startswith("- ") and "`lecture-tutor`" in line]
+    for s in ("installer", "by hand", "`handwritten-notes-pdf`", "`excalidraw-concept-map`"):
+        assert s in bullet, s
+
+
+def test_generic_install_names_all_three_skills():
+    install = section(read(REFERENCES / "agents" / "generic.md"), "Install")
+    for s in ("copies the three skills", "`tutor-any-lecture`", "`handwritten-notes-pdf`", "`excalidraw-concept-map`",
+              "copy those three folders"):
+        assert s in install, s
+    assert "copy the folder `tutor-any-lecture`" not in install

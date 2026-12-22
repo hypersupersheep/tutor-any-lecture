@@ -5,6 +5,7 @@
 # the two companion skills beside it (handwritten-notes-pdf, excalidraw-concept-map)
 # to your agents, runs `tutor-any-lecture doctor --json --skill <this skill>` and
 # ends with the command that runs its selftest.
+# A skill of the same name that is not from this project is never replaced.
 # It never downloads a script to run it; uv or pip fetch the package itself.
 # Runs under bash 3.2 (the macOS system bash): no arrays, no bash 4 syntax.
 # On Windows (Git Bash, MSYS, Cygwin) it stops and prints the install.ps1 command.
@@ -23,6 +24,7 @@ Usage: bash install.sh [--dry-run] [--yes] [--with-asr] [--cli-only]
 Installs the tutor-any-lecture command-line tool, records its full path in
 <config dir>/cli-path, copies the skill and its companion skills
 handwritten-notes-pdf and excalidraw-concept-map to your agents and runs doctor.
+A skill of the same name that is not from this project is left alone and named.
 
   --dry-run         print the plan as PLAN: lines and change nothing
   --yes             never ask for confirmation
@@ -439,6 +441,23 @@ same_folder() {
   [ "$resolved" = "$2" ]
 }
 
+# may_replace TARGET: true when nothing stands at TARGET, when it is an empty folder,
+# or when it is a folder (or a link to one) whose SKILL.md names tutor-any-lecture.
+# Anything else, a folder that cannot be read included, belongs to somebody else.
+may_replace() {
+  if [ ! -e "$1" ] && [ ! -L "$1" ]; then
+    return 0
+  fi
+  [ -d "$1" ] || return 1
+  if [ -f "$1/SKILL.md" ]; then
+    LC_ALL=C grep -q -F -e tutor-any-lecture -- "$1/SKILL.md" 2>/dev/null
+    return
+  fi
+  [ ! -L "$1" ] || return 1
+  entries="$(ls -A -- "$1" 2>/dev/null)" || return 1
+  [ -z "$entries" ]
+}
+
 # copy_skill MODE NAME SOURCE SKILLS_DIR copies one skill to SKILLS_DIR/NAME.
 copy_skill() {
   target="$4/$2"
@@ -450,12 +469,21 @@ copy_skill() {
     fi
     return 0
   fi
+  if ! may_replace "$target"; then
+    if [ "$1" = "plan" ]; then
+      say "PLAN: skip $2 (another skill stands at $target)"
+    else
+      say "skip $2 (another skill stands at $target; rename or remove it, then run this again)"
+    fi
+    return 0
+  fi
   if [ "$1" = "plan" ]; then
     say "PLAN: copy $3 to $target"
     return 0
   fi
   mkdir -p "$4" || die "install.sh: could not create $4" 1
-  # Only a path named exactly <agent home>/skills/<one of the three names> is removed.
+  # Only a path named exactly <agent home>/skills/<one of the three names> is removed,
+  # and only when may_replace said that it is ours or empty.
   # A symlink is removed as a link; what it points to is left alone.
   if [ -e "$target" ] || [ -L "$target" ]; then
     rm -rf "$target" || die "install.sh: could not remove the old copy at $target" 1

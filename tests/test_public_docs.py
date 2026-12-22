@@ -382,6 +382,29 @@ def test_readme_upgrading_and_removing(path):
         assert s in text, s
 
 
+ANOTHER_SKILL_SENTENCE = {
+    README: "A skill of the same name that is not from this project is left alone, and the output names it.",
+    README_ZH: "同名但不是本项目的 skill 会原样保留,并在输出里点名。",
+}
+REMOVE_ONLY_OURS = {README: "only if they came from this project", README_ZH: "只删来自本项目的"}
+COPIES_THREE_AGAIN = {README: "copies the three skills again", README_ZH: "重新复制三个 skill"}
+
+
+@pytest.mark.parametrize("path", READMES, ids=lambda p: p.name)
+def test_readmes_say_another_skill_is_left_alone(path):
+    assert ANOTHER_SKILL_SENTENCE[path] in section(path, "Install")
+    (copies,) = [line for line in section(path, "Upgrading and removing").splitlines()
+                 if line.startswith("- ") and "`handwritten-notes-pdf`" in line]
+    assert REMOVE_ONLY_OURS[path] in copies
+
+
+@pytest.mark.parametrize("path", READMES, ids=lambda p: p.name)
+def test_readme_upgrade_copies_all_three_skills(path):
+    text = section(path, "Upgrading and removing")
+    assert COPIES_THREE_AGAIN[path] in text
+    assert "copies the skill again" not in text and "重新复制 skill" not in text
+
+
 # ---- T1. the same commands in both READMEs ----
 
 def test_readmes_show_the_same_commands():

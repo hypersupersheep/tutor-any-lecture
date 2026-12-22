@@ -4,6 +4,7 @@
 # the two companion skills beside it (handwritten-notes-pdf, excalidraw-concept-map)
 # to your agents, runs `tutor-any-lecture doctor --json --skill <this skill>` and
 # ends with the command that runs its selftest.
+# A skill of the same name that is not from this project is never replaced.
 # It never downloads a script to run it; uv or pip fetch the package itself.
 # Works in Windows PowerShell 5.1 and PowerShell 7.
 #
@@ -473,6 +474,34 @@ function Test-SameFolder([string]$Target, [string]$Source) {
     }
 }
 
+# True when nothing stands at the target, when it is an empty folder, or when it is a
+# folder (or a link to one) whose SKILL.md names tutor-any-lecture. Anything else, a
+# folder that cannot be read included, belongs to somebody else.
+function Test-MayReplace([string]$Target) {
+    try {
+        $old = Get-Item -LiteralPath $Target -Force -ErrorAction Stop
+    } catch [System.Management.Automation.ItemNotFoundException] {
+        return $true
+    } catch {
+        return $false
+    }
+    if (-not $old.PSIsContainer) {
+        return $false
+    }
+    try {
+        $skillFile = Join-Path $old.FullName 'SKILL.md'
+        if (Test-Path -LiteralPath $skillFile -PathType Leaf) {
+            return [System.IO.File]::ReadAllText($skillFile).Contains('tutor-any-lecture')
+        }
+        if ($old.LinkType) {
+            return $false
+        }
+        return (@(Get-ChildItem -LiteralPath $old.FullName -Force -ErrorAction Stop).Count -eq 0)
+    } catch {
+        return $false
+    }
+}
+
 # Copy one skill to <skills folder>\<its name>.
 function Copy-Skill([string]$Mode, [string]$Skill, [string]$Source, [string]$SkillsDir) {
     $target = $SkillsDir + '\' + $Skill
@@ -484,6 +513,14 @@ function Copy-Skill([string]$Mode, [string]$Skill, [string]$Source, [string]$Ski
         }
         return
     }
+    if (-not (Test-MayReplace $target)) {
+        if ($Mode -eq 'plan') {
+            Say "PLAN: skip $Skill (another skill stands at $target)"
+        } else {
+            Say "skip $Skill (another skill stands at $target; rename or remove it, then run this again)"
+        }
+        return
+    }
     if ($Mode -eq 'plan') {
         Say "PLAN: copy $Source to $target"
         return
@@ -491,8 +528,9 @@ function Copy-Skill([string]$Mode, [string]$Skill, [string]$Source, [string]$Ski
     try {
         [void][System.IO.Directory]::CreateDirectory($SkillsDir)
         # Only a path named exactly <agent home>\skills\<one of the three names> is
-        # removed. A symlink or junction is removed as a link (a file symlink
-        # as a file); what it points to is left alone.
+        # removed, and only when Test-MayReplace said that it is ours or empty. A
+        # symlink or junction is removed as a link (a file symlink as a file); what
+        # it points to is left alone.
         $old = Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
         if ($old) {
             if ($old.LinkType -and $old.PSIsContainer) {

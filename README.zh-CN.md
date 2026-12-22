@@ -81,7 +81,7 @@ npx skills add hypersupersheep/tutor-any-lecture
    检查:文件存在。不存在的话,重新运行安装脚本,加上 `--agents`,后面写 claude、codex 或 agents(Windows 上是 `-Agents`)。
 ```
 
-有 uv 时,安装脚本用 `uv tool install`;没有时,它在 `~/.tutor-any-lecture/venv`(Windows 上是 `%LOCALAPPDATA%\tutor-any-lecture\venv`)建一个独立的环境。它不往系统 Python 里装任何东西,也不会下载脚本来执行。装好以后,它把命令的完整路径记在 `cli-path` 文件里,把三个 skill(`tutor-any-lecture`、`handwritten-notes-pdf` 和 `excalidraw-concept-map`)复制给找到的 agent(`~/.claude`、`~/.codex`、`~/.agents`),对自己所在的 skill 文件夹运行 `tutor-any-lecture doctor --json --skill <skill folder>`,最后一行打印运行 selftest 的命令。退出码:0 表示就绪,1 表示失败或被取消,2 表示参数有误,3 表示需要你处理(它会打印该怎么做)。加上 `--dry-run`(`-DryRun`)可以只看计划,不做任何改动;加上 `--cli-only`(`-CliOnly`)只装命令,不复制这些 skill。
+有 uv 时,安装脚本用 `uv tool install`;没有时,它在 `~/.tutor-any-lecture/venv`(Windows 上是 `%LOCALAPPDATA%\tutor-any-lecture\venv`)建一个独立的环境。它不往系统 Python 里装任何东西,也不会下载脚本来执行。装好以后,它把命令的完整路径记在 `cli-path` 文件里,把三个 skill(`tutor-any-lecture`、`handwritten-notes-pdf` 和 `excalidraw-concept-map`)复制给找到的 agent(`~/.claude`、`~/.codex`、`~/.agents`),对自己所在的 skill 文件夹运行 `tutor-any-lecture doctor --json --skill <skill folder>`,最后一行打印运行 selftest 的命令。同名但不是本项目的 skill 会原样保留,并在输出里点名。退出码:0 表示就绪,1 表示失败或被取消,2 表示参数有误,3 表示需要你处理(它会打印该怎么做)。加上 `--dry-run`(`-DryRun`)可以只看计划,不做任何改动;加上 `--cli-only`(`-CliOnly`)只装命令,不复制这些 skill。
 
 语音识别是附加组件,只有没有字幕的音频或视频才需要。它的下载很大(几百 MB,Apple Silicon 上更大),所以安装脚本默认不装,要装就加 `--with-asr`(`-WithAsr`);以后再带上它重新运行安装脚本也可以。字幕、转写稿和课件不需要它。
 
@@ -179,13 +179,13 @@ x64 的 Windows;用 Windows PowerShell 5.1 或 PowerShell 7 运行 `install.ps1`
 
 ### 升级
 
-方式三:在克隆下来的文件夹里运行 `git pull`,再运行一次安装脚本(`bash install.sh --yes`,Windows 上是 `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Yes`),它会重新构建命令、重新复制 skill。方式一、二、四:重新获取 skill,也就是再运行一次 `npx skills add hypersupersheep/tutor-any-lecture`、在 Claude Code 的 `/plugin` 菜单里更新,或者上传新的 ZIP。这样更新只换了 skill,命令还是旧的;所以 skill 的第 0 步发现命令和 skill 版本不一致时(`tutor-any-lecture doctor --json --skill <skill folder>` 的 `skill_version` 检查),会提出带 `--cli-only`(Windows 上是 `-CliOnly`)重新运行 skill 自带的安装脚本。你的设置和单元都会保留。
+方式三:在克隆下来的文件夹里运行 `git pull`,再运行一次安装脚本(`bash install.sh --yes`,Windows 上是 `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Yes`),它会重新构建命令、重新复制三个 skill。方式一、二、四:重新获取 skill,也就是再运行一次 `npx skills add hypersupersheep/tutor-any-lecture`、在 Claude Code 的 `/plugin` 菜单里更新,或者上传新的 ZIP。这样更新只换了 skill,命令还是旧的;所以 skill 的第 0 步发现命令和 skill 版本不一致时(`tutor-any-lecture doctor --json --skill <skill folder>` 的 `skill_version` 检查),会提出带 `--cli-only`(Windows 上是 `-CliOnly`)重新运行 skill 自带的安装脚本。你的设置和单元都会保留。
 
 ### 卸载
 
 - 命令:用 uv 装的,运行 `uv tool uninstall tutor-any-lecture`;否则删除文件夹 `~/.tutor-any-lecture`(Windows 上是 `%LOCALAPPDATA%\tutor-any-lecture`)。
 - 配置文件夹 `${XDG_CONFIG_HOME:-$HOME/.config}/tutor-any-lecture`(Windows 上是 `%APPDATA%\tutor-any-lecture`),里面有 `cli-path` 和 `profile.yaml`。
-- skill 的副本:`~/.claude/skills/tutor-any-lecture`、`~/.codex/skills/tutor-any-lecture` 和 `~/.agents/skills/tutor-any-lecture`,以及它们各自旁边的 `handwritten-notes-pdf` 和 `excalidraw-concept-map`。方式一和方式二装的,用当初添加它的工具删除。
+- skill 的副本:`~/.claude/skills/tutor-any-lecture`、`~/.codex/skills/tutor-any-lecture` 和 `~/.agents/skills/tutor-any-lecture`,以及它们各自旁边的 `handwritten-notes-pdf` 和 `excalidraw-concept-map`(只删来自本项目的)。方式一和方式二装的,用当初添加它的工具删除。
 - 工作区 `~/TutorAnyLecture` 里是你的单元和进度:确定不再需要时才删。
 
 ## 参与贡献

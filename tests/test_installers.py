@@ -233,6 +233,59 @@ def skill_lines(out):
     return [ln for ln in out.splitlines() if ln.startswith(("PLAN: copy ", "PLAN: skip "))]
 
 
+FOREIGN = b"---\nname: mine\n---\nSomebody else's skill.\r\n"
+OURS = b"---\nname: old\n---\nAn older copy, for the tutor-any-lecture command.\n"
+
+
+def put(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def content(folder):
+    """Every file under ``folder``, by its relative path, with its bytes."""
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
+def one_foreign_skill(tmp_path):
+    """A home with somebody else's handwritten-notes-pdf, an older copy of our
+    excalidraw-concept-map and no tutor-any-lecture; return its skills folder."""
+    skills = tmp_path / ".claude" / "skills"
+    put(skills / SKILLS[1] / "SKILL.md", FOREIGN)
+    put(skills / SKILLS[2] / "SKILL.md", OURS)
+    return skills
+
+
+def two_agents_with_skills(home_dir):
+    """Something different at each of the six targets of claude and codex. Return the
+    targets a real copy must fill and those it must leave alone."""
+    claude, codex = (home_dir / f".{agent}" / "skills" for agent in ("claude", "codex"))
+    put(claude / SKILLS[1] / "SKILL.md", FOREIGN)
+    put(claude / SKILLS[1] / "mine.txt", b"keep")
+    put(claude / SKILLS[2] / "SKILL.md", OURS)
+    put(claude / SKILLS[2] / "old.txt", b"from the older copy")
+    put(codex / SKILLS[0] / "draft.md", b"no SKILL.md; it names tutor-any-lecture")
+    put(codex / SKILLS[1], b"a plain file that names tutor-any-lecture")
+    (codex / SKILLS[2]).mkdir()
+    return (
+        [claude / SKILLS[0], claude / SKILLS[2], codex / SKILLS[2]],
+        [claude / SKILLS[1], codex / SKILLS[0], codex / SKILLS[1]],
+    )
+
+
+def shell_functions(script, pattern, names):
+    """The source of the named top-level functions of an installer, so that they can
+    run without the steps that install the command."""
+    text = (ROOT / CANON / script).read_text(encoding="utf-8")
+    found = [re.search(pattern % re.escape(name), text, re.M | re.S) for name in names]
+    assert all(found), names
+    return "\n".join(m.group() for m in found) + "\n"
+
+
+def left_alone(target):
+    return f"skip {target.name} (another skill stands at {target}; rename or remove it, then run this again)"
+
+
 REPO_URL = "https://github.com/hypersupersheep/tutor-any-lecture"
 # VERSION as written into a skill copy -> the release tag it installs from (None: the default branch).
 VERSION_CASES = {
@@ -445,6 +498,67 @@ def test_sh_skips_only_the_skill_that_is_its_own_source(tmp_path):
         f"PLAN: skip {skills / linked} (same folder as the skill source)",
         f"PLAN: copy {(ROOT / 'skills' / other).resolve()} to {skills / other}",
     ]
+
+
+@needs_bash
+def test_sh_never_replaces_another_skill(tmp_path):
+    skills = one_foreign_skill(tmp_path)
+    before = content(skills)
+    proc = run_rc(sh("--dry-run", "--agents", "claude"), home(tmp_path))
+    assert proc.returncode == 0, proc.stderr
+    assert skill_lines(proc.stdout) == [
+        f"PLAN: copy {(ROOT / 'skills' / SKILLS[0]).resolve()} to {skills / SKILLS[0]}",
+        f"PLAN: skip {SKILLS[1]} (another skill stands at {skills / SKILLS[1]})",
+        f"PLAN: copy {(ROOT / 'skills' / SKILLS[2]).resolve()} to {skills / SKILLS[2]}",
+    ]
+    assert content(skills) == before
+
+
+SH_COPY_FUNCTIONS = ["skill_source", "same_folder", "may_replace", "copy_skill", "copy_skills"]
+
+
+def run_sh_copy(home_dir, agents):
+    """Run install.sh's real copy step alone: no uv, no pip, no network."""
+    code = "set -u\n" + shell_functions("install.sh", r"^%s\(\) \{ [^\n]*\}$", ["say", "die"])
+    code += shell_functions("install.sh", r"^%s\(\) \{\n.*?^\}$", SH_COPY_FUNCTIONS)
+    code += "CLI_ONLY=0\nSKILL_SRC=$1\nAGENT_NAMES=$2\ncopy_skills run\n"
+    source = str((ROOT / "skills" / SKILLS[0]).resolve())
+    return run_rc(["bash", "-c", code, "copy", source, agents], home(home_dir))
+
+
+@needs_bash
+def test_sh_real_copy_replaces_only_our_own_skills(tmp_path):
+    home_dir = tmp_path / "课程 资料"
+    filled, kept = two_agents_with_skills(home_dir)
+    before = [content(t) if t.is_dir() else t.read_bytes() for t in kept]
+    proc = run_sh_copy(home_dir, "claude codex")
+    assert proc.returncode == 0, proc.stderr
+    assert sorted(proc.stdout.splitlines()) == sorted(
+        [f"Copied {t.name} to {t}" for t in filled] + [left_alone(t) for t in kept]
+    )
+    assert [content(t) if t.is_dir() else t.read_bytes() for t in kept] == before
+    for target in filled:
+        assert content(target) == content(ROOT / "skills" / target.name)
+
+
+@needs_bash
+def test_sh_real_copy_looks_through_links(tmp_path):
+    home_dir = tmp_path / "h"
+    skills = home_dir / ".claude" / "skills"
+    skills.mkdir(parents=True)
+    put(tmp_path / "ours" / "SKILL.md", OURS)
+    put(tmp_path / "foreign" / "SKILL.md", FOREIGN)
+    for name, points_to in zip(SKILLS, ("ours", "foreign", "gone")):
+        (skills / name).symlink_to(tmp_path / points_to)
+    proc = run_sh_copy(home_dir, "claude")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.splitlines() == [
+        f"Copied {SKILLS[0]} to {skills / SKILLS[0]}", *(left_alone(skills / name) for name in SKILLS[1:])
+    ]
+    # The link to our older copy gave way to a real folder; what the links point to is untouched.
+    assert [(skills / name).is_symlink() for name in SKILLS] == [False, True, True]
+    assert content(tmp_path / "ours") == {"SKILL.md": OURS}
+    assert content(tmp_path / "foreign") == {"SKILL.md": FOREIGN}
 
 
 @needs_bash
@@ -700,6 +814,56 @@ def test_ps1_skill_only_copy_skips_the_companions(tmp_path):
     # Once for each companion, however many agents there are.
     proc = run_rc(ps("-DryRun", "-Agents", "claude,codex", script=script), env)
     assert skill_lines(proc.stdout)[2:] == SKIPPED
+
+
+@needs_ps
+def test_ps1_never_replaces_another_skill(tmp_path):
+    skills = one_foreign_skill(tmp_path)
+    before = content(skills)
+    proc = run_rc(ps("-DryRun", "-Agents", "claude"), home(tmp_path))
+    assert proc.returncode == 0, proc.stderr
+    lines = skill_lines(proc.stdout)
+    assert len(lines) == 3
+    assert lines[0].startswith("PLAN: copy ") and lines[0].endswith(SKILLS[0])
+    assert lines[1].startswith(f"PLAN: skip {SKILLS[1]} (another skill stands at ")
+    assert lines[1].endswith(SKILLS[1] + ")")
+    assert lines[2].startswith("PLAN: copy ") and lines[2].endswith(SKILLS[2])
+    assert content(skills) == before
+
+
+PS_COPY_FUNCTIONS = [
+    "Exit-Installer", "Say", "Fail", "Get-PhysicalPath", "Get-SkillSource", "Test-SameFolder", "Test-MayReplace",
+    "Copy-Skill", "Copy-Skills",
+]
+
+
+@needs_ps
+@pytest.mark.skipif(sys.platform != "win32", reason="the real copy uses Windows paths")
+def test_ps1_real_copy_replaces_only_our_own_skills(tmp_path):
+    home_dir = tmp_path / "课程 资料"
+    filled, kept = two_agents_with_skills(home_dir)
+    before = [content(t) if t.is_dir() else t.read_bytes() for t in kept]
+    source, profile = (str(p).replace("'", "''") for p in (ROOT / "skills" / SKILLS[0], home_dir))
+    driver = tmp_path / "driver.ps1"
+    driver.write_text(
+        "\ufeff"
+        "$ErrorActionPreference = 'Stop'\n"
+        "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)\n"
+        "$script:SavedOut = $null\n$script:SavedOutputEncoding = $null\n$CliOnly = $false\n"
+        f"$SkillSrc = '{source}'\n$HomeDir = '{profile}'\n$AgentNames = @('claude', 'codex')\n"
+        + shell_functions("install.ps1", r"^function %s\b.*?^\}$", PS_COPY_FUNCTIONS)
+        + "Copy-Skills 'run'\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    proc = run_rc(ps(script=driver), home(home_dir))
+    assert proc.returncode == 0, proc.stderr
+    assert sorted(proc.stdout.splitlines()) == sorted(
+        [f"Copied {t.name} to {t}" for t in filled] + [left_alone(t) for t in kept]
+    )
+    assert [content(t) if t.is_dir() else t.read_bytes() for t in kept] == before
+    for target in filled:
+        assert content(target) == content(ROOT / "skills" / target.name)
 
 
 @needs_ps
