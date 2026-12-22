@@ -532,3 +532,204 @@ def test_a_handout_without_a_map(unit):
     UnitPaths(unit).map.unlink()
     write_handout(unit, replaced("@map\n" + GRID + "compound: interest on *interest*\n", ""))
     assert found(unit, "map") == [("PASS", [])]
+
+
+# ---- citations and quotations (M6) ------------------------------------------------------
+
+NO_PLACE = "is not in the transcript or the slides"
+UNKNOWN_LENGTH = "duration unknown: time citations not range-checked"
+UNCHECKED = "sources/transcript.json missing: quotations cited by a time are not checked"
+QUOTE = "> “the interest you earned is added to the balance” (1:00)\n"
+TIMELESS = replaced(QUOTE, "> “Interest on the deposit only” (slide 1)\n", replaced(
+    "(slides 1-3, 0:00-2:58)", "(slides 1-3)", replaced("(slide 1, 0:30-2:00)", "(slide 1)", replaced(
+        "(slide 2, 2:00-2:58)", "(slide 2)"))))
+
+
+def slides_only(unit):
+    UnitPaths(unit).transcript.unlink()
+    edit_json(UnitPaths(unit).source, lambda s: s.update(kind="slides-only", acquisition="slides", duration=None))
+
+
+def after_the_text(line):
+    """The clean handout with ``line`` below the block Compound interest, on line 18."""
+    return replaced(QUOTE, line)
+
+
+def test_citation_outside_the_lecture(unit):
+    write_handout(unit, replaced("(slide 1, 0:30-2:00)", "(slide 40)"))
+    assert found(unit, "citations") == [("FAIL", ["line 9: slide 40 > 3"])]
+    write_handout(unit, after_the_text("| a | b |\n|--|--|\n| c | d (15:00) |\n"))
+    assert found(unit, "citations") == [("FAIL", ["line 20: 15:00 > duration 3:00"])]
+
+
+def test_each_citation_has_the_line_it_stands_in(unit):
+    write_handout(unit, replaced("interest on *interest*", "see (slide 7)", replaced(
+        "Take the higher one.", "Take $f(9:00)$ and (slides 2-8), (9:00).")))
+    assert found(unit, "citations") == [("FAIL", [
+        "line 7: slide 7 > 3", "line 24: slide 8 > 3", "line 24: 9:00 > duration 3:00"])]
+
+
+def test_quotations_are_checked(unit):
+    write_handout(unit, replaced("is added to the balance", "is taken from the balance"))
+    ((status, details),) = found(unit, "citations")
+    assert (status, len(details)) == ("FAIL", 1)
+    assert details[0].startswith("line 18: quote 'the interest you earned is taken") and NO_PLACE in details[0]
+
+    write_handout(unit, after_the_text("> “savers should compare effective rates” (0:10)\n"))
+    assert found(unit, "citations") == [("WARN", [
+        "line 18: quote 'savers should compare effective rates' is not at (0:10); found at 2:30"])]
+
+    row = "| “the interest you earned is taken from the balance” | (1:00) |\n"
+    write_handout(unit, after_the_text("| Words | Time |\n|--|--|\n" + row))
+    ((status, details),) = found(unit, "citations")
+    assert (status, len(details)) == ("FAIL", 1)
+    assert details[0].startswith("line 20: quote") and NO_PLACE in details[0]
+
+
+def test_a_quotation_in_a_cell_after_a_greater_sign(unit):
+    """The first cell's sign does not turn the row into a Markdown quotation."""
+    row = "| > 5% | “the interest you earned is added to the balance” | (1:00) |\n"
+    write_handout(unit, after_the_text("| Rate | Words | Time |\n|--|--|--|\n" + row))
+    assert found(unit, "citations") == [("PASS", [])]
+
+
+def test_a_side_note_without_a_source_takes_none(unit):
+    write_handout(unit, after_the_text("> A remark of four words\n!! exam “or even every day” (2:00)\n"))
+    assert found(unit, "citations") == [("PASS", [])]
+
+
+def test_slides_only_unit(unit):
+    slides_only(unit)
+    write_handout(unit, TIMELESS)
+    assert found(unit, "citations") == [("PASS", [])]
+    write_handout(unit, replaced("(slide 2)", "(slide 2, 2:00)", TIMELESS))
+    assert found(unit, "citations") == [("FAIL", ["line 20: time citation in a slides-only unit: (slide 2, 2:00)"])]
+
+
+def test_missing_transcript_and_duration_warn(unit, capsys):
+    UnitPaths(unit).transcript.unlink()
+    edit_json(UnitPaths(unit).plan, lambda p: p.update(duration_s=None))
+    edit_json(UnitPaths(unit).source, lambda s: s.update(duration=None))
+    assert found(unit, "citations") == [("WARN", [f"line 2: {UNKNOWN_LENGTH}", f"line 2: {UNCHECKED}"])]
+    assert validate(unit) == 0
+    capsys.readouterr()
+
+
+def test_without_a_transcript_times_and_slide_quotations_are_still_checked(unit):
+    UnitPaths(unit).transcript.unlink()
+    write_handout(unit, after_the_text(
+        "> “words that only the speaker said” (slide 1, 1:00)\n> “words that no slide holds” (slide 1)\n> Late (15:00)\n"))
+    (status, details), warning = found(unit, "citations")
+    assert (status, len(details)) == ("FAIL", 2)
+    assert details[0].startswith("line 19: quote 'words that no slide holds'")
+    assert details[1] == "line 20: 15:00 > duration 3:00"
+    assert warning == ("WARN", [f"line 2: {UNCHECKED}"])
+
+
+def test_handout_without_a_plan(unit):
+    UnitPaths(unit).plan.unlink()
+    assert found(unit, "citations") == [("PASS", [])]
+    write_handout(unit, replaced("(1:00)", "(15:00)"))
+    assert "line 18: 15:00 > duration 3:00" in found(unit, "citations")[0][1]
+
+
+# ---- figures (M7) -----------------------------------------------------------------------
+
+
+def svg(inside="", attributes="", head='width="9mm" height="9mm" viewBox="0 0 9 9"'):
+    return f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" {head} {attributes}>{inside}</svg>'
+
+
+def with_figure(unit, content, path="figures/f.svg"):
+    """Write ``content`` as the figure and a handout that shows it on line 18."""
+    if content is not None:
+        (unit / "figures").mkdir(exist_ok=True)
+        data = content if isinstance(content, bytes) else content.encode("utf-8")
+        (unit / "figures" / "f.svg").write_bytes(data)
+    write_handout(unit, after_the_text(f"![]({path})\n"))
+    return found(unit, "figures")
+
+
+PLAIN = "a figure is plain shapes and text"
+SIZE = "figure figures/f.svg needs width and height in mm and a viewBox on its <svg>"
+
+
+@pytest.mark.parametrize("content, message", [
+    (None, "figure figures/f.svg: no such file in the unit folder"),
+    ("<svg><g></svg>", "figure figures/f.svg: not well-formed XML (mismatched tag: line 1, column 10)"),
+    (svg("<text>\u00e9</text>").encode("latin-1"), "figure figures/f.svg: not well-formed XML (not UTF-8)"),
+    *[(content, f"figure figures/f.svg holds {what}; {PLAIN}") for what, content in [
+        ("<script>", svg("<script>1</script>")),
+        ("<script>", svg('<s:SCRIPT xmlns:s="http://www.w3.org/2000/svg"/>')),
+        ("<foreignobject>", svg("<g><foreignObject/></g>")),
+        ("<image>", svg('<image href="#a"/>')),
+        ("<style>", svg("<style>g{}</style>")),
+        ("<iframe>", svg("<iframe/>")),
+        ("onload=", svg(attributes='ONLOAD="x()"')),
+        ("href=", svg('<use xlink:href="https://example.org/a.svg"/>')),
+        ("href=", svg('<a href="java&#115;cript:x()"/>')),
+        ("src=", svg('<g SRC="a.png"/>')),
+        ("url(...)", svg('<g fill="url(https://example.org/x)"/>')),
+        ("url(...)", svg("<g fill=\"URL( 'https://example.org/x')\"/>")),
+        ("url(...)", svg('<g fill="url(#a) url(b.svg#c)"/>')),
+        ("url(...)", svg('<g fill="&#117;rl(&quot;b.svg&quot;)"/>')),
+        ("style=", svg(r'<g style="fill:u\72l(https://example.org/x)"/>')),
+        ("<!DOCTYPE>", '<!DOCTYPE svg [<!ENTITY a "b">]>' + svg()),
+        ("<!DOCTYPE>", "<!doctype svg>" + svg()),
+        ("<!ENTITY>", '<!ENTITY a "b">' + svg()),
+        ("onclick=", svg('<g onclick="x()"><script/></g>')),
+    ]],
+    (svg(head='width="9" height="9mm" viewBox="0 0 9 9"'), SIZE),
+    (svg(head='width="0mm" height="9mm" viewBox="0 0 9 9"'), SIZE),
+    (svg(head='width="9mm" height="-9mm" viewBox="0 0 9 9"'), SIZE),
+    (svg(head='width="9mm" viewBox="0 0 9 9"'), SIZE),
+    (svg(head='width="9mm" height="9mm"'), SIZE),
+    (svg(head='width="9mm" height="9mm" viewBox="0 0 9"'), SIZE),
+    ('<g width="9mm" height="9mm" viewBox="0 0 9 9"/>', SIZE),
+])
+def test_figure_problems(unit, content, message):
+    assert with_figure(unit, content) == [("FAIL", [f"line 18: {message}"])]
+
+
+@pytest.mark.parametrize("path, message", [
+    ("../out.svg", "use an .svg file inside the unit folder"),
+    ("../no.svg", "no such file in the unit folder"),
+    ("map.json", "use an .svg file inside the unit folder"),
+    ("figures", "no such file in the unit folder"),
+])
+def test_a_figure_is_an_svg_file_of_the_unit(unit, path, message):
+    (unit.parent / "out.svg").write_text(svg(), encoding="utf-8", newline="\n")
+    assert with_figure(unit, svg(), path) == [("FAIL", [f"line 18: figure {path}: {message}"])]
+
+
+def test_a_figure_with_an_absolute_path(unit):
+    (unit.parent / "in").mkdir()
+    path = unit.parent / "in" / "f.svg"
+    path.write_text(svg(), encoding="utf-8", newline="\n")
+    where = path.as_posix()
+    if any(c in where for c in " ()"):
+        pytest.skip("the temporary folder's path cannot stand in the markup")
+    assert with_figure(unit, svg(), where) == [
+        ("FAIL", [f"line 18: figure {where}: use an .svg file inside the unit folder"])]
+
+
+def test_a_figure_behind_a_symbolic_link(unit):
+    (unit.parent / "out.svg").write_text(svg(), encoding="utf-8", newline="\n")
+    try:
+        (unit / "link.svg").symlink_to(unit.parent / "out.svg")
+    except (OSError, NotImplementedError):
+        pytest.skip("this system makes no symbolic links here")
+    assert with_figure(unit, None, "link.svg") == [
+        ("FAIL", ["line 18: figure link.svg: use an .svg file inside the unit folder"])]
+
+
+def test_a_plain_figure_passes(unit):
+    inside = ("""<defs><linearGradient id="g"/></defs><g fill="url(#g)"/><g fill="url('#g')" stroke="var(--ink)"/>"""
+              '<use xlink:href="#g"/><text style="fill: var(--mute)" class="fm">\u00e9</text>')
+    assert with_figure(unit, "\ufeff" + svg(inside)) == [("PASS", [])]
+
+
+def test_a_figure_used_twice_is_reported_once(unit):
+    text = replaced("*interest*\n", "*interest*\near: ![](no.svg)\n", after_the_text("![](no.svg)\n"))
+    write_handout(unit, text)
+    assert found(unit, "figures") == [("FAIL", ["line 8: figure no.svg: no such file in the unit folder"])]

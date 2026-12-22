@@ -11,12 +11,13 @@ import json
 import re
 import unicodedata
 from bisect import bisect_right
+from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
 from .cards import load_cards, miss_rewritten, validate_cards
 from .checks import NOT_APPLIED, CheckResult
-from .citations import format_seconds, link_time_problems, link_times, parse, resolve, time_link_platform
+from .citations import Citation, format_seconds, link_time_problems, link_times, parse, resolve, time_link_platform
 from .conceptmap import load_map, validate_map
 from .items import load_items, validate_items
 from .notecheck import (
@@ -31,8 +32,8 @@ from .notecheck import (
     measure_note,
     strip_marker_sections,
 )
-from .plan import load_plan, read_json, read_text
-from .slides import PHOTO_COPY_RE, load_pages, max_label, page_words
+from .plan import Plan, load_plan, read_json, read_text
+from .slides import PHOTO_COPY_RE, Page, load_pages, max_label, page_words
 from .source import SourceInfo
 
 # verify removes code exactly as check_note and units() do.
@@ -214,14 +215,53 @@ def _error_detail(file_name: str, e: Exception) -> str:
     return message if message.startswith(file_name) else f"{file_name}: {message}"
 
 
+# ---------------------------------------------------------------- the lecture
+
+
+@dataclass(frozen=True)
+class LectureFacts:
+    """What a unit knows about its lecture, for checking the citations and quotations of a text."""
+
+    source: SourceInfo | None
+    transcript: Transcript | None
+    pages: list[Page]
+    slides_only: bool
+    duration: float | None  # in seconds; None when unknown, and in a slides-only unit
+
+
+def lecture_facts(unit: Path, plan: Plan | None) -> LectureFacts:
+    """Read source.json, transcript.json and pages.json, each of which may be missing.
+
+    The plan's duration comes before the source's; without a plan the source's is taken.
+    """
+    p = UnitPaths(unit)
+    source = SourceInfo.read(p.source) if p.source.exists() else None
+    transcript = Transcript.from_json(p.transcript) if p.transcript.exists() else None
+    slides_only = transcript is None and source is not None and source.kind == "slides-only"
+    if slides_only:
+        duration = None
+    elif plan is not None and plan.duration_s is not None:
+        duration = plan.duration_s
+    elif source is not None:
+        duration = source.duration
+    else:
+        duration = None
+    return LectureFacts(source, transcript, load_pages(unit), slides_only, duration)
+
+
 # ---------------------------------------------------------------- checks
+
+
+def time_in_slides_only(c: Citation) -> str:
+    """The problem of the time citation ``c`` in a unit without a recording."""
+    return f"time citation in a slides-only unit: {c.raw}"
 
 
 def _citation_problems(cits, pages, duration, transcript, slides_only) -> dict:
     details = resolve(cits, max_label(pages) if pages else None, duration)
     if transcript is None:
         if slides_only:
-            details += [f"time citation in a slides-only unit: {c.raw}" for c in cits if c.kind == "time"]
+            details += [time_in_slides_only(c) for c in cits if c.kind == "time"]
         else:
             details.append(MISSING_TRANSCRIPT)
     if details:
@@ -812,26 +852,15 @@ def run_verify(unit: Path) -> dict:
     p = UnitPaths(unit)
     plan = load_plan(p.plan)
     md = read_text(p.explanation, "explanation.md")
-    source = SourceInfo.read(p.source) if p.source.exists() else None
-    transcript = Transcript.from_json(p.transcript) if p.transcript.exists() else None
-    pages = load_pages(unit)
-
-    slides_only = transcript is None and source is not None and source.kind == "slides-only"
-    if slides_only:
-        duration = None
-    elif plan.duration_s is not None:
-        duration = plan.duration_s
-    elif source is not None:
-        duration = source.duration
-    else:
-        duration = None
+    facts = lecture_facts(unit, plan)
+    source, transcript, pages, duration = facts.source, facts.transcript, facts.pages, facts.duration
     lang = plan.note_language
     code_free, note_text = _code_and_math_free(md)
     cits = parse(code_free)
     sources = "\n".join([transcript.text() if transcript is not None else ""] + [page_words(pg) for pg in pages])
 
     checks = [
-        _check_citations(cits, pages, duration, transcript, slides_only, md, source, lang),
+        _check_citations(cits, pages, duration, transcript, facts.slides_only, md, source, lang),
         _check_coverage(cits, pages, md),
         _check_terms(note_text, sources, lang),
         _check_numbers(note_text, sources),

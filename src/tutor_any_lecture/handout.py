@@ -8,7 +8,9 @@ so whoever draws the pages never reads the file again.
 
 from __future__ import annotations
 
+import os
 import re
+import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,8 +20,12 @@ from . import citations, markup
 from .checks import CheckResult
 from .conceptmap import NODE_ID_RE, load_map, validate_map
 from .markup import DISPLAY_RE, FORMULA_RE, LINK_RE, Mark, Node, mask_formulas, numbered_lines
-from .plan import read_text
+from .notecheck import cited_quotes
+from .plan import load_plan, read_text
+from .slides import max_label
 from .unit import UnitPaths
+from .verify import (DURATION_UNKNOWN, MISSING_TRANSCRIPT, LectureFacts, _check_quote_source, lecture_facts,
+                     time_in_slides_only)
 
 HANDOUT = "handout.md"
 BLOCKS = ("definition", "theorem", "example", "algorithm", "proof")
@@ -817,6 +823,125 @@ def _check_map(doc: Handout, m: dict | None, unusable: list[Problem]) -> tuple[l
     return problems, warnings
 
 
+# ---- citations and quotations -----------------------------------------------------------
+
+
+def _check_citations(doc: Handout, facts: LectureFacts) -> tuple[list[Problem], list[Problem]]:
+    """Every citation against the lecture, then every quotation at the place it cites, field by field."""
+    problems, warnings = [], []
+    last_slide = max_label(facts.pages) if facts.pages else None
+    time_lines = []  # of the fields that cite a time
+    for texts in _fields(doc):
+        for text in texts:
+            for c in citations.parse(mask_formulas(text.raw)):
+                problems += [Problem(text.line, detail) for detail in citations.resolve([c], last_slide, facts.duration)]
+                if c.kind == "time":
+                    time_lines.append(text.line)
+                    if facts.slides_only:
+                        problems.append(Problem(text.line, time_in_slides_only(c)))
+    if time_lines and not facts.slides_only:
+        first = min(time_lines)
+        if facts.duration is None:
+            warnings.append(Problem(first, DURATION_UNKNOWN))
+        if facts.transcript is None:
+            warnings.append(Problem(first, f"{MISSING_TRANSCRIPT}: quotations cited by a time are not checked"))
+    for texts in _fields(doc):
+        # A quotation and its source often stand in two cells, so a table row is one text. A ">" at its
+        # start, as in the cell "> 5%", would make a Markdown quotation of the whole.
+        raw = " | ".join(text.raw for text in texts).lstrip("> ")
+        if not cited_quotes(raw):
+            continue
+        if facts.transcript is None and any(c.kind == "time" for c in citations.parse(raw)):
+            continue  # the words may be the speaker's
+        result = _check_quote_source(raw, facts.transcript, facts.pages, doc.lang)
+        found = [Problem(texts[0].line, detail) for detail in result.details]
+        if result.status == "FAIL":
+            problems += found
+        else:
+            warnings += found
+    return problems, warnings
+
+
+# ---- figures ----------------------------------------------------------------------------
+
+_DECLARATION_RE = re.compile(r"<!(DOCTYPE|ENTITY)", re.IGNORECASE)
+_REFUSED_ELEMENTS = frozenset({"script", "foreignobject", "image", "style", "iframe"})
+_URL_RE = re.compile(r"url\([\"'\s]*", re.IGNORECASE)
+_MM_RE = re.compile(r"([0-9]+(?:\.[0-9]*)?|\.[0-9]+)mm")  # applied with fullmatch
+_VIEW_BOX_NUMBER_RE = re.compile(r"[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?")  # with fullmatch
+
+
+def _local(name: str) -> str:
+    """An element's or attribute's name without its namespace, in lower case."""
+    return name.rpartition("}")[2].lower()
+
+
+def _refused_in(root: ET.Element) -> str | None:
+    """The first thing in document order that is more than shapes and text, as its message names it."""
+    for element in root.iter():
+        if _local(element.tag) in _REFUSED_ELEMENTS:
+            return f"<{_local(element.tag)}>"
+        for name, value in element.attrib.items():
+            local = _local(name)
+            if local.startswith("on") or local in ("href", "src") and not value.startswith("#"):
+                return f"{local}="
+            if any(value[m.end():m.end() + 1] != "#" for m in _URL_RE.finditer(value)):
+                return "url(...)"
+            if "\\" in value and not name.startswith("{"):  # CSS reads escapes there: u\72l( is url(
+                return f"{local}="
+    return None
+
+
+def _has_size(root: ET.Element) -> bool:
+    sizes = [_MM_RE.fullmatch(root.get(name, "").strip()) for name in ("width", "height")]
+    box = re.split(r"\s*,\s*|\s+", root.get("viewBox", "").strip())
+    return (_local(root.tag) == "svg" and all(size and float(size[1]) > 0 for size in sizes)
+            and len(box) == 4 and all(map(_VIEW_BOX_NUMBER_RE.fullmatch, box)))
+
+
+def _figure_problem(unit: Path, path: str) -> str | None:
+    """The first thing that is wrong with the figure at ``path``, or None."""
+    file = unit / path
+    if not os.path.isfile(file):
+        return f"figure {path}: no such file in the unit folder"
+    inside = unit.resolve() in file.resolve().parents
+    if Path(path).is_absolute() or not inside or file.suffix.lower() != ".svg":
+        return f"figure {path}: use an .svg file inside the unit folder"
+    try:
+        text = file.read_bytes().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return f"figure {path}: not well-formed XML (not UTF-8)"
+    refused = None
+    if declaration := _DECLARATION_RE.search(text):  # before parsing: an entity can hold anything
+        refused = f"<!{declaration[1].upper()}>"
+    else:
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError as e:
+            return f"figure {path}: not well-formed XML ({e})"
+        refused = _refused_in(root)
+    if refused:
+        return f"figure {path} holds {refused}; a figure is plain shapes and text"
+    return None if _has_size(root) else f"figure {path} needs width and height in mm and a viewBox on its <svg>"
+
+
+def _figure_lines(doc: Handout) -> dict[str, int]:
+    """Every figure of the maps and the pages by its path, with the first line that shows it."""
+    figures = [figure for section in doc.maps for group in section.figures.values() for figure in group]
+    for page in doc.pages:
+        for item in page.items:
+            figures += [part for part in (item.parts if isinstance(item, Block) else [item]) if isinstance(part, Figure)]
+    lines: dict[str, int] = {}
+    for figure in figures:
+        lines[figure.path] = min(figure.line, lines.get(figure.path, figure.line))
+    return lines
+
+
+def _check_figures(doc: Handout, unit: Path) -> tuple[list[Problem], list[Problem]]:
+    found = ((line, _figure_problem(unit, path)) for path, line in _figure_lines(doc).items())
+    return [Problem(line, text) for line, text in found if text], []
+
+
 # ---- the checks -------------------------------------------------------------------------
 
 
@@ -842,4 +967,7 @@ def validate_unit(unit: Path) -> list[CheckResult]:
     if text.strip():  # of an empty file nothing more can be said
         m, unusable = _read_map(paths.map)
         found["map"] = _check_map(doc, m, unusable)
+        plan = load_plan(paths.plan) if paths.plan.exists() else None
+        found["citations"] = _check_citations(doc, lecture_facts(paths.root, plan))
+        found["figures"] = _check_figures(doc, paths.root)
     return [entry for name, (problems, warnings) in found.items() for entry in _results(name, problems, warnings)]
