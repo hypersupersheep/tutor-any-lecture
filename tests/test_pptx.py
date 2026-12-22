@@ -552,12 +552,6 @@ def test_cli_slides_pptx_usage(tmp_path, capsys):
         assert main(argv) == 2, argv
         captured = capsys.readouterr()
         assert captured.err == cli._SLIDES_USAGE + "\n" and captured.out == ""
-    assert main(["slides", "--pptx", str(deck), "--unit", str(unit), "--images"]) == 2
-    captured = capsys.readouterr()
-    assert captured.err == (
-        "slides --images works with --pdf only: a .pptx gives its text and speaker notes, no page images\n"
-    )
-    assert captured.out == ""
     assert not unit.exists() and not a.exists() and not b.exists()
 
 

@@ -1,11 +1,18 @@
 """Pages of a slide PDF that hold a picture, or whose words stand only in one: found, drawn, named and given text."""
 
+import json
+from pathlib import Path
+
 import pdfplumber
 import pytest
+from PIL import Image
 
 from fixtures.make_pdf import make_pdf_from_streams
+from tutor_any_lecture.cli import main
 from tutor_any_lecture.pdfpage import read_page
 from tutor_any_lecture.pdfpictures import picture_pages
+from tutor_any_lecture.slides import Page, extract_pdf, load_pages
+from tutor_any_lecture.unit import UnitPaths
 
 T1 = "Compound interest grows on interest already paid"
 
@@ -120,3 +127,162 @@ def test_images_without_data_are_told_apart_by_their_names(tmp_path, monkeypatch
     pages = [scan(shade) for shade in range(1, 5)]
     # pdfplumber names an inline image after its place in memory: every one has another name.
     assert found_in(make_pdf_from_streams(tmp_path, pages)) == ([1, 2, 3, 4], [1, 2, 3, 4])
+
+
+# ---- P2 to P5. slides --pdf: the keys, the pictures, the printed object ----
+
+def deck_of(tmp_path):
+    """``T1``, a scan with two letters, a scan, ``T1``."""
+    return make_pdf_from_streams(tmp_path, [words(T1), page(scan(1), words("ii")), scan(2), words(T1)])
+
+
+def run(argv, capsys):
+    """(exit code, stdout, stderr) of one command."""
+    code = main([str(a) for a in argv])
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def run_pdf(pdf, unit, capsys, *extra):
+    return run(["slides", "--pdf", pdf, "--unit", unit, *extra], capsys)
+
+
+def stored_pages(unit):
+    return json.loads(UnitPaths(unit).pages.read_text(encoding="utf-8"))
+
+
+def slides_dir(unit):
+    return UnitPaths(unit).pages.parent
+
+
+def pictures_in(unit):
+    return sorted(p.name for p in slides_dir(unit).glob("*.png"))
+
+
+def test_pages_json_says_which_pages_are_pictures(tmp_path):
+    unit = tmp_path / "unit"
+    pages = extract_pdf(deck_of(tmp_path), unit)
+    entries = stored_pages(unit)
+    assert entries[0] == {"n": 1, "label": None, "text": T1, "image": "page-001.png"}
+    assert entries[1] == {
+        "n": 2, "label": None, "text": "ii", "image": "page-002.png", "has_picture": True, "words_in_picture": True}
+    assert load_pages(unit) == pages
+
+    def store(entry):
+        UnitPaths(unit).pages.write_text(json.dumps([entry]) + "\n", encoding="utf-8", newline="\n")
+
+    old = {"n": 1, "label": None, "text": "a", "image": None}
+    for entry in (old, {**old, "has_picture": None, "words_in_picture": None},
+                  {**old, "has_picture": False, "words_in_picture": False}):
+        store(entry)
+        assert load_pages(unit) == [Page(1, None, "a")]
+    for key in ("has_picture", "words_in_picture"):
+        for bad, shown in (("yes", "'yes'"), (1, "1"), (0, "0")):
+            store({**old, key: bad})
+            with pytest.raises(ValueError) as caught:
+                load_pages(unit)
+            assert str(caught.value) == f"pages.json: entry 0: {key} must be true, false or null, got {shown}"
+
+
+def test_every_page_has_a_picture(tmp_path):
+    for name, size, shorter in (("wide", (640, 360), 1125), ("high", (595, 842), 1413)):
+        unit = tmp_path / name
+        pdf = make_pdf_from_streams(tmp_path, [words(T1)], f"{name}.pdf", size)
+        assert [p.image for p in extract_pdf(pdf, unit)] == ["page-001.png"]
+        with Image.open(slides_dir(unit) / "page-001.png") as picture:
+            assert picture.format == "PNG"
+            assert max(picture.size) in (2000, 2001) and abs(min(picture.size) - shorter) <= 2
+            assert (picture.width > picture.height) == (name == "wide")
+
+    unit = tmp_path / "课程 资料" / "第1周"
+    extract_pdf(make_pdf_from_streams(tmp_path, [words(T1), scan(1)], "two.pdf"), unit)
+    mine = slides_dir(unit) / "mine.png"
+    mine.write_bytes(b"mine")
+    assert pictures_in(unit) == ["mine.png", "page-001.png", "page-002.png"]
+    extract_pdf(make_pdf_from_streams(tmp_path, [words(T1)], "one.pdf"), unit)
+    assert pictures_in(unit) == ["mine.png", "page-001.png"] and mine.read_bytes() == b"mine"
+
+
+def test_the_images_flag_is_gone(tmp_path):
+    unit = tmp_path / "unit"
+    with pytest.raises(SystemExit) as caught:
+        main(["slides", "--pdf", str(deck_of(tmp_path)), "--unit", str(unit), "--images"])
+    assert caught.value.code == 2
+    assert not unit.exists()
+
+
+def break_drawing(monkeypatch, *numbers):
+    """Make the pages ``numbers`` of any PDF fail when they are drawn."""
+    draw = pdfplumber.page.Page.to_image
+
+    def broken(self, *args, **kwargs):
+        if self.page_number in numbers:
+            raise RuntimeError("renderer crashed")
+        return draw(self, *args, **kwargs)
+
+    monkeypatch.setattr(pdfplumber.page.Page, "to_image", broken)
+
+
+def test_a_page_that_cannot_be_drawn_keeps_its_text(tmp_path, monkeypatch, capsys):
+    unit = tmp_path / "unit"
+    three = make_pdf_from_streams(tmp_path, [words("one"), words("two"), words("three")])
+    with monkeypatch.context() as patch:
+        break_drawing(patch, 2)
+        code, out, err = run_pdf(three, unit, capsys)
+    assert code == 0 and json.loads(out)["status"] == "ok"
+    assert err == "page 2 of slides.pdf could not be drawn: its text is kept, its picture is missing\n"
+    assert [(e["text"], e["image"]) for e in stored_pages(unit)] == [
+        ("one", "page-001.png"), ("two", None), ("three", "page-003.png")]
+    assert pictures_in(unit) == ["page-001.png", "page-003.png"]
+
+    four = make_pdf_from_streams(tmp_path, [words("one"), words("two"), words("three"), words("four")])
+    with monkeypatch.context() as patch:
+        break_drawing(patch, 1, 2, 4)
+        code, out, err = run_pdf(four, tmp_path / "four", capsys)
+    assert code == 0
+    assert err == ("pages 1-2, 4 of slides.pdf could not be drawn: "
+                   "their text is kept, their pictures are missing\n")
+
+    blocked = tmp_path / "blocked"
+    (slides_dir(blocked) / "page-001.png").mkdir(parents=True)
+    code, out, err = run_pdf(three, blocked, capsys)
+    assert code == 1 and err == "" and len(out.splitlines()) == 1
+    assert json.loads(out)["status"] == "error"
+    assert not UnitPaths(blocked).pages.exists()
+
+
+GIVE_TEXT = (
+    "look at page-NNN.png of each page in words_in_picture and give it the text you read with slides text, "
+    "or, if you cannot view images, tell the learner which pages you could not read"
+)
+
+
+def test_the_object_says_which_pages_to_read(tmp_path, capsys):
+    unit = tmp_path / "unit"
+    code, out, err = run_pdf(deck_of(tmp_path), unit, capsys)
+    assert code == 0 and err == "" and len(out.splitlines()) == 1
+    assert json.loads(out) == {
+        "status": "ok", "pages": 4, "labelled": 0, "has_picture": [2, 3], "words_in_picture": [2, 3],
+        "pictures": str(slides_dir(unit)), "path": str(UnitPaths(unit).pages),
+        "warning": "2 of 4 pages have their words only inside a picture, so their text is missing here: " + GIVE_TEXT,
+    }
+    one = make_pdf_from_streams(tmp_path, [words(T1), scan(1), words(T1)], "one.pdf")
+    printed = json.loads(run_pdf(one, tmp_path / "one", capsys)[1])
+    assert printed["warning"] == (
+        "1 of 3 pages has its words only inside a picture, so its text is missing here: " + GIVE_TEXT)
+
+
+# ---- D1. the documents ----
+
+SKILL_DIR = Path("skills/tutor-any-lecture")
+
+
+def read(path):
+    return Path(path).read_text(encoding="utf-8")
+
+
+def test_no_document_names_the_images_flag():
+    files = [*Path("skills").rglob("*.md"), Path("README.md"), Path("README.zh-CN.md"), Path("CHANGELOG.md"),
+             *Path("src").rglob("*.py")]
+    assert SKILL_DIR / "SKILL.md" in files and len(files) > 60
+    assert [path.as_posix() for path in files if "--images" in read(path)] == []

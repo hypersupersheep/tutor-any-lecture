@@ -2,7 +2,7 @@ Adapter: Moodle. Documentation only: slides and other files on a Moodle course p
 
 ## Platform
 
-Moodle, a learning platform where courses post slides, notes and exercise sheets, and link lecture recordings. This adapter only hands files to `tutor-any-lecture slides --pdf F --unit DIR [--images]`, or a `.pptx` deck to `tutor-any-lecture slides --pptx F --unit DIR` (when the course posts both, use the PDF), then `tutor-any-lecture slides suspects --unit DIR`. Recordings linked from Moodle go through the [panopto](panopto.md) adapter.
+Moodle, a learning platform where courses post slides, notes and exercise sheets, and link lecture recordings. This adapter only hands files to `tutor-any-lecture slides --pdf F --unit DIR`, or a `.pptx` deck to `tutor-any-lecture slides --pptx F --unit DIR` (when the course posts both, use the PDF), then `tutor-any-lecture slides suspects --unit DIR`. Recordings linked from Moodle go through the [panopto](panopto.md) adapter.
 
 ## URL patterns
 

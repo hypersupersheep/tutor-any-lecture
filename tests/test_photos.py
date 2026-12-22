@@ -226,7 +226,6 @@ def test_cli_slides_photos_usage(tmp_path, capsys):
         ["slides", "--photos", *given],
         ["slides", "--photos", *given, "--pdf", pdf, "--unit", unit],
         ["slides", "--photos", *given, "--pptx", deck, "--unit", unit],
-        ["slides", "--photos", *given, "--images", "--unit", unit],
         ["slides", "--pdf", pdf, "--unit", unit, "--force"],
     ):
         code, out, err = run(argv, capsys)

@@ -18,6 +18,7 @@ from .office import OfficePackage, child, children, local_name, namespace, names
 from .omml import to_latex
 from .pagenumbers import number_every_page, printed_numbers
 from .pdfpage import FOOTER_RE, PageText, read_page
+from .pdfpictures import picture_pages
 from .plan import read_json
 from .source import SLIDE_PHOTO_SUFFIXES, SourceInfo, add_slide_digest, set_slide_digests, sha256_file
 from .textstats import cjk_runs, cjk_script
@@ -37,6 +38,9 @@ class Page:
     formulas: int | None = None
     # On a .pptx slide, what ``text`` leaves out: {"pictures": P, "charts": C, "objects": O}; None: nothing, or not known.
     unread: dict | None = None
+    has_picture: bool | None = None  # True: a PDF page with a picture, a drawing or a chart; None: none found
+    # True: a PDF page whose words stand only in a picture, and to which nobody has given its text yet.
+    words_in_picture: bool | None = None
 
 
 def _last_nonempty_line(text: str) -> str | None:
@@ -72,12 +76,35 @@ def _page_labels(read: list[PageText]) -> list[str | None]:
     return labels
 
 
-def extract_pdf(pdf: Path, unit: Path, images: bool = False) -> list[Page]:
-    """Read every page of ``pdf`` into the unit's pages.json (and page images when asked).
+# The picture of a PDF page in sources/slides/, as ``extract_pdf`` names it.
+PAGE_PICTURE_RE = re.compile(r"page-[0-9]{3,}\.png")
+# The longest side, in pixels, of a picture an agent is asked to read.
+_LONGEST_SIDE = 2000
+
+
+def _draw_page(page) -> bytes | None:
+    """The picture of a pdfplumber page as a PNG, 2000 px on its longer side; ``None`` when it cannot be drawn."""
+    side = "width" if page.width >= page.height else "height"
+    out = io.BytesIO()
+    # Drawing (pypdfium2) and encoding (Pillow) raise many unrelated types, as opening a PDF does.
+    try:
+        page.to_image(**{side: _LONGEST_SIDE}, antialias=True).save(out)
+    except Exception:
+        return None
+    return out.getvalue()
+
+
+def extract_pdf(pdf: Path, unit: Path) -> list[Page]:
+    """Read every page of ``pdf`` into the unit's pages.json and save a picture of each.
 
     ``pdfpage.read_page`` reads a page: a line printed twice once, turned text in its own
     direction, a handout with several slides a page slide by slide. One entry per page of the PDF,
-    its ``label`` the number printed on the page (``_page_labels``).
+    its ``label`` the number printed on the page (``_page_labels``). ``has_picture`` and
+    ``words_in_picture`` come from ``pdfpictures.picture_pages``.
+
+    The picture of page n is ``sources/slides/page-<n:03d>.png``; those of an earlier run go
+    first, other files stay. A page that cannot be drawn keeps its text, and its ``image`` is
+    ``None``.
 
     The PDF is opened and its text read before anything is created in the unit, so an
     unreadable file (not a PDF, damaged, encrypted) raises ``AcquireError`` and writes nothing.
@@ -106,37 +133,40 @@ def extract_pdf(pdf: Path, unit: Path, images: bool = False) -> list[Page]:
     with doc:
         try:
             read = [read_page(page) for page in doc.pages]
+            with_picture, wordless = map(set, picture_pages(doc.pages, [found.text for found in read]))
         except Exception as e:
             raise AcquireError(f"{pdf.name} is not a readable PDF") from e
 
         paths = UnitPaths(unit).ensure()
         slides_dir = paths.pages.parent
-        slides_dir.mkdir(exist_ok=True)  # before the first page image or pages.json
+        slides_dir.mkdir(exist_ok=True)  # before the first picture or pages.json
+        for old in slides_dir.iterdir():
+            if PAGE_PICTURE_RE.fullmatch(old.name) and old.is_file():
+                old.unlink()
         pages: list[Page] = []
         for n, (page, found, label) in enumerate(zip(doc.pages, read, _page_labels(read)), start=1):
-            image = None
-            if images:
+            picture, image = _draw_page(page), None
+            if picture is not None:
                 image = f"page-{n:03d}.png"
-                # Rendering (pypdfium2 and Pillow) raises many unrelated types, as opening does.
-                try:
-                    page.to_image(resolution=110).save(slides_dir / image)
-                except Exception as e:
-                    raise AcquireError(f"could not render page {n} of {pdf.name}") from e
-            pages.append(Page(n, label, found.text, image))
+                (slides_dir / image).write_bytes(picture)
+            pages.append(Page(
+                n, label, found.text, image,
+                has_picture=n in with_picture or None, words_in_picture=n in wordless or None,
+            ))
 
     write_pages(paths.pages, pages)
     _record_deck(paths, pdf, {"pdfplumber": importlib.metadata.version("pdfplumber")})
     return pages
 
 
-# Keys left out of a pages.json entry when they are None, so a PDF's entries keep their four keys.
-_OMITTED_WHEN_NONE = ("notes", "time", "formulas", "unread")
+# Keys left out of a pages.json entry when they are None, so a plain page's entry keeps its four keys.
+_OMITTED_WHEN_NONE = ("notes", "time", "formulas", "unread", "has_picture", "words_in_picture")
 
 
 def write_pages(path: Path, pages: list[Page]) -> None:
     """Write ``pages`` to the pages.json at ``path``, creating its folder.
 
-    ``notes``, ``time``, ``formulas`` and ``unread`` are written only where they are not ``None``.
+    The keys in ``_OMITTED_WHEN_NONE`` are written only where they are not ``None``.
     Every writer of pages.json goes through this function.
     """
     path = Path(path)
@@ -530,8 +560,6 @@ def extract_pptx(pptx: Path, unit: Path) -> list[Page]:
 
 # The copy of a photo of a slide in sources/slides/, as ``extract_photos`` names it.
 PHOTO_COPY_RE = re.compile(r"photo-[0-9]{3,}\.(?:jpg|png)")
-# The longest side, in pixels, of a copy an agent is asked to read.
-_LONGEST_SIDE = 2000
 # EXIF orientations 2 to 8 mean the camera stored the picture mirrored or turned.
 _ORIENTATION_TAG = 0x0112
 # Pillow reads a JPEG that holds more than one image (a phone's HDR gain map) as MPO.
@@ -762,8 +790,12 @@ def _page(d, k: int) -> Page:
         and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in unread.values())
     ):
         raise ValueError(f"{where}: unread must be an object of counts or null, got {unread!r}")
+    for key in ("has_picture", "words_in_picture"):
+        if not isinstance(d.get(key), (bool, type(None))):
+            raise ValueError(f"{where}: {key} must be true, false or null, got {d[key]!r}")
     return Page(
-        d["n"], d["label"], d["text"], d.get("image"), d.get("notes"), time=time, formulas=formulas, unread=unread
+        d["n"], d["label"], d["text"], d.get("image"), d.get("notes"), time=time, formulas=formulas, unread=unread,
+        has_picture=d.get("has_picture") or None, words_in_picture=d.get("words_in_picture") or None,
     )
 
 
@@ -781,6 +813,17 @@ def page_words(page: Page) -> str:
     if not page.formulas:
         return page.text
     return _FORMULA_RE.sub(" ", page.text).replace("\\$", "$")
+
+
+def page_ranges(numbers) -> str:
+    """Page numbers, ascending, as text: ``1-2, 4`` for 1, 2 and 4."""
+    runs: list[list[int]] = []
+    for n in numbers:
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return ", ".join(str(first) if first == last else f"{first}-{last}" for first, last in runs)
 
 
 def max_label(pages: list[Page]) -> int:

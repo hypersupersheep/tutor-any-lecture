@@ -62,10 +62,11 @@ def test_slide_terms_cut_at_term_boundary():
 def test_pages_json_roundtrip(tmp_path):
     assert load_pages(tmp_path) == []
     pages = extract_pdf(make_pdf(tmp_path, ["Compound interest\n1/2", "Summary"]), tmp_path)
-    assert pages == [Page(1, "1", "Compound interest\n1/2"), Page(2, None, "Summary")]
+    assert pages == [
+        Page(1, "1", "Compound interest\n1/2", "page-001.png"), Page(2, None, "Summary", "page-002.png")]
     assert load_pages(tmp_path) == pages
     stored = json.loads(UnitPaths(tmp_path).pages.read_text(encoding="utf-8"))
-    assert stored[1] == {"n": 2, "label": None, "text": "Summary", "image": None}
+    assert stored[1] == {"n": 2, "label": None, "text": "Summary", "image": "page-002.png"}
 
 
 def test_pages_carry_an_optional_time(tmp_path):
@@ -132,19 +133,13 @@ def test_pdf_digest_is_added_to_an_existing_source(tmp_path):
     assert after["inputs_sha256"] == {"lecture.vtt": sha256_file(vtt), "deck2.pdf": sha256_file(other)}
 
 
-def test_images_written(tmp_path):
-    pages = extract_pdf(make_pdf(tmp_path, ["a", "b"]), tmp_path, images=True)
-    assert [p.image for p in pages] == ["page-001.png", "page-002.png"]
-    slides_dir = UnitPaths(tmp_path).pages.parent
-    assert all((slides_dir / p.image).stat().st_size > 0 for p in pages)
-
-
 def test_cli_slides_pdf(tmp_path, capsys):
     pdf = make_pdf(tmp_path, ["Compound interest\n1/3", "Discounting\n2/3", "Summary"])
     unit = tmp_path / "unit"
     assert main(["slides", "--pdf", str(pdf), "--unit", str(unit)]) == 0
     assert json.loads(capsys.readouterr().out) == {
-        "status": "ok", "pages": 3, "labelled": 2, "path": str(UnitPaths(unit).pages),
+        "status": "ok", "pages": 3, "labelled": 2, "has_picture": [], "words_in_picture": [],
+        "pictures": str(UnitPaths(unit).pages.parent), "path": str(UnitPaths(unit).pages),
     }
     assert [p.label for p in load_pages(unit)] == ["1", "2", None]
 
@@ -224,21 +219,6 @@ def test_cli_slides_pdf_with_suspects_is_usage(tmp_path, capsys):
     assert not a.exists()
     assert sorted(p.relative_to(b) for p in b.rglob("*")) == before
     assert not UnitPaths(b).suspects.exists()
-
-
-def test_render_failure_is_acquire_error(monkeypatch, tmp_path):
-    import pdfplumber.page
-
-    def broken_render(self, *args, **kwargs):
-        raise OSError("renderer crashed")
-
-    monkeypatch.setattr(pdfplumber.page.Page, "to_image", broken_render)
-    pdf = make_pdf(tmp_path, ["a", "b"])
-    with pytest.raises(AcquireError) as exc:
-        extract_pdf(pdf, tmp_path / "unit", images=True)
-    assert str(exc.value).startswith("could not render page 1 of")
-    assert str(exc.value) == "could not render page 1 of slides.pdf"
-    assert isinstance(exc.value.__cause__, OSError)
 
 
 def test_cjk_slide_terms_are_runs_between_punctuation():

@@ -295,7 +295,7 @@ def _cmd_transcribe(args) -> int:
 
 
 _SLIDES_USAGE = (
-    "usage: tutor-any-lecture slides --pdf F --unit DIR [--images]"
+    "usage: tutor-any-lecture slides --pdf F --unit DIR"
     " | tutor-any-lecture slides --pptx F --unit DIR"
     " | tutor-any-lecture slides --photos <photo files> --unit DIR [--force]"
     " | tutor-any-lecture slides text --unit DIR --page N --file F [--time S] [--force]"
@@ -325,20 +325,36 @@ def _input_error(call, needs_force=False):
         return None, EXIT_FAIL
 
 
+def _not_drawn_line(numbers: list[int], name: str) -> str:
+    """The stderr line for the pages of the PDF ``name`` that have no picture."""
+    from .slides import page_ranges
+
+    if len(numbers) == 1:
+        return f"page {numbers[0]} of {name} could not be drawn: its text is kept, its picture is missing"
+    return (f"pages {page_ranges(numbers)} of {name} could not be drawn: "
+            "their text is kept, their pictures are missing")
+
+
+def _words_in_picture_warning(count: int, total: int) -> str:
+    """What to do about ``count`` pages whose words stand only in a picture: for the agent, not the learner."""
+    has, its = ("has", "its") if count == 1 else ("have", "their")
+    return (
+        f"{count} of {total} pages {has} {its} words only inside a picture, so {its} text is missing here: "
+        "look at page-NNN.png of each page in words_in_picture and give it the text you read with slides text, "
+        "or, if you cannot view images, tell the learner which pages you could not read"
+    )
+
+
 def _cmd_slides(args) -> int:
     if args.photos is not None:
-        # Photos and a unit; no deck, and no page images: the photos are the images.
-        if args.unit is None or args.pdf is not None or args.pptx is not None or args.images:
+        # Photos and a unit; no deck.
+        if args.unit is None or args.pdf is not None or args.pptx is not None:
             print(_SLIDES_USAGE, file=sys.stderr)
             return EXIT_USAGE
         return _slides_photos(args)
     # Exactly one deck (--pdf or --pptx) and a unit; --force belongs to --photos.
     if args.unit is None or (args.pdf is None) == (args.pptx is None) or args.force:
         print(_SLIDES_USAGE, file=sys.stderr)
-        return EXIT_USAGE
-    if args.pptx is not None and args.images:
-        print("slides --images works with --pdf only: a .pptx gives its text and speaker notes, no page images",
-              file=sys.stderr)
         return EXIT_USAGE
     flag, deck = ("--pdf", Path(args.pdf)) if args.pdf is not None else ("--pptx", Path(args.pptx))
     if deck.suffix.lower() != _SLIDE_FLAGS[flag]:
@@ -366,11 +382,25 @@ def _cmd_slides(args) -> int:
             "path": path,
         })
         return EXIT_OK
-    pages, failed = _input_error(lambda: extract_pdf(deck, Path(args.unit), images=args.images))
+    pages, failed = _input_error(lambda: extract_pdf(deck, Path(args.unit)))
     if failed is not None:
         return failed
-    labelled = sum(1 for p in pages if p.label is not None)
-    _print_json({"status": "ok", "pages": len(pages), "labelled": labelled, "path": path})
+    not_drawn = [p.n for p in pages if p.image is None]
+    if not_drawn:
+        print(_not_drawn_line(not_drawn, deck.name), file=sys.stderr)
+    wordless = [p.n for p in pages if p.words_in_picture]
+    printed = {
+        "status": "ok",
+        "pages": len(pages),
+        "labelled": sum(1 for p in pages if p.label is not None),
+        "has_picture": [p.n for p in pages if p.has_picture],
+        "words_in_picture": wordless,
+        "pictures": str(UnitPaths(args.unit).pages.parent),
+        "path": path,
+    }
+    if wordless:
+        printed["warning"] = _words_in_picture_warning(len(wordless), len(pages))
+    _print_json(printed)
     return EXIT_OK
 
 
@@ -845,13 +875,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="read a slide PDF (--pdf), a PowerPoint deck (--pptx) or three or more photos of slides (--photos) "
         "into the unit, or flag ASR suspects",
     )
-    slides.add_argument("--pdf", type=_path, default=None, help="the slide PDF")
+    slides.add_argument("--pdf", type=_path, default=None,
+                        help="the slide PDF: saves its text and a picture of every page, and names the pages "
+                        "that hold a picture or have their words only in one")
     slides.add_argument("--pptx", type=_path, default=None,
                         help="the slide deck as a .pptx file: text and speaker notes, no images")
     slides.add_argument("--photos", type=_path, nargs="+", default=None, metavar="PHOTO",
                         help="three or more photos of slides (.jpg, .jpeg, .png), one page each in file-name order")
     slides.add_argument("--unit", type=_path, default=None, help="the unit folder")
-    slides.add_argument("--images", action="store_true", help="also save one PNG per page")
     slides.add_argument("--force", action="store_true",
                         help="with --photos: replace pages whose text was already given")
     slides.set_defaults(func=_cmd_slides)
