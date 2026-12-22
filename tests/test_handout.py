@@ -1,7 +1,13 @@
 """The handout: reading handout.md, and the checks of handout validate. No test here starts a browser."""
+import json
+import shutil
+
 import pytest
 
+from conftest import fx
 from tutor_any_lecture import handout, markup
+from tutor_any_lecture.cli import main
+from tutor_any_lecture.unit import UnitPaths
 
 HEAD = "@label Lecture 2\n# Sets (slides 1-9)\n## A page (slides 1-9)\n"  # what follows stands from line 4 on
 
@@ -314,3 +320,215 @@ def test_inline_problems_of_a_side_note():
 def test_an_id_on_two_blocks():
     block = "::: definition A {#x}\nText.\n:::\n"
     assert problems(HEAD + block + block) == ["line 7: #x names two blocks; the first stands at line 4"]
+
+
+# ---- the command and the map (M4, M5) ---------------------------------------------------
+
+CLEAN = """@label Lecture 1
+# Savings (slides 1-3, 0:00-2:58)
+
+@map
+simple  compound  frequency
+.       quoted    ear
+compound: interest on *interest*
+
+## Interest on interest (slide 1, 0:30-2:00)
+
+::: definition Simple interest {#simple}
+Interest is paid on the deposit only.
+:::
+
+::: definition Compound interest {#compound}
+Interest is paid on the balance: $B_{n+1}=(1+r)B_n$.
+:::
+> “the interest you earned is added to the balance” (1:00)
+
+## Frequency (slide 2, 2:00-2:58)
+
+::: algorithm Comparing two accounts {#frequency #ear #quoted}
+1. Compute both effective annual rates.
+1. Take the higher one.
+:::
+"""
+GRID = "simple  compound  frequency\n.       quoted    ear\n"
+NAMES = ["markup", "map", "citations", "figures", "characters", "limits"]
+
+
+def write_handout(unit, text):
+    UnitPaths(unit).handout.write_text(text, encoding="utf-8", newline="\n")
+
+
+def edit_json(path, change):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    change(data)
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8", newline="\n")
+
+
+@pytest.fixture
+def unit(tmp_path):
+    """The unit ``ok`` with the clean handout."""
+    folder = tmp_path / "课程 资料"
+    shutil.copytree(fx("units", "ok"), folder)
+    write_handout(folder, CLEAN)
+    return folder
+
+
+def replaced(old, new, text=CLEAN):
+    assert old in text
+    return text.replace(old, new, 1)
+
+
+def found(unit, name):
+    """(status, details) of each entry of the check ``name``."""
+    return [(r.status, r.details) for r in handout.validate_unit(unit) if r.name == name]
+
+
+def validate(unit):
+    return main(["handout", "validate", "--unit", str(unit)])
+
+
+def test_a_clean_handout_passes(unit, capsys):
+    assert [(r.name, r.status, r.details) for r in handout.validate_unit(unit)] == [(name, "PASS", []) for name in NAMES]
+    before = UnitPaths(unit).map.read_bytes()
+    assert validate(unit) == 0
+    assert capsys.readouterr().out.splitlines() == [f"PASS {name}" for name in NAMES]
+    assert UnitPaths(unit).map.read_bytes() == before
+
+
+CORNER = "the top left corner of the map is empty; reading starts there, so put the first node of the main line in it"
+
+
+def test_validate_prints_problems_and_warnings_apart(unit, capsys):
+    write_handout(unit, replaced(GRID, ".  compound  frequency\nsimple  quoted  .\n"))
+    assert validate(unit) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1:5] == ["FAIL map", "  line 4: node ear is not placed in the grid", "WARN map", f"  line 4: {CORNER}"]
+    write_handout(unit, replaced(GRID, ".  compound  frequency\nsimple  quoted  ear\n"))
+    assert validate(unit) == 0
+    assert capsys.readouterr().out.splitlines()[1:3] == ["WARN map", f"  line 4: {CORNER}"]
+
+
+def test_validate_without_a_handout(unit, capsys):
+    UnitPaths(unit).handout.unlink()
+    assert validate(unit) == 1
+    out, err = capsys.readouterr()
+    assert (out, err) == ("", f"handout.md: not found in {unit}\n")
+
+
+def test_validate_a_handout_that_is_not_utf8(unit, capsys):
+    UnitPaths(unit).handout.write_bytes("# Caf\u00e9".encode("latin-1"))
+    assert validate(unit) == 1
+    assert capsys.readouterr() == ("", "handout.md: not valid UTF-8\n")
+
+
+def test_an_empty_handout_has_one_problem(unit):
+    write_handout(unit, "\n")
+    results = handout.validate_unit(unit)
+    assert [(r.name, r.status, r.details) for r in results if r.details] == [("markup", "FAIL", ["the file is empty"])]
+    assert [r.name for r in results] == NAMES
+
+
+def add_edge(a, b, verb="is"):
+    return lambda m: m["edges"].append({"from": a, "to": b, "verb": verb})
+
+
+def two_views(m):
+    """Views left and right that share simple and compound, and with them an edge from a node to itself."""
+    add_edge("simple", "simple")(m)
+    m["views"] = [{"id": "left", "nodes": ["simple", "compound", "frequency"]},
+                  {"id": "right", "nodes": ["simple", "compound", "frequency", "ear", "quoted"]}]
+
+
+START = "start from this one, a row to a line, and move the nodes: simple  compound  frequency  ear / quoted"
+NO_BLOCK = "has no block in the handout; add {#ear} to the block that explains it"
+SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="9mm" height="9mm" viewBox="0 0 9 9"/>'
+
+
+@pytest.mark.parametrize("old, new, change, expected", [
+    ("ear\n", "ear  zz\n", None, ["line 6: zz is not a node of map.json"]),
+    ("ear\n", "ear  simple\n", None, ["line 6: node simple is placed twice"]),
+    ("    ear\n", "\n", None, ["line 4: node ear is not placed in the grid"]),
+    ("@map\n", "@map left\n",
+     lambda m: m.update(views=[{"id": "left", "nodes": ["simple", "compound", "frequency", "ear"]},
+                               {"id": "rest", "nodes": ["quoted"]}]),
+     ["line 1: no grid for @map rest; start from this one, a row to a line, and move the nodes: quoted",
+      "line 6: node quoted is not in view left"]),
+    (GRID, "", None, [f"line 4: no grid for @map; {START}"]),
+    ("@map\n" + GRID + "compound: interest on *interest*\n", "", None, [f"line 1: no grid for @map; {START}"]),
+    ("ear\n", "ear  .  .  .\n", None, ["line 4: the grid has 6 columns and 2 rows; 5 and 6 are the limits"]),
+    ("ear\n", "ear\n" + ".\n" * 5, None, ["line 4: the grid has 3 columns and 7 rows; 5 and 6 are the limits"]),
+    ("*interest*\n", "*interest*\ncompound: two\ncompound: three\n", None,
+     ["line 9: node compound has 3 detail lines; two is the limit"]),
+    ("*interest*\n", "*interest*\near: ![](a.svg)\near: ![](a.svg)\n", None,
+     ["line 9: node ear has 2 figures; one is the limit"]),
+    ("*interest*\n", "*interest*\nzz: one\nzz: ![](a.svg)\n", None, ["line 8: zz is not a node of map.json"]),
+    (" #ear", "", None, [f"line 4: node ear {NO_BLOCK}"]),
+    ("", "", add_edge("ear", "ear"), ["map.json: edge ear -> ear joins a node to itself"]),
+    ("", "", add_edge("simple", "compound"),
+     ["map.json: compound -> simple and simple -> compound: keep one edge and put both relations in its verb"]),
+    ("@map\n", "@map foo\n", None, ["line 4: @map foo: map.json has no view of that name"]),
+    ("", "", two_views, ["map.json: edge simple -> simple joins a node to itself",
+                         "line 4: map.json has views; write one grid for each: @map VIEW"]),
+    ("@map\n" + GRID, "@map left\nsimple  compound  frequency\n@map right\n" + GRID, two_views,
+     ["map.json: edge simple -> simple joins a node to itself"]),
+    ("@map\n" + GRID, "@map left\nsimple  compound  frequency\n@map right\n" + GRID,
+     lambda m: m.update(views=[{"id": "left", "nodes": ["simple"]}]),
+     ["map.json: orphans: compound", "map.json: orphans: frequency", "map.json: orphans: ear", "map.json: orphans: quoted"]),
+    ("", "", lambda m: m.update(edges=None), ["map.json: schema: edges is missing or not a list"]),
+])
+def test_map_problems(unit, old, new, change, expected):
+    (unit / "a.svg").write_text(SVG, encoding="utf-8", newline="\n")
+    write_handout(unit, replaced(old, new))
+    if change:
+        edit_json(UnitPaths(unit).map, change)
+    assert found(unit, "map") == [("FAIL", expected)]
+
+
+def test_two_sections_place_a_node_without_a_block(unit):
+    """The node is named once, at the first section that places it."""
+    edit_json(UnitPaths(unit).map, lambda m: (two_views(m), m["edges"].pop()))
+    text = replaced("@map\n" + GRID, "@map left\nsimple  compound  frequency\n@map right\n" + GRID)
+    write_handout(unit, replaced("#frequency ", "", replaced(" #ear", "", text)))
+    assert found(unit, "map") == [("FAIL", [
+        "line 4: node frequency has no block in the handout; add {#frequency} to the block that explains it",
+        f"line 6: node ear {NO_BLOCK}"])]
+
+
+def test_a_map_section_without_map_json(unit):
+    UnitPaths(unit).map.unlink()
+    assert found(unit, "map") == [("FAIL", ["line 4: @map needs the unit's map.json"])]
+
+
+def test_an_unreadable_map_json(unit):
+    UnitPaths(unit).map.write_bytes(b"{")
+    ((status, details),) = found(unit, "map")
+    assert (status, len(details)) == ("FAIL", 1)
+    assert details[0].startswith("map.json: not valid JSON: ")
+
+
+def test_a_view_that_is_too_large_is_said_once(unit):
+    many = [{"id": f"n{i}", "label": "N", "type": "method"} for i in range(8)]
+    edit_json(UnitPaths(unit).map, lambda m: m["nodes"].extend(many))
+    assert found(unit, "map") == [("FAIL", ["map.json: view_size: map: 13 nodes and no views"])]
+
+
+@pytest.mark.parametrize("grid, change, expected", [
+    (GRID, lambda m: m["edges"].pop(1), "main line: no edge joins compound (2) and frequency (3)"),
+    (".  compound  frequency\nsimple  quoted  ear\n", None, CORNER),
+])
+def test_map_warnings(unit, grid, change, expected):
+    write_handout(unit, replaced(GRID, grid))
+    if change:
+        edit_json(UnitPaths(unit).map, change)
+    assert found(unit, "map") == [("WARN", [f"line 4: {expected}"])]
+
+
+def test_an_empty_first_column_is_no_empty_corner(unit):
+    write_handout(unit, replaced(GRID, ".  simple  compound  frequency\n.  .  quoted  ear\n"))
+    assert found(unit, "map") == [("PASS", [])]
+
+
+def test_a_handout_without_a_map(unit):
+    UnitPaths(unit).map.unlink()
+    write_handout(unit, replaced("@map\n" + GRID + "compound: interest on *interest*\n", ""))
+    assert found(unit, "map") == [("PASS", [])]

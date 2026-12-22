@@ -40,7 +40,7 @@ def test_acquire_url_help_does_not_say_public(capsys):
 def test_parser_registers_the_command_groups():
     assert top_level_commands() == {
         "profile", "doctor", "acquire", "transcribe", "slides", "keyframes", "items",
-        "cards", "cite", "progress", "map", "sheet", "verify", "selftest",
+        "cards", "cite", "progress", "map", "sheet", "handout", "verify", "selftest",
     }
 
 

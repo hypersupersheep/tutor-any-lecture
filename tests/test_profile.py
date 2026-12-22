@@ -24,6 +24,7 @@ CONTRACT = {
     "cards_tsv": "cards.tsv",
     "map": "map.json",
     "mermaid": "overview.mmd",
+    "handout": "handout.md",
     "verify": "verify.json",
 }
 

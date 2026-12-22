@@ -82,6 +82,10 @@ class UnitPaths:
         return self.root / "review-sheet-cloze.pdf"
 
     @property
+    def handout(self) -> Path:
+        return self.root / "handout.md"
+
+    @property
     def verify(self) -> Path:
         return self.root / "verify.json"
 

@@ -574,13 +574,19 @@ def _cmd_progress_render(args) -> int:
     return EXIT_OK
 
 
+def _print_checks(results) -> int:
+    """Print the ``results`` of a validate command, a line for each check and each detail; its exit code."""
+    from .conceptmap import format_results
+
+    print(format_results(results))
+    return EXIT_FAIL if any(r.status == "FAIL" for r in results) else EXIT_OK
+
+
 def _cmd_map_validate(args) -> int:
     from . import conceptmap
 
     # An unreadable map.json, or one of the wrong structure, raises ValueError, which main maps to EXIT_FAIL.
-    results = conceptmap.validate_unit(Path(args.unit))
-    print(conceptmap.format_results(results))
-    return EXIT_FAIL if any(r.status == "FAIL" for r in results) else EXIT_OK
+    return _print_checks(conceptmap.validate_unit(Path(args.unit)))
 
 
 def _cmd_map_mermaid(args) -> int:
@@ -631,12 +637,10 @@ def _cmd_map_render(args) -> int:
 
 
 def _cmd_sheet_validate(args) -> int:
-    from . import conceptmap, sheet
+    from . import sheet
 
     # A missing review-sheet.md (FileNotFoundError) or one that is not UTF-8 (ValueError) goes to main: EXIT_FAIL.
-    results = sheet.validate_unit(Path(args.unit))
-    print(conceptmap.format_results(results))
-    return EXIT_FAIL if any(r.status == "FAIL" for r in results) else EXIT_OK
+    return _print_checks(sheet.validate_unit(Path(args.unit)))
 
 
 def _cmd_sheet_render(args) -> int:
@@ -660,6 +664,13 @@ def _cmd_sheet_render(args) -> int:
               "and give a formula inside a text line a $$ line of its own", file=sys.stderr)
     _print_json({"path": str(done.path), "pages": done.pages, "overflow": done.overflow})
     return EXIT_OK
+
+
+def _cmd_handout_validate(args) -> int:
+    from . import handout
+
+    # A missing handout.md, and a file of the unit that cannot be read (a ValueError), go to main: EXIT_FAIL.
+    return _print_checks(handout.validate_unit(Path(args.unit)))
 
 
 def _cmd_cite_link(args) -> int:
@@ -962,6 +973,13 @@ def build_parser() -> argparse.ArgumentParser:
                      help="write review-sheet-cloze.pdf: a numbered blank for each [[answer]], the answers on the last page")
     shr.add_argument("--force", action="store_true", help="replace a PDF that already exists, with any notes on it")
     shr.set_defaults(func=_cmd_sheet_render)
+    handout = sub.add_parser("handout", help="check the typeset handout of the whole lecture")
+    handout_sub = handout.add_subparsers(dest="handout_command", required=True)
+    hv = handout_sub.add_parser(
+        "validate", help="check handout.md: its markup, map, citations, quotations, figures, characters and limits"
+    )
+    hv.add_argument("--unit", type=_path, required=True, help="the unit folder")
+    hv.set_defaults(func=_cmd_handout_validate)
     ver = sub.add_parser("verify", help="run the delivery gate on a unit and write verify.json")
     ver.add_argument("--unit", type=_path, required=True, help="the unit folder")
     ver.add_argument("--json", action="store_true", help="print the result as one JSON line instead of a table")

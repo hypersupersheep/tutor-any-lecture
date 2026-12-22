@@ -11,14 +11,22 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import ClassVar, NamedTuple
 
 from . import citations, markup
-from .conceptmap import NODE_ID_RE
+from .checks import CheckResult
+from .conceptmap import NODE_ID_RE, load_map, validate_map
 from .markup import DISPLAY_RE, FORMULA_RE, LINK_RE, Mark, Node, mask_formulas, numbered_lines
+from .plan import read_text
+from .unit import UnitPaths
 
 HANDOUT = "handout.md"
 BLOCKS = ("definition", "theorem", "example", "algorithm", "proof")
+MAX_COLUMNS, MAX_ROWS = 5, 6  # of the grid of one map page; conceptmap.MAX_VIEW_NODES limits its nodes
+MAX_PAGES = 12
+NOTE_WORDS = 34
+PAGE_WORDS = 190
 
 
 class Problem(NamedTuple):
@@ -686,3 +694,152 @@ def read_handout(text: str) -> tuple[Handout, list[Problem]]:
     reader = _Reader(text)
     reader.read()
     return reader.doc, reader.problems
+
+
+# ---- the map ----------------------------------------------------------------------------
+
+
+def _read_map(path: Path) -> tuple[dict | None, list[Problem]]:
+    """The unit's map.json and what is wrong with it. None when there is none or it cannot be read."""
+    if not path.exists():
+        return None, []
+    try:
+        m = load_map(path)
+    except ValueError as e:  # its message starts with the file's name
+        return None, [Problem(0, str(e))]
+    failed = [result for result in validate_map(m) if result.status == "FAIL"]
+    problems = [Problem(0, f"map.json: {result.name}: {detail}") for result in failed for detail in result.details]
+    return (None if any(result.name == "schema" for result in failed) else m), problems
+
+
+def _starter_grid(nodes: list[dict]) -> str:
+    """A grid to start from: the main line in rows of four, then the other nodes."""
+    main = sorted((node for node in nodes if "order" in node), key=lambda node: node["order"])
+    rest = [node for node in nodes if "order" not in node]
+    rows = [line[i:i + 4] for line in (main, rest) for i in range(0, len(line), 4)]
+    return " / ".join("  ".join(node["id"] for node in row) for row in rows)
+
+
+def _edge_problems(edges: list[dict]) -> Iterator[Problem]:
+    seen: set[tuple[str, str]] = set()
+    for edge in edges:
+        a, b = edge["from"], edge["to"]
+        if a == b:
+            yield Problem(0, f"map.json: edge {a} -> {a} joins a node to itself")
+        elif (b, a) in seen:
+            yield Problem(0, f"map.json: {b} -> {a} and {a} -> {b}: keep one edge and put both relations in its verb")
+        else:
+            seen.add((a, b))
+
+
+def _section_problems(section: MapSection, nodes: dict[str, dict], view: list[str]) -> Iterator[Problem]:
+    """What is wrong with one section, which has a grid; ``view`` holds the ids of the nodes it draws."""
+    placed: set[str] = set()
+    strangers: dict[str, int] = {}  # an id that is no node of the view -> the first line that names it
+    for row in section.grid:
+        for name in filter(None, row.cells):
+            if name not in view:
+                strangers.setdefault(name, row.line)
+            elif name in placed:
+                yield Problem(row.line, f"node {name} is placed twice")
+            placed.add(name)
+    for name, lines in [*section.details.items(), *section.figures.items()]:
+        if name not in view:
+            strangers[name] = min(strangers.get(name, lines[0].line), lines[0].line)
+    for name, line in strangers.items():
+        where = f"node {name} is not in view {section.view}" if name in nodes else f"{name} is not a node of map.json"
+        yield Problem(line, where)
+    for name in view:
+        if name not in placed:
+            yield Problem(section.line, f"node {name} is not placed in the grid")
+    columns, rows = max(len(row.cells) for row in section.grid), len(section.grid)
+    if columns > MAX_COLUMNS or rows > MAX_ROWS:
+        yield Problem(section.line, f"the grid has {columns} columns and {rows} rows; "
+                                    f"{MAX_COLUMNS} and {MAX_ROWS} are the limits")
+    for name, lines in section.details.items():
+        if len(lines) > 2:
+            yield Problem(lines[2].line, f"node {name} has {len(lines)} detail lines; two is the limit")
+    for name, figures in section.figures.items():
+        if len(figures) > 1:
+            yield Problem(figures[1].line, f"node {name} has {len(figures)} figures; one is the limit")
+
+
+def _corner_is_empty(grid: list[GridRow]) -> bool:
+    """Whether the top left cell holds no node once empty rows and columns are closed up."""
+    rows = [row.cells for row in grid if any(row.cells)]
+    first = min((k for cells in rows for k, name in enumerate(cells) if name), default=0)
+    return bool(rows) and rows[0][first] is None
+
+
+def _section_warnings(section: MapSection, nodes: dict[str, dict], view: list[str], edges: list[dict]) -> Iterator[Problem]:
+    joined = {frozenset((edge["from"], edge["to"])) for edge in edges}
+    main = sorted((nodes[name] for name in view if "order" in nodes[name]), key=lambda node: node["order"])
+    for a, b in zip(main, main[1:]):
+        if frozenset((a["id"], b["id"])) not in joined:
+            yield Problem(section.line, f"main line: no edge joins {a['id']} ({a['order']}) and {b['id']} ({b['order']})")
+    if _corner_is_empty(section.grid):
+        yield Problem(section.line, "the top left corner of the map is empty; reading starts there, "
+                                    "so put the first node of the main line in it")
+
+
+def _check_map(doc: Handout, m: dict | None, unusable: list[Problem]) -> tuple[list[Problem], list[Problem]]:
+    """The problems and the warnings of the map pages; ``unusable`` is what ``_read_map`` found."""
+    if unusable:
+        return unusable, []
+    if m is None:
+        return [Problem(doc.maps[0].line, "@map needs the unit's map.json")] if doc.maps else [], []
+    nodes = {node["id"]: node for node in m["nodes"]}
+    views = {view["id"]: list(dict.fromkeys(view["nodes"])) for view in m.get("views") or []} or {"": list(nodes)}
+    sections = {section.view: section for section in doc.maps}
+    explained = {name for block in doc.blocks() for name in block.ids}
+    problems, warnings = list(_edge_problems(m["edges"])), []
+    unknown = [section for section in doc.maps if section.view not in views]
+    for section in unknown:
+        problems.append(Problem(section.line, f"@map {section.view}: map.json has no view of that name" if section.view
+                                else "map.json has views; write one grid for each: @map VIEW"))
+    for view_id, view in views.items():
+        section = sections.get(view_id)
+        if section is None and unknown:
+            continue  # its section is most likely the one with the wrong name
+        if section is None or not section.grid:
+            grid = _starter_grid([nodes[name] for name in view])
+            problems.append(Problem(section.line if section else 1, f"no grid for {f'@map {view_id}'.strip()}; "
+                                    f"start from this one, a row to a line, and move the nodes: {grid}"))
+            continue
+        problems += _section_problems(section, nodes, view)
+        warnings += _section_warnings(section, nodes, view, m["edges"])
+    for section in doc.maps:
+        for name in dict.fromkeys(name for row in section.grid for name in row.cells):
+            if name in views.get(section.view, ()) and name not in explained:
+                explained.add(name)  # said once, at the first section that places the node
+                problems.append(Problem(section.line, f"node {name} has no block in the handout; "
+                                        f"add {{#{name}}} to the block that explains it"))
+    return problems, warnings
+
+
+# ---- the checks -------------------------------------------------------------------------
+
+
+def _results(name: str, problems: list[Problem], warnings: list[Problem]) -> list[CheckResult]:
+    """The entries of one check: FAIL with its problems, then WARN with its warnings, or one PASS."""
+    entries = [CheckResult(name, status, [str(p) for p in dict.fromkeys(sorted(found, key=lambda p: p.line))])
+               for status, found in (("FAIL", problems), ("WARN", warnings)) if found]
+    return entries or [CheckResult(name, "PASS", [])]
+
+
+def validate_unit(unit: Path) -> list[CheckResult]:
+    """Check the unit's handout.md: ``markup``, ``map``, ``citations``, ``figures``, ``characters``, ``limits``.
+
+    A check with problems and warnings gives two entries. A missing handout.md raises FileNotFoundError.
+    """
+    paths = UnitPaths(unit)
+    if not paths.handout.exists():
+        raise FileNotFoundError(f"{HANDOUT}: not found in {unit}")
+    text = read_text(paths.handout, HANDOUT)
+    doc, problems = read_handout(text)
+    found = {"markup": (problems, []), "map": ([], []), "citations": ([], []), "figures": ([], []),
+             "characters": ([], []), "limits": ([], [])}
+    if text.strip():  # of an empty file nothing more can be said
+        m, unusable = _read_map(paths.map)
+        found["map"] = _check_map(doc, m, unusable)
+    return [entry for name, (problems, warnings) in found.items() for entry in _results(name, problems, warnings)]
