@@ -34,6 +34,8 @@ Exit 0 on PASS, 1 on FAIL.
 
 **Lecture prose.** `terms` and `numbers` read the lecture prose only: the note without its marker sections (pretest, checks, not covered, errata), NOTE callouts, code and math. A number that appears only in a pretest answer does not count as in the note.
 
+**Equations on slides.** In a PowerPoint deck an equation stands in the slide text as LaTeX between `$` signs. `terms`, `numbers` and `slides suspects` leave it out. `quote_source` accepts a quote copied with its equations; when an equation is written another way, the words around it decide: each run of three or more words between equations must be on the slide.
+
 **Unknown duration.** When neither plan.json nor source.json gives a duration, the per-minute checks are skipped and `structure` reports a WARN; time citations are not range-checked and `citations` reports a WARN. Unknown duration is never a FAIL on its own.
 
 **Slides-only units.** Without `sources/transcript.json` a unit passes only when source.json's `kind` is "slides-only" (what `tutor-any-lecture slides --pdf F --unit DIR`, `tutor-any-lecture slides --pptx F --unit DIR` or `tutor-any-lecture slides --photos <photo files> --unit DIR` writes into a unit that has no source.json), and then any time citation is a FAIL. Such a note cites slides only. Speaker notes (`notes` in pages.json, from `slides --pptx`) are context, not slide text: never put them in quotation marks; a quote from them fails `quote_source`.

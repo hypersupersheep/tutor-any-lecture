@@ -10,7 +10,7 @@ from tutor_any_lecture import cli
 from tutor_any_lecture.acquire import router
 from tutor_any_lecture.acquire.importer import import_transcript
 from tutor_any_lecture.cli import main
-from tutor_any_lecture.slides import Page, extract_pdf, extract_pptx, load_pages
+from tutor_any_lecture.slides import Page, extract_pdf, extract_pptx, load_pages, page_words
 from tutor_any_lecture.source import SLIDE_DECK_SUFFIXES, sha256_file
 from tutor_any_lecture.transcript import AcquireError
 from tutor_any_lecture.unit import UnitPaths
@@ -100,9 +100,105 @@ def test_slide_text_in_reading_order(tmp_path):
     [page] = extract_pptx(deck, tmp_path / "unit")
     assert page.text == (
         "Compound interest\nRate applies to the balance\nPast interest included\nGrouped note\n"
-        "Year\nBalance\nLine one\nline two\nRate r"
+        "Year\nBalance\nLine one\nline two\nRate r$x$"
     )
-    assert page.text.count("Rate r") == 1 and "x" not in page.text
+    assert page.text.count("Rate r") == 1 and page.formulas == 1
+
+
+# ---- equations ------------------------------------------------------------------
+
+
+def a_run(text):
+    return f"<a:r><a:t>{text}</a:t></a:r>"
+
+
+def omath(content):
+    # local helper: one m:oMath; a str that is not XML is one run
+    if content and not content.startswith("<"):
+        content = f"<m:r><m:t>{content}</m:t></m:r>"
+    return f"<m:oMath>{content}</m:oMath>"
+
+
+def a14(content):
+    return f"<a14:m>{content}</a14:m>"
+
+
+def x_sub(number):
+    return ("<m:sSub><m:e><m:r><m:t>𝑋</m:t></m:r></m:e>"
+            f"<m:sub><m:r><m:t>{number}</m:t></m:r></m:sub></m:sSub>")
+
+
+def test_formulas_stand_at_their_place(tmp_path):
+    tree = "".join([
+        shape([
+            a_run("If the ") + a14(omath(x_sub(1))) + a_run(" and ") + a14(omath(x_sub(2)))
+            + a_run(" are not too large then"),
+            a_run("Model:") + a14("<m:oMathPara><m:oMathParaPr/>" + omath("𝑦=𝑥") + omath("𝑧") + "</m:oMathPara>")
+            + a_run(" end"),
+            a14(omath("𝑥")) + "<mc:AlternateContent><mc:Choice Requires=\"a14\">" + a14(omath("𝑦"))
+            + "</mc:Choice><mc:Fallback>" + a_run("picture") + "</mc:Fallback></mc:AlternateContent>" + a_run("5"),
+            a_run("a") + omath("") + a_run("b"),
+        ]),
+        '<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr h="1"><a:tc><a:txBody><a:bodyPr/><a:p>'
+        + a14(omath("𝑥")) + "</a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>",
+    ])
+    unit = tmp_path / "unit"
+    [page] = extract_pptx(make_pptx(tmp_path, [tree]), unit)
+    assert page.text.split("\n") == [
+        "If the $X_{1}$ and $X_{2}$ are not too large then",
+        "Model:", "$y=x$", "$z$", "end",
+        "$x$ $y$ 5",
+        "ab",
+        "$x$",
+    ]
+    assert page.formulas == 7
+    [stored] = json.loads(UnitPaths(unit).pages.read_text(encoding="utf-8"))
+    assert stored["formulas"] == 7
+    assert load_pages(unit) == [page]
+
+
+def test_an_unfilled_equation_changes_nothing(tmp_path):
+    tree = shape([
+        a_run("Costs $5") + a14("<m:oMathPara>" + omath("") + "</m:oMathPara>") + a_run(" or $6"),
+        a14(omath("<m:sSub><m:e/><m:sub/></m:sSub>")),
+    ])
+    [page] = extract_pptx(make_pptx(tmp_path, [tree]), tmp_path / "unit")
+    assert page.text == "Costs $5 or $6" and page.formulas is None
+
+
+def test_formulas_in_notes_are_read_not_counted(tmp_path):
+    deck = make_pptx(tmp_path / "a", ["Plain $5"], notes={1: "NOTES LINE"})
+    with zipfile.ZipFile(deck) as z:
+        parts = {name: z.read(name) for name in z.namelist()}
+    part = "ppt/notesSlides/notesSlide1.xml"
+    line = "<a:p><a:r><a:t>NOTES LINE</a:t></a:r></a:p>"
+    xml = parts[part].decode("utf-8")
+    assert xml.count(line) == 1
+    parts[part] = xml.replace(line, "<a:p>" + a_run("Costs $5 and ") + a14(omath("𝑥")) + "</a:p>")
+    unit = tmp_path / "unit"
+    [page] = extract_pptx(office_zip(tmp_path / "b", "deck.pptx", parts), unit)
+    assert page.notes == r"Costs \$5 and $x$"
+    assert page.text == "Plain $5" and page.formulas is None
+    [stored] = json.loads(UnitPaths(unit).pages.read_text(encoding="utf-8"))
+    assert "formulas" not in stored
+
+
+def test_dollars_beside_formulas(tmp_path):
+    with_formulas = shape([
+        a_run("Costs $5 or $") + a14(omath("𝑥")) + a_run(" and C:\\") + a14(omath("𝑦")),
+    ])
+    unit = tmp_path / "unit"
+    first, second, third = extract_pptx(make_pptx(tmp_path, [
+        with_formulas,
+        "Costs $5 or C:\\$6",
+        shape([["C:\\", "$6"], a14(omath("𝑥"))]),
+    ]), unit)
+    assert first.text == r"Costs \$5 or \$$x$ and C:\ $y$" and first.formulas == 2
+    assert page_words(first) == "Costs $5 or $  and C:\\  "
+    assert second.text == "Costs $5 or C:\\$6" and second.formulas is None
+    assert third.text == "C:\\ \\$6\n$x$" and third.formulas == 1  # a backslash and a dollar sign from two runs
+    stored = json.loads(UnitPaths(unit).pages.read_text(encoding="utf-8"))
+    assert [entry.get("formulas", "absent") for entry in stored] == [2, "absent", 1]
 
 
 def test_speaker_notes_are_kept_apart(tmp_path):
@@ -304,3 +400,15 @@ def test_documents_send_pptx_decks_to_slides():
     changelog = doc("CHANGELOG.md")
     newest = changelog.split("\n## ")[1]
     assert "PowerPoint" in newest
+
+
+def test_documents_say_how_equations_are_read():
+    references = SKILL_DIR / "references"
+    gate = (references / "gate.md").read_text(encoding="utf-8")
+    assert "**Equations on slides.**" in gate and "the words around it decide" in gate
+    assert "Copy an equation inside a slide quote" in (references / "writing.md").read_text(encoding="utf-8")
+    local = (references / "adapters" / "local.md").read_text(encoding="utf-8")
+    assert "equations as LaTeX" in local and "`formulas` in pages.json" in local
+    markdown = (references / "output-targets" / "markdown.md").read_text(encoding="utf-8")
+    assert "equations as LaTeX" in markdown
+    assert "its equations come out as LaTeX" in doc("CHANGELOG.md").split("\n## ")[1]

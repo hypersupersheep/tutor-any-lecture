@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import io
+import itertools
 import json
 import math
 import re
@@ -13,6 +14,7 @@ from pathlib import Path
 
 from . import __version__
 from .office import OfficePackage, child, children, local_name, namespace, namespaced_attribute
+from .omml import to_latex
 from .plan import read_json
 from .source import SLIDE_PHOTO_SUFFIXES, SourceInfo, add_slide_digest, set_slide_digests, sha256_file
 from .textstats import cjk_runs, cjk_script
@@ -144,7 +146,7 @@ def _record_deck(paths: UnitPaths, deck: Path, tool_versions: dict) -> None:
 
 # Placeholders whose text is not the slide's: the slide number, the date, the footer.
 _SKIPPED_PLACEHOLDERS = frozenset({"sldNum", "dt", "ftr"})
-# OMML, how an equation is stored: never read, so its m:t is not taken for an a:t.
+# OMML, how an equation is stored: read as a whole (omml.to_latex), so its m:t is not taken for an a:t.
 _MATH_NAMESPACES = frozenset({
     "http://schemas.openxmlformats.org/officeDocument/2006/math",
     "http://purl.oclc.org/ooxml/officeDocument/math",
@@ -165,44 +167,88 @@ def _first_choice(alternate):
     return child(alternate, "Choice")
 
 
-def _paragraph_lines(p) -> list[str]:
-    """One ``a:p``: the ``a:t`` of its runs and fields, a line ended at each ``a:br``."""
-    lines: list[str] = []
-    current: list[str] = []
+@dataclass
+class _Piece:
+    """A part of one line: ordinary text, or the LaTeX of one equation."""
 
-    def walk(container) -> None:
+    text: str
+    is_formula: bool = False
+
+
+_Line = list[_Piece]
+
+
+def _paragraph_lines(p) -> list[_Line]:
+    """One ``a:p``: the ``a:t`` of its runs and fields and its equations, a line ended at each ``a:br``.
+
+    An equation (``m:oMath``) stands where it is in the paragraph; each one of an
+    ``m:oMathPara`` is a line of its own. One that prints nothing adds nothing.
+    """
+    lines: list[_Line] = [[]]
+
+    def walk(container, displayed: bool) -> None:
         for el in container:
-            if namespace(el.tag) in _MATH_NAMESPACES:
-                continue
             name = local_name(el.tag)
-            if name in ("r", "fld"):
-                t = child(el, "t")
-                if t is not None and t.text:
-                    current.append(t.text)
-            elif name == "br":
-                lines.append("".join(current))
-                current.clear()
+            if name == "oMath":
+                latex = to_latex(el)
+                if latex and displayed:
+                    lines.extend([[_Piece(latex, is_formula=True)], []])
+                elif latex:
+                    lines[-1].append(_Piece(latex, is_formula=True))
+            elif name == "oMathPara":
+                walk(el, displayed=True)
             elif name == "AlternateContent":
                 choice = _first_choice(el)
                 if choice is not None:
-                    walk(choice)
+                    walk(choice, displayed)
+            elif namespace(el.tag) in _MATH_NAMESPACES:
+                continue
+            elif name == "m":  # a14:m, which holds an m:oMath or an m:oMathPara
+                walk(el, displayed)
+            elif name in ("r", "fld"):
+                t = child(el, "t")
+                if t is not None and t.text:
+                    lines[-1].append(_Piece(t.text))
+            elif name == "br":
+                lines.append([])
 
-    walk(p)
-    lines.append("".join(current))
+    walk(p, displayed=False)
     return lines
 
 
-def _body_lines(tx_body) -> list[str]:
+def _body_lines(tx_body) -> list[_Line]:
     return [line for p in children(tx_body, "p") for line in _paragraph_lines(p)]
 
 
-def _tree_lines(container, keep) -> list[str]:
+# A $ of ordinary text, with the backslash right before it, if any.
+_DOLLAR_RE = re.compile(r"(\\?)\$")
+
+
+def _print_line(line: _Line) -> str:
+    """One line of a text that holds an equation: equations between ``$`` signs, every other ``$`` as ``\\$``.
+
+    A ``$`` with no backslash before it always opens or closes an equation: ordinary text that
+    ends in a backslash gets a space before a ``$``. An equation gets one after it when another
+    equation or a digit follows, so that its last ``$`` reads as a closing one.
+    """
+    out = ""
+    for is_formula, group in itertools.groupby(line, key=lambda piece: piece.is_formula):
+        if is_formula:
+            formulas = " ".join(f"${piece.text}$" for piece in group)
+            out += f" {formulas}" if out.endswith("\\") else formulas
+        else:
+            text = _DOLLAR_RE.sub(lambda m: (m[1] and m[1] + " ") + "\\$", "".join(piece.text for piece in group))
+            out += f" {text}" if out and text[0].isdecimal() else text
+    return out
+
+
+def _tree_lines(container, keep) -> list[_Line]:
     """The text lines of the shapes in ``container`` (an spTree, a group, an mc:Choice), in document order.
 
     ``keep`` takes a shape's placeholder type and says whether its text is read.
     Pictures, charts and SmartArt are not read; a table's cells are, row by row.
     """
-    lines: list[str] = []
+    lines: list[_Line] = []
     for el in container:
         name = local_name(el.tag)
         if name == "sp":
@@ -222,12 +268,22 @@ def _tree_lines(container, keep) -> list[str]:
     return lines
 
 
-def _shape_text(root, keep) -> str:
-    """The text of a slide or notes slide: stripped lines, blank ones dropped, joined with "\\n"."""
+def _shape_text(root, keep) -> tuple[str, int]:
+    """The text of a slide or notes slide, and the number of equations in it.
+
+    Stripped lines, blank ones dropped, joined with "\\n". A text without an equation is as the
+    slide has it, dollar signs included.
+    """
     tree = child(child(root, "cSld"), "spTree")
     if tree is None:
-        return ""
-    return "\n".join(line.strip() for line in _tree_lines(tree, keep) if line.strip())
+        return "", 0
+    lines = _tree_lines(tree, keep)
+    formulas = sum(piece.is_formula for line in lines for piece in line)
+    if formulas:
+        printed = [_print_line(line).strip() for line in lines]
+    else:
+        printed = ["".join(piece.text for piece in line).strip() for line in lines]
+    return "\n".join(line for line in printed if line), formulas
 
 
 def _read_deck(pkg: OfficePackage) -> list[Page]:
@@ -242,20 +298,22 @@ def _read_deck(pkg: OfficePackage) -> list[Page]:
         slide = pkg.xml(rel[1], required=False) if rel is not None and rel[0].endswith("/slide") else None
         if slide is None:
             raise AcquireError(f"{pkg.name} is not a readable .pptx file: slide {n} is missing")
-        text = _shape_text(slide, lambda kind: kind not in _SKIPPED_PLACEHOLDERS)
+        text, formulas = _shape_text(slide, lambda kind: kind not in _SKIPPED_PLACEHOLDERS)
         notes = ""
         for rel_type, target in pkg.relationships(rel[1]).values():
             if rel_type.endswith("/notesSlide"):
                 notes_slide = pkg.xml(target, required=False)
                 if notes_slide is not None:
-                    notes = _shape_text(notes_slide, lambda kind: kind == "body")
+                    notes, _ = _shape_text(notes_slide, lambda kind: kind == "body")
                 break
-        pages.append(Page(n, None, text, None, notes))
+        pages.append(Page(n, None, text, None, notes, formulas=formulas or None))
     return pages
 
 
 def extract_pptx(pptx: Path, unit: Path) -> list[Page]:
     """Read every slide of ``pptx`` into the unit's pages.json: text and speaker notes, no images.
+
+    Equations stand in the text as LaTeX between ``$`` signs; ``formulas`` counts a slide's.
 
     The whole deck is read before anything is created in the unit, so a broken file
     (not a zip, password-protected, a missing or damaged part) raises ``AcquireError``
