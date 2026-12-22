@@ -6,6 +6,7 @@ import json
 import logging
 import shutil
 import socket
+import time
 import urllib.parse
 import urllib.request
 from contextlib import closing
@@ -15,7 +16,10 @@ import pytest
 
 from tutor_any_lecture import handout_page, handout_render, headless, render_assets, sheet
 from tutor_any_lecture.cli import main
+from tutor_any_lecture.conceptmap import load_map
 from tutor_any_lecture.config import config_dir
+from tutor_any_lecture.handout import read_handout
+from tutor_any_lecture.selftest import run_selftest
 from tutor_any_lecture.unit import UnitPaths
 
 # ---- the page of the second pass (K1) ---------------------------------------------------
@@ -40,6 +44,11 @@ let a = "<p>";
     assert '<p id="end">end</p></body></html>' in page
     kept = headless.static_page(dom.removeprefix("<!DOCTYPE html>\n"))
     assert kept.startswith("<!DOCTYPE html>\n<html>") and 'id="status"' in kept and 'id="report"' in kept
+
+
+def test_a_static_page_keeps_an_empty_first_line_of_code():
+    page = headless.static_page('<html><body><pre class="c">\n\nx = 1\n</pre><pre>y</pre></body></html>')
+    assert '<pre class="c">\n\n\nx = 1\n</pre><pre>y</pre>' in page  # a parser drops the first of the three
 
 
 def test_a_file_is_replaced_in_one_step(tmp_path, monkeypatch):
@@ -557,3 +566,97 @@ def test_real_browser_refuses_an_overfull_page(unit, real_browser, capsys):
     assert captured.out == "" and name == "FAIL layout"
     assert detail.startswith("  line 4: ") and " too tall" in detail
     assert pdfs(unit) == []
+
+
+# ---- a real browser with the pinned fonts, where this machine has them cached (B2) ------
+
+NOT_CACHED = "the handout's fonts are not in this machine's cache"
+
+
+def assets_for(unit, theme):
+    """The pinned assets that the handout of ``unit`` needs in ``theme``."""
+    paths = UnitPaths(unit)
+    doc, problems = read_handout(paths.handout.read_text(encoding="utf-8"))
+    assert problems == []
+    pages = handout_page.build_pages(doc, load_map(paths.map) if paths.map.exists() else None, unit)
+    names = handout_page.assets_of(handout_page.faces(theme, pages.html, doc.lang, pages.pen))
+    return [asset for asset in render_assets.load_manifest() if asset.name in names]
+
+
+@pytest.fixture
+def pinned(monkeypatch, capsys):
+    """Renders a unit in a theme with the pinned fonts of the configuration folder; returns what it printed.
+
+    The folder is only read, and nothing is fetched. Without a browser or one of the files the test is skipped."""
+    def no_download(url):
+        raise AssertionError(f"nothing is fetched here: {url}")
+
+    monkeypatch.setattr(render_assets, "download", no_download)
+
+    def rendered(unit, theme):
+        if headless.find_browser() is None or not all(map(render_assets.is_cached, assets_for(unit, theme))):
+            pytest.skip(NOT_CACHED)
+        capsys.readouterr()
+        started = time.monotonic()
+        assert render(unit, "--theme", theme, "--force") == 0
+        assert time.monotonic() - started < 30
+        captured = capsys.readouterr()
+        return json.loads(captured.out), captured.err
+
+    return rendered
+
+
+@pytest.mark.parametrize("theme", ["ink", "pens"])
+@pytest.mark.parametrize("sample", ["en", "zh"])
+def test_the_samples_print_in_both_themes(tmp_path, pinned, sample, theme):
+    unit = tmp_path / "课程 资料"
+    assert run_selftest(unit, sample)["ok"]
+    printed, err = pinned(unit, theme)
+    assert err == ""
+    assert printed == {"path": str(unit / "handout.pdf"), "pages": 4, "theme": theme, "warnings": 0}
+
+
+def fonts_in(path):
+    """(Subtype, BaseFont) of every font object of a PDF."""
+    from pdfminer.pdfdocument import PDFDocument
+    from pdfminer.pdfparser import PDFParser
+    from pdfminer.pdftypes import resolve1
+    from pdfminer.psparser import literal_name
+
+    with path.open("rb") as file:
+        doc = PDFDocument(PDFParser(file))
+        objects = [resolve1(doc.getobj(number)) for xref in doc.xrefs for number in xref.get_objids()]
+        fonts = [entry for entry in objects if isinstance(entry, dict) and "Type" in entry
+                 and literal_name(entry["Type"]) == "Font"]
+        return [(literal_name(font["Subtype"]), literal_name(font["BaseFont"]) if "BaseFont" in font else "")
+                for font in fonts]
+
+
+@pytest.mark.parametrize("theme", ["ink", "pens"])
+def test_no_font_in_the_pdf_is_type_3(tmp_path, pinned, theme):
+    unit = tmp_path / "unit"
+    assert run_selftest(unit)["ok"]
+    printed, _ = pinned(unit, theme)
+    fonts = fonts_in(Path(printed["path"]))
+    assert len({name for _, name in fonts}) >= 6
+    assert "Type3" not in {subtype for subtype, _ in fonts}
+    for _, name in fonts:
+        assert handout_render.foreign_characters([("a", name)], "", ()) is None, name
+
+
+@pytest.mark.parametrize("theme", ["ink", "pens"])
+def test_a_missing_character_is_one_warning(unit, pinned, theme):
+    write_handout(unit, CLEAN + "!! note The rate λ and $\\text{☃}$\n")
+    printed, err = pinned(unit, theme)
+    assert printed["warnings"] == 2 and pdfs(unit) == ["handout.pdf"]
+    [text] = [line for line in err.splitlines() if "U+03BB" in line]
+    [formula] = [line for line in err.splitlines() if "U+2603" in line]
+    assert text.startswith("  line 9: 'λ' ") and formula.endswith(" prints them: '☃' (U+2603, line 9)")
+    assert [line for line in err.splitlines() if not line.startswith("  ")] == ["WARN characters", "WARN fonts"]
+
+
+@pytest.mark.parametrize("theme", ["ink", "pens"])
+def test_accented_names_keep_their_font(unit, pinned, theme):
+    write_handout(unit, CLEAN.replace("## Interest", "## Interest after Erdős") + "!! note *Erdős* said **Erdős**.\n")
+    printed, err = pinned(unit, theme)
+    assert err == "" and printed["warnings"] == 0

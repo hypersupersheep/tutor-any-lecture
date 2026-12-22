@@ -21,6 +21,7 @@ from . import doctor
 
 _DOCTYPE_RE = re.compile(r"\s*<!doctype[^>]*>\s*", re.IGNORECASE)
 _SCRIPT_RE = re.compile(r"<script\b.*?</script\s*>", re.DOTALL | re.IGNORECASE)
+_PRE_RE = re.compile(r"<pre\b[^>]*>(?=\r?\n)")
 
 
 class BrowserMissing(Exception):
@@ -121,7 +122,8 @@ def static_page(dom: str, drop: tuple[str, ...] = ()) -> str:
     page = _SCRIPT_RE.sub("", _DOCTYPE_RE.sub("", dom, count=1))
     for name in drop:
         page = re.sub(rf'<(\w+)\b[^>]*\sid="{re.escape(name)}"[^>]*>.*?</\1\s*>', "", page, flags=re.DOTALL)
-    return "<!DOCTYPE html>\n" + page
+    # A parser drops a line end that follows <pre>, and the browser wrote its page out without one to spare.
+    return "<!DOCTYPE html>\n" + _PRE_RE.sub(r"\g<0>\n", page)
 
 
 def replace_file(source: Path, target: Path) -> None:
