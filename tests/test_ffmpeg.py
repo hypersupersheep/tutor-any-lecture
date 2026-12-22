@@ -1,8 +1,10 @@
 import importlib.metadata
+import shutil
 import subprocess
 
 import pytest
 
+from tutor_any_lecture import ffmpeg
 from tutor_any_lecture.ffmpeg import (
     TEXT_SUBTITLE_CODECS,
     Stream,
@@ -35,6 +37,77 @@ def test_extract_audio_and_duration(tmp_path):
     assert abs(media_duration(src) - 2.0) < 0.1
     extract_audio(src, tmp_path / "o.wav")
     assert (tmp_path / "o.wav").stat().st_size > 0
+
+
+def bundled_ffmpeg():
+    # local helper: the binary bundled with imageio-ffmpeg, or None when it has none
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except (ImportError, RuntimeError, OSError):
+        return None
+
+
+def piped_mkv(path, *output):
+    # local helper: a 30 s tone written as Matroska to a pipe, which stores no length, as a
+    # browser's recording does. FLAC, because ffmpeg estimates a length for PCM.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run(
+        [ffmpeg_exe(), "-hide_banner", "-nostdin", "-f", "lavfi", "-i", "sine=frequency=440:duration=30",
+         *output, "-c:a", "flac", "-f", "matroska", "pipe:1"],
+        check=True, capture_output=True,
+    )
+    path.write_bytes(proc.stdout)
+    return path
+
+
+def recorded_runs(monkeypatch):
+    # local helper: the argv of every ffmpeg call from here on; the calls still run
+    calls, real = [], subprocess.run
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return real(argv, **kwargs)
+
+    monkeypatch.setattr(ffmpeg.subprocess, "run", run)
+    return calls
+
+
+@pytest.mark.parametrize("build", [shutil.which("ffmpeg"), bundled_ffmpeg()], ids=["path", "bundled"])
+def test_a_length_that_is_not_stored_is_read_from_the_packets(tmp_path, monkeypatch, build):
+    if build is None:
+        pytest.skip("this ffmpeg is not on this machine")
+    monkeypatch.setattr(ffmpeg, "ffmpeg_exe", lambda: build)
+    recording = piped_mkv(tmp_path / "课程 资料" / "recording.webm")
+    calls = recorded_runs(monkeypatch)
+    assert abs(media_duration(recording) - 30) < 0.2
+    assert len(calls) == 2
+
+
+def test_a_length_that_is_not_stored_is_the_sound_s_or_else_the_picture_s(tmp_path):
+    folder = tmp_path / "课程 资料"
+    # 10 s of video beside 30 s of sound: the sound is the lecture.
+    picture = ["-f", "lavfi", "-i", "color=c=gray:s=64x64:r=5:d=10"]
+    both = piped_mkv(folder / "both.mkv", *picture, "-map", "1:v", "-map", "0:a", "-c:v", "mpeg4")
+    assert abs(media_duration(both) - 30) < 0.2
+    silent = piped_mkv(folder / "silent.mkv", *picture, "-map", "1:v", "-c:v", "mpeg4")
+    assert abs(media_duration(silent) - 10) < 0.3
+
+
+def test_a_stored_length_is_read_with_one_call(tmp_path, monkeypatch):
+    tone = make_tone(tmp_path / "tone.wav")
+    calls = recorded_runs(monkeypatch)
+    assert abs(media_duration(tone) - 2) < 0.1
+    assert len(calls) == 1
+
+
+def test_a_file_without_sound_or_picture_has_no_length(tmp_path, monkeypatch):
+    text = tmp_path / "subs.srt"
+    text.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello\n", encoding="utf-8", newline="\n")
+    calls = recorded_runs(monkeypatch)
+    assert media_duration(text) is None
+    assert len(calls) == 1
 
 
 STREAMS_TEXT = """\

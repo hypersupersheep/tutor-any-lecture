@@ -449,6 +449,16 @@ def test_unstamped_txt_is_not_a_transcript(tmp_path):
     plan = route(tmp_path / "b")
     assert plan["steps"] == [] and plan["slide_source"] == "none"
 
+    # A note that names a clock time: the recording is still the lecture.
+    touch(tmp_path / "c", "lecture.mp4")
+    (tmp_path / "c" / "notes.txt").write_text(
+        "Week 3\nClass starts at 10:30\nRead chapter 2\n", encoding="utf-8", newline="\n")
+    plan = route(tmp_path / "c")
+    root = (tmp_path / "c").resolve()
+    assert plan["files"]["transcript"] == []
+    assert plan["files"]["other"] == [str(root / "notes.txt")]
+    assert ["acquire", "local"] in kinds(plan["steps"])
+
 
 def test_stamped_txt_is_a_transcript(tmp_path):
     touch(tmp_path / "a")

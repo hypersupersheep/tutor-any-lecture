@@ -12,7 +12,10 @@ from pathlib import Path
 
 from .transcript import AcquireError
 
-_DURATION_RE = re.compile(r"Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)")
+_CLOCK = r"(\d+):(\d{2}):(\d{2}(?:\.\d+)?)"
+_DURATION_RE = re.compile(rf"Duration:\s*{_CLOCK}")
+# How far ffmpeg has come, in the lines it prints while it works: "size=N/A time=00:00:30.00 bitrate=..."
+_PROGRESS_RE = re.compile(rf"time={_CLOCK}")
 # One stream of input 0: "Stream #0:3[0x4](fre): Subtitle: hdmv_pgs_subtitle (pgssub), ..."
 _STREAM_RE = re.compile(r"^\s*Stream #0:(\d+)(?:\[0x[0-9A-Fa-f]+\])?(?:\(([^)]*)\))?: (\w+): ([^\s,]+)")
 # Subtitle codecs that hold text, which ffmpeg converts to WebVTT. Picture subtitles (PGS,
@@ -55,17 +58,42 @@ def stderr_tail(raw: bytes, lines: int = 10) -> str:
 
 
 def media_duration(path: Path) -> float | None:
-    """Seconds from ffmpeg's ``Duration:`` line, or None when it has none (e.g. ``N/A``)."""
+    """The length of ``path`` in seconds, or None when neither the file nor its packets tell it.
+
+    It is ffmpeg's ``Duration:`` line. A recording made in a browser, or one that was cut off,
+    may store no length (``N/A``): then its packets are read once, see ``_packets_duration``.
+    """
     # "ffmpeg -i" with no output file exits non-zero by design, so no check=True here.
     proc = subprocess.run(
         [ffmpeg_exe(), "-hide_banner", "-nostdin", "-i", str(path)],
         capture_output=True,
     )
-    m = _DURATION_RE.search(proc.stderr.decode("utf-8", errors="replace"))
-    if m is None:
-        return None
-    h, mins, secs = m.groups()
-    return int(h) * 3600 + int(mins) * 60 + float(secs)
+    text = proc.stderr.decode("utf-8", errors="replace")
+    m = _DURATION_RE.search(text)
+    if m is not None:
+        return _clock_to_seconds(*m.groups())
+    streams = parse_streams(text)
+    stream = next((s for s in streams if s.kind == "audio"), None) or next(
+        (s for s in streams if s.kind == "video" and not s.attached_pic), None)
+    return None if stream is None else _packets_duration(path, stream.index)
+
+
+def _clock_to_seconds(h: str, m: str, s: str) -> float:
+    return int(h) * 3600 + int(m) * 60 + float(s)
+
+
+def _packets_duration(path: Path, index: int) -> float | None:
+    """The time at which stream ``index`` ends: its packets are read, not decoded, and written nowhere.
+
+    A file that is damaged part of the way gives the time ffmpeg came to; None when it printed none.
+    """
+    proc = subprocess.run(
+        [ffmpeg_exe(), "-hide_banner", "-nostdin", "-i", str(path), "-map", f"0:{index}",
+         "-c", "copy", "-f", "null", "-"],
+        capture_output=True,
+    )
+    times = _PROGRESS_RE.findall(proc.stderr.decode("utf-8", errors="replace"))
+    return _clock_to_seconds(*times[-1]) if times else None
 
 
 def parse_streams(text: str) -> list[Stream]:

@@ -111,6 +111,19 @@ def test_lines_that_are_not_headers():
     assert parse_meeting_export(lines, None) == [
         Segment(3.0, 8.0, "Welcome. the meeting ends at 5:30 03/11/2026 14:00 Week 12 starts 9:00"),
     ]
+    # A sentence that ends in a clock time stands in capitals like a name.
+    lines = [
+        "Alice Smith   40:03", "Any questions?",
+        "Bob Jones   40:10", "See you Thursday at 2:00",
+        "Alice Smith   40:15", "Yes, bring the sheet.",
+    ]
+    assert parse_meeting_export(lines, None) == [
+        Segment(2403.0, 2410.0, "Any questions?"),
+        Segment(2410.0, 2415.0, "See you Thursday at 2:00"),
+        Segment(2415.0, 2420.0, "Yes, bring the sheet."),
+    ]
+    # Letter case counts: a surname is no preposition.
+    assert parse_meeting_export(["Johnny To 0:05", "Hello."], None) == [Segment(5.0, 10.0, "Hello.")]
 
 
 def test_no_time_stamps_no_segments():
@@ -194,15 +207,33 @@ def _import_segments(path: Path, unit: Path, capsys) -> list[Segment]:
     return Transcript.from_json(UnitPaths(unit).transcript).segments
 
 
-def test_cli_imports_an_srt_saved_as_txt(tmp_path, capsys):
-    path = tmp_path / "captions.txt"
-    path.write_text(
-        "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n",
-        encoding="utf-8", newline="\n",
+def two_line_cues(one, four, seven):
+    # local helper: a caption file of two cues with two text lines each
+    return (
+        f"1\n{one} --> {four}\nWelcome back to the course,\ntoday we cover discounting.\n\n"
+        f"2\n{four} --> {seven}\nThe rate is ten per cent\nand it does not change.\n"
     )
-    assert _import_segments(path, tmp_path / "u", capsys) == [
-        Segment(1.0, 2.0, "Hello"), Segment(3.0, 4.0, "World"),
-    ]
+
+
+TWO_LINE_SEGMENTS = [
+    Segment(1.0, 4.0, "Welcome back to the course, today we cover discounting."),
+    Segment(4.0, 7.0, "The rate is ten per cent and it does not change."),
+]
+
+
+@pytest.mark.parametrize("text, segments", [
+    ("1\n00:00:01,000 --> 00:00:02,000\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n",
+     [Segment(1.0, 2.0, "Hello"), Segment(3.0, 4.0, "World")]),
+    (two_line_cues("00:00:01,000", "00:00:04,000", "00:00:07,000"), TWO_LINE_SEGMENTS),
+    (two_line_cues("00:00:01.000", "00:00:04.000", "00:00:07.000"), TWO_LINE_SEGMENTS),
+    (two_line_cues("00:01.000", "00:04.000", "00:07.000"), TWO_LINE_SEGMENTS),
+    # One-digit parts are Teams's: the first line of the text is the speaker.
+    ("0:0:3.570 --> 0:0:7.110\nBob Jones\nYes.\n", [Segment(3.57, 7.11, "Yes.")]),
+], ids=["one-line-cues", "comma", "dot", "no-hours", "teams-range"])
+def test_cli_imports_an_srt_saved_as_txt(tmp_path, capsys, text, segments):
+    path = tmp_path / "captions.txt"
+    path.write_text(text, encoding="utf-8", newline="\n")
+    assert _import_segments(path, tmp_path / "u", capsys) == segments
 
 
 def test_cli_imports_a_vtt_saved_as_txt(tmp_path, capsys):

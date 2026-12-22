@@ -579,20 +579,25 @@ def healthy_cues():
     return cues
 
 
-def make_subtitled(folder, name, audio_codec, subtitle_codec, cues):
-    """Local helper: a 30 s tone with one subtitle track written from ``cues`` (start, end, text)."""
+def make_subtitled(folder, name, audio_codec, subtitle_codec, cues, stored_length=True):
+    """Local helper: a 30 s tone with one subtitle track written from ``cues`` (start, end, text).
+
+    Without ``stored_length`` it is written as Matroska to a pipe, so the file does not say how long it is.
+    """
     folder.mkdir(parents=True, exist_ok=True)
     srt = folder / "subs.srt"
     srt.write_text(
         "".join(f"{n}\n{srt_time(a)} --> {srt_time(b)}\n{text}\n\n" for n, (a, b, text) in enumerate(cues, 1)),
         encoding="utf-8", newline="\n",
     )
-    subprocess.run(
+    target = [str(folder / name)] if stored_length else ["-f", "matroska", "pipe:1"]
+    proc = subprocess.run(
         [ffmpeg_exe(), "-hide_banner", "-nostdin", "-f", "lavfi", "-i", "sine=frequency=440:duration=30",
-         "-i", str(srt), "-map", "0:a", "-map", "1:s", "-c:a", audio_codec, "-c:s", subtitle_codec,
-         str(folder / name)],
+         "-i", str(srt), "-map", "0:a", "-map", "1:s", "-c:a", audio_codec, "-c:s", subtitle_codec, *target],
         check=True, capture_output=True,
     )
+    if not stored_length:
+        (folder / name).write_bytes(proc.stdout)
     return folder / name
 
 
@@ -659,6 +664,21 @@ def test_local_falls_back_to_asr_after_an_unhealthy_track(monkeypatch, tmp_path)
     assert json.loads(paths.source.read_text(encoding="utf-8"))["acquisition"] == "asr"
     segments = json.loads(paths.transcript.read_text(encoding="utf-8"))["segments"]
     assert [s["text"] for s in segments] == ["hello world"]
+
+
+@pytest.mark.parametrize("stored_length", [True, False], ids=["stored-length", "no-stored-length"])
+def test_an_unhealthy_track_is_never_written(monkeypatch, tmp_path, stored_length):
+    # FLAC, because ffmpeg estimates a length for PCM that is not stored.
+    video = make_subtitled(tmp_path / "课程 资料", "lecture.mkv", "flac", "srt", [(0, 2, "hello")], stored_length)
+    unit = tmp_path / "课程 资料" / "第1周"
+
+    def missing(backend=None, model=None):
+        raise asr.BackendMissing("no ASR backend is installed")
+
+    monkeypatch.setattr(asr, "resolve_backend", missing)
+    with pytest.raises(asr.BackendMissing):  # the track is refused, so speech recognition is asked for
+        acquire_local(video, unit, Profile(), False)
+    assert not unit.exists()
 
 
 def test_local_never_reads_picture_subtitles(monkeypatch, tmp_path):

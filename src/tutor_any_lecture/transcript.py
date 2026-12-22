@@ -242,6 +242,10 @@ _CUE_NUMBER = re.compile(r"[0-9]+")
 # A header: a speaker (optional) and a start time [h:]m:ss, alone on its line.
 _HEADER = re.compile(r"(?:(.+?)\s+)?((?:\d+:)?\d+:\d{2})")
 _SPEAKER_NUMBER = re.compile(r"\d{1,3}")
+# The English words, in lower case, that lead to the clock time at the end of a sentence.
+_BEFORE_A_CLOCK_TIME = frozenset(
+    ("at", "by", "until", "till", "from", "to", "is", "before", "after", "around", "about")
+)
 _TRANSCRIPTION_NOTICES = ("started transcription", "stopped transcription")
 
 
@@ -255,7 +259,10 @@ def _is_speaker(name: str) -> bool:
 
     One pair of surrounding ``[]`` or ``()`` is removed first. The guards keep sentences
     ("the meeting ends at 5:30"), dates ("03/11/2026 14:00") and numbered lines
-    ("Week 12 starts 9:00") out of the headers, and let "Speaker 2" in.
+    ("Week 12 starts 9:00") out of the headers, and let "Speaker 2" in. A last word such as
+    "at" or "until" (``_BEFORE_A_CLOCK_TIME``) is refused too: "Class starts at 10:30" is a
+    sentence. Letter case counts there, so "Johnny To" stays a speaker. That guard is for
+    English only, and "Lunch 12:30" still passes.
     """
     if len(name) >= 2 and (name[0], name[-1]) in (("[", "]"), ("(", ")")):
         name = name[1:-1].strip()
@@ -265,6 +272,8 @@ def _is_speaker(name: str) -> bool:
     if any(c.isdigit() for word in words[:-1] for c in word):
         return False
     last = words[-1]
+    if last in _BEFORE_A_CLOCK_TIME:
+        return False
     return not any(c.isdigit() for c in last) or _SPEAKER_NUMBER.fullmatch(last) is not None
 
 
@@ -326,8 +335,9 @@ def parse_meeting_export(lines: list[str], duration: float | None) -> list[Segme
     return parse_stamped_txt("\n".join(lines), duration)
 
 
-# The SRT timing parse_srt reads, with two-digit hours and comma milliseconds on both sides.
-_SRT_TS = r"\d{2}:\d{2}:\d{2},\d{3}"
+# The caption timing parse_srt reads: two-digit hours or none, two-digit minutes and seconds, and
+# three digits after a comma or a dot, on both sides. One-digit parts are a meeting export's.
+_SRT_TS = r"(?:\d{2}:)?\d{2}:\d{2}[.,]\d{3}"
 _SRT_TIMING = re.compile(rf"\s*{_SRT_TS}\s*-->\s*{_SRT_TS}(?:\s+.*)?")
 _WEBVTT_SIGNATURE = re.compile(r"WEBVTT(?:[ \t].*)?")
 
