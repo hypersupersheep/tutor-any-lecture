@@ -656,8 +656,8 @@ def _cmd_sheet_render(args) -> int:
         print(conceptmap.format_results(e.results), file=sys.stderr)
         return EXIT_FAIL
     if done.overflow:
-        print(f"review-sheet.md: {done.overflow} display formula(s) wider than the line even at 60%; "
-              "split each into two $$ lines", file=sys.stderr)
+        print(f"review-sheet.md: {done.overflow} formula(s) wider than the line; split a $$ line in two, "
+              "and give a formula inside a text line a $$ line of its own", file=sys.stderr)
     _print_json({"path": str(done.path), "pages": done.pages, "overflow": done.overflow})
     return EXIT_OK
 

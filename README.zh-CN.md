@@ -123,7 +123,7 @@ tutor-any-lecture selftest
 
 - **语音课**:实验性功能,只支持 Apple Silicon,规则用中文写。只有你要的时候才做:agent 写一份适合听的讲稿,再运行 `skills/tutor-any-lecture/scripts/tts_synthesize.py`,所用的 Python 要装有 `mlx-audio` 和 numpy,还需要 PATH 上有 ffmpeg 和 ffprobe。
 - **概念图**:`tutor-any-lecture map render --unit DIR` 把 map.json 按视图画出来,每个视图一份可编辑的 `map-<view>.excalidraw` 和一张图片 `map-<view>.png`(没有视图时是 `map.excalidraw` 和 `map.png`)。加 `--obsidian` 会改写成 `.excalidraw.md`,给 Obsidian 的 Excalidraw 插件用。画图片需要 Chrome、Chromium 或 Edge,查找方式和 `tutor-any-lecture doctor` 一样(先看 `CHROME_PATH`);还需要 Excalidraw 库,它只从固定版本的地址下载一次,和记录的 SHA-256 核对后存在配置文件夹里,之后离线也能画。`--no-png` 只写可编辑的文件。什么时候运行它,由 `skills/excalidraw-concept-map/` 告诉 agent。
-- **手写复习版**:`tutor-any-lecture sheet render --unit DIR` 把 agent 写的 `review-sheet.md` 排成 `review-sheet.pdf`:方格纸、钢笔墨水色,红色只用于家教的更正,每节最多一处高亮,右侧留出一条画了线的页边写笔记。加 `--cloze` 得到 `review-sheet-cloze.pdf`,里面是带编号的填空,答案在最后一页。标记怎么写,由 `skills/handwritten-notes-pdf/` 告诉 agent。复习版需要 Chrome、Chromium 或 Edge,查找方式和 `tutor-any-lecture doctor` 一样(先看 `CHROME_PATH`)。第一次渲染时从固定版本的地址下载一次字体和 KaTeX,逐个核对 SHA-256 后存在配置文件夹里,以后离线也能渲染;它们的许可见 `THIRD_PARTY_NOTICES.md`。
+- **手写复习版**:`tutor-any-lecture sheet render --unit DIR` 把 agent 写的 `review-sheet.md` 排成 `review-sheet.pdf`:方格纸、钢笔墨水色,红色只用于家教的更正,每节最多一处高亮,右侧留出一条画了线的页边写笔记。加 `--cloze` 得到 `review-sheet-cloze.pdf`,里面是带编号的填空,答案在最后一页。标记怎么写,由 `skills/handwritten-notes-pdf/` 告诉 agent。复习版需要 Chrome、Chromium 或 Edge,查找方式和 `tutor-any-lecture doctor` 一样(先看 `CHROME_PATH`)。渲染时从固定版本的地址下载 KaTeX 和这份复习版的字符要用的字体,每个文件只下载一次,核对 SHA-256 后存在配置文件夹里;不需要新文件时,离线也能渲染。它们的许可见 `THIRD_PARTY_NOTICES.md`。
 
 方式一、二、三会带来全部三个 skill(`npx skills add` 会列出它们供你选,Claude Code 插件会带上它们,方式三的安装脚本会复制它们);方式四只上传主 skill。
 
@@ -134,7 +134,7 @@ tutor-any-lecture selftest
 - **在所有平台上只读**:不提交、不发帖、不预约。在 Panopto 里从不点 Edit、Cuts、Streams、Download 或 Share。
 - **下载听 `downloads` 设置**:默认的 `ask` 会在平台本身提供的每一次下载之前先问你;`allow` 允许这些下载,不再询问。从不绕过 DRM。
 - **视频的音频听 `public_video_audio`**:默认关闭。打开时会显示一段说明,并记下你同意的日期。此后,视频没有可用字幕时,只下载音轨,在你的电脑上转写,转写完就删除。对你给出的每个地址,下不下载由你决定、由你负责。需要登录才能看的录像拿不到,因为工具从不使用你的登录。
-- **什么留在本地**:没有遥测。工具把转写、题目和进度都存在你的电脑上。agent 读这些文件,就像读你给它的任何文件一样,所以它们会按那个 agent 的条款发给它的模型提供方。工具只在这些时候联网:访问你给的地址、安装、第一次转写时下载一次语音模型;附加产出还要第一次下载语音合成模型,第一次渲染时下载一次字体和库。
+- **什么留在本地**:没有遥测。工具把转写、题目和进度都存在你的电脑上。agent 读这些文件,就像读你给它的任何文件一样,所以它们会按那个 agent 的条款发给它的模型提供方。工具只在这些时候联网:访问你给的地址、安装、第一次转写时下载一次语音模型;附加产出还要第一次下载语音合成模型,渲染时还要下载要用的字体和库,每个只下载一次。
 - **只用于个人学习**:不要传播录像,也不要传播根据受版权保护的课程做的笔记。
 
 ## 常见问题
@@ -149,7 +149,7 @@ tutor-any-lecture selftest
 
 ### 有什么会离开我的电脑?
 
-没有遥测,工具把转写、题目和进度都存在你的电脑上。agent 读这些文件,就像读你给它的任何文件一样,所以它们会按那个 agent 的条款发给它的模型提供方。工具联网只为访问你给的地址、安装,以及第一次转写时下载一次语音模型;附加产出另外要下载一次语音合成模型,第一次渲染时还要下载一次字体和库。
+没有遥测,工具把转写、题目和进度都存在你的电脑上。agent 读这些文件,就像读你给它的任何文件一样,所以它们会按那个 agent 的条款发给它的模型提供方。工具联网只为访问你给的地址、安装,以及第一次转写时下载一次语音模型;附加产出另外要下载一次语音合成模型,渲染时还要下载要用的字体和库,每个只下载一次。
 
 ### 笔记能用英文或别的语言写吗?
 

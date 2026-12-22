@@ -352,7 +352,7 @@ def test_readmes_describe_renders_and_copies(path):
     assert "THIRD_PARTY_NOTICES.md" in relative_links(section(path, "License"))
     text = read(path)
     for s in ("Xiaolai", "小赖", "Excalifont", "mermaid-to-excalidraw", "companion pages", "配套页面",
-              "when they render", "渲染时还要加载"):
+              "when they render", "渲染时还要加载", "first render", "第一次渲染"):
         assert s not in text, s
 
 

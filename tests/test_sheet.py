@@ -87,6 +87,31 @@ def test_validate_reports_each_markup_error(text, detail):
     assert statuses(text) == [("markup", "FAIL"), ("highlights", "PASS")]
 
 
+TEXT_BLANK = "a blank cannot stand inside \\text{...}: close the text before it"
+
+
+@pytest.mark.parametrize("line", [
+    r"so $x=\text{the [[rate]]}$",
+    r"$$x=\mbox{the [[rate]]}$$ << a note",
+    r"$\textbf {a {nested [[rate]]}}$",
+    r"$\textit{a [[rate]] and a [[time]]}$",
+    r"$\text[[rate]]$",
+    r"$$\text{if $x$ is the [[rate]]}$$",
+])
+def test_a_blank_inside_the_text_of_a_formula_is_named(line):
+    assert details(f"# T\n{line}\n", "markup") == [f"line 2: {TEXT_BLANK}"]
+
+
+@pytest.mark.parametrize("line", [
+    r"$x=\text{the }[[\text{rate}]]$",
+    r"$x=\textit{the }[[r]] \text{ again}$",
+    r"$\mathrm{[[x]]} + {\textstyle [[y]]} + \textcolor{red}{[[z]]}$",
+    r"$$\text{if $[[x]]$ or \([[y]]\) is \{small\}} + [[z]]$$",
+])
+def test_a_blank_outside_the_text_of_a_formula_passes(line):
+    assert statuses(line) == [("markup", "PASS"), ("highlights", "PASS")]
+
+
 def test_markup_details_come_in_line_order():
     text = "::: Box\n$x\n++y++\n# A\n# B\n"
     assert [d.split(":")[0] for d in details(text, "markup")] == ["line 1", "line 2", "line 3", "line 5"]
@@ -574,7 +599,8 @@ def test_overflow_is_warned(unit, passes, capsys):
     assert render(unit) == 0
     captured = capsys.readouterr()
     assert captured.err == (
-        "review-sheet.md: 2 display formula(s) wider than the line even at 60%; split each into two $$ lines\n")
+        "review-sheet.md: 2 formula(s) wider than the line; split a $$ line in two, "
+        "and give a formula inside a text line a $$ line of its own\n")
     assert json.loads(captured.out) == {"path": str(unit / "review-sheet.pdf"), "pages": 1, "overflow": 2}
 
 
@@ -601,6 +627,13 @@ def test_invalid_sheet_is_not_rendered(unit, passes, capsys):
     assert render(unit) == 1
     captured = capsys.readouterr()
     assert captured.out == "" and "FAIL highlights" in captured.err.splitlines()
+    assert passes.calls == [] and passes.fetches == 0 and pdfs(unit) == []
+
+
+def test_a_blank_inside_a_text_stops_the_render_before_the_browser(unit, passes, capsys):
+    write_sheet(unit, "# T\n$x=\\text{the [[rate]]}$\n")
+    assert render(unit, "--cloze") == 1
+    assert f"line 2: {TEXT_BLANK}" in capsys.readouterr().err
     assert passes.calls == [] and passes.fetches == 0 and pdfs(unit) == []
 
 
@@ -905,7 +938,7 @@ def test_real_browser_counts_a_formula_that_stays_too_wide(unit, real_browser, c
     assert render(unit) == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out)["overflow"] == 1
-    assert captured.err.startswith("review-sheet.md: 1 display formula(s) wider than the line even at 60%")
+    assert captured.err.startswith("review-sheet.md: 1 formula(s) wider than the line; split a $$ line in two, ")
 
 
 # ---- what the finished page looks like: positions read from it, not from its source ---------------------
@@ -985,17 +1018,25 @@ def test_a_blank_longer_than_a_line_stays_in_the_column(tmp_path, real_browser):
 
 
 @pytest.fixture
-def pinned(real_browser):
-    """The pinned KaTeX and fonts, where this machine has them cached; nothing is fetched."""
-    manifest = {asset.name: asset for asset in render_assets.load_manifest()}
-    if not all(render_assets.is_cached(manifest[name]) for name in sheet.SHEET_ASSETS):
-        pytest.skip("the pinned KaTeX and fonts are not all cached on this machine")
-    return {name: render_assets.cache_dir() / manifest[name].file for name in sheet.SHEET_ASSETS}
+def pinned():
+    """Gives the pinned assets a test names, where this machine has them cached; nothing is fetched."""
+    if headless.find_browser() is None:
+        pytest.skip("no Chromium-family browser")
+
+    def files(names):
+        manifest = {asset.name: asset for asset in render_assets.load_manifest()}
+        missing = [name for name in names if not render_assets.is_cached(manifest[name])]
+        if missing:
+            pytest.skip(f"not cached on this machine: {', '.join(missing)}")
+        return {name: render_assets.cache_dir() / manifest[name].file for name in names}
+
+    return files
 
 
 def test_a_blank_in_a_formula_is_like_one_in_text(tmp_path, pinned):
     text = "$$P[[(1+r)^n]]$$\nso $x^{[[k]]}$ and $\\frac{1}{[[1+r+r^2+r^3]]}$\n"
-    blanks = look(tmp_path, pinned, text, """return all(".m .bn").map((number) => {
+    files = pinned([name for name in sheet.SHEET_ASSETS if name not in FONTS] + [HAND])  # KaTeX and the Latin letters
+    blanks = look(tmp_path, files, text, """return all(".m .bn").map((number) => {
       const m = number.closest(".m"), row = size(m), n = box(number);
       const lines = all(".rule", m).map((rule) => rule.getBoundingClientRect()).filter((r) => r.width);
       const line = lines[all(".bn", m).indexOf(number)];

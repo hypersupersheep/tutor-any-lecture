@@ -63,6 +63,9 @@ _DISPLAY_RE = re.compile(r"\$\$((?:\\.|(?!\$\$)[^\\])+)\$\$(?:\s*<<\s*(.*))?")  
 _FORMULA_RE = re.compile(r"\$((?:\\.|[^$\\])+)\$")
 _LINK_RE = re.compile(r"\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))*)\)")
 _PLUS_RE = re.compile(r"(?<![A-Za-z0-9+])\+\+(?=\S).*?(?<=\S)\+\+")  # not the two names in "C++ and g++"
+# The tokens of a formula that decide whether a place in it is text; group 1 is a command that sets its argument as text.
+_TEX_RE = re.compile(
+    r"(\\(?:text(?:rm|sf|tt|normal|bf|md|it|up)?|emph|[hm]box)(?![A-Za-z]))\s*|\\.|.", re.DOTALL)
 _MASK = "\ue000"  # stands for each character of a formula or of \$ while a line is searched
 
 _MARKUP = {  # in the order the details of one line are given
@@ -72,6 +75,7 @@ _MARKUP = {  # in the order the details of one line are given
     "highlight": "a highlight ==...== is not closed",
     "plus": "++...++ is not markup; use one ==...== per section",
     "answer": "an answer [[...]] is empty, nested or not closed",
+    "text": "a blank cannot stand inside \\text{...}: close the text before it",
     "box": "the ::: box opened here is not closed",
 }
 
@@ -120,8 +124,22 @@ def _answer_at(s: str, i: int, in_tex: bool) -> tuple[str, int] | None:
     return None
 
 
+def _ends_in_text(tex: str) -> bool:
+    """Whether what follows ``tex``, the start of a formula, is set as text: KaTeX can set no blank there."""
+    groups, command = [False], False  # for each open brace, whether it holds text; whether a text command came last
+    for token in _TEX_RE.finditer(tex):
+        if token[0] == "{":
+            groups.append(command or groups[-1])
+        elif token[0] == "}" and len(groups) > 1:
+            groups.pop()
+        elif token[0] in ("$", r"\(", r"\)"):  # a formula inside the text opens or closes
+            groups[-1] = not groups[-1]
+        command = token[1] is not None
+    return command or groups[-1]
+
+
 def _tex(tex: str, problems: set[str]) -> list[_Node]:
-    """A formula's pieces: its TeX and the answers in it."""
+    """A formula's pieces: its TeX and the answers in it. ``problems`` gains "answer" and "text" where they apply."""
     nodes, start, i = [], 0, 0
     while (i := tex.find("[[", i)) >= 0:
         found = _answer_at(tex, i, in_tex=True)
@@ -129,6 +147,8 @@ def _tex(tex: str, problems: set[str]) -> list[_Node]:
             problems.add("answer")
             i += 2
             continue
+        if _ends_in_text(tex[:i]):
+            problems.add("text")
         nodes += [_Node("text", tex[start:i]), _Node("answer", found[0])]
         start = i = found[1]
     return [*nodes, _Node("text", tex[start:])]
