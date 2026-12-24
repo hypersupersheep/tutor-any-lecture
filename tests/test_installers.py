@@ -6,7 +6,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib.parse import quote
 
 import pytest
@@ -18,10 +18,19 @@ CANON = Path("skills/tutor-any-lecture/scripts")
 SH_FILES = [Path("install.sh"), CANON / "install.sh"]
 PS1_FILES = [Path("install.ps1"), CANON / "install.ps1"]
 GIT_SOURCE = "git+https://github.com/hypersupersheep/tutor-any-lecture"
-PS = shutil.which("pwsh") or shutil.which("powershell")
+
+
+def powershell(platform, which=shutil.which):
+    """The PowerShell the tests of install.ps1 run in. A stock Windows has only Windows PowerShell 5.1,
+    so there it goes first; PowerShell 7 runs the same tests on Linux and macOS."""
+    names = ("powershell", "pwsh") if platform == "win32" else ("pwsh",)
+    return next(filter(None, map(which, names)), None)
+
+
+PS = powershell(sys.platform)
 
 needs_bash = pytest.mark.skipif(sys.platform == "win32", reason="bash")
-needs_ps = pytest.mark.skipif(PS is None, reason="needs pwsh or powershell")
+needs_ps = pytest.mark.skipif(PS is None, reason="needs PowerShell")
 
 
 def home(tmp_path):
@@ -35,6 +44,11 @@ def home(tmp_path):
             folder = tmp_path / "AppData" / sub
             folder.mkdir(parents=True, exist_ok=True)
             env[key] = str(folder)
+        if PS is not None and Path(PS).stem.lower() == "powershell":
+            # A step of CI runs in PowerShell 7, and Windows PowerShell would look for its own commands
+            # in that one's modules, which it cannot load. It gets those that ship with it, and no others.
+            # (dict(os.environ) has the names in capitals on Windows.)
+            env["PSMODULEPATH"] = str(Path(PS).parent / "Modules")
     for key in ("UV_TOOL_DIR", "XDG_DATA_HOME"):  # where a real uv would look for its tools
         env.pop(key, None)
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
@@ -66,11 +80,29 @@ def test_sh_dry_run_plans_without_changes(tmp_path):
     assert not (tmp_path / ".claude").exists()
 
 
-@pytest.mark.skipif(
-    sys.platform != "win32" or shutil.which("pwsh") is None, reason="pwsh on Windows"
-)
+@pytest.mark.parametrize("platform, installed, chosen", [
+    ("win32", {"powershell", "pwsh"}, "powershell"),
+    ("win32", {"pwsh"}, "pwsh"),
+    ("linux", {"powershell", "pwsh"}, "pwsh"),
+    ("darwin", {"pwsh"}, "pwsh"),
+    ("darwin", set(), None),
+])
+def test_the_powershell_of_these_tests(platform, installed, chosen):
+    assert powershell(platform, lambda name: name if name in installed else None) == chosen
+
+
+@pytest.mark.parametrize("program, given", [("powershell.EXE", True), ("pwsh.EXE", False)])
+def test_windows_powershell_gets_its_own_modules(tmp_path, monkeypatch, program, given):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setitem(globals(), "PS", str(tmp_path / "v1.0" / program))
+    monkeypatch.setenv("PSMODULEPATH", "PowerShell 7's")
+    own = str(tmp_path / "v1.0" / "Modules")
+    assert home(tmp_path)["PSMODULEPATH"] == (own if given else "PowerShell 7's")
+
+
+@needs_ps
 def test_ps1_dry_run(tmp_path):
-    out = run(["pwsh", "-File", "install.ps1", "-DryRun"], env=home(tmp_path))
+    out = run(ps("-DryRun"), env=home(tmp_path))
     assert "PLAN:" in out
 
 
@@ -106,14 +138,16 @@ def test_sh_cli_path_matches_config_dir(tmp_path, monkeypatch, xdg_set):
     assert "PLAN: write " + str(config_dir() / "cli-path") in out
 
 
-@pytest.mark.skipif(
-    sys.platform != "win32" or shutil.which("pwsh") is None, reason="pwsh on Windows"
-)
+@needs_ps
 def test_ps1_cli_path_matches_config_dir(tmp_path, monkeypatch):
     env = home(tmp_path)
+    env["APPDATA"] = str(tmp_path / "AppData" / "Roaming")
+    out = run(ps("-DryRun"), env=env)
+    (written,) = [ln.removeprefix("PLAN: write ") for ln in out.splitlines() if ln.startswith("PLAN: write ")]
+    # install.ps1 plans for Windows on every system: the folder it names is the one the command takes there.
     monkeypatch.setenv("APPDATA", env["APPDATA"])
-    out = run(["pwsh", "-File", "install.ps1", "-DryRun"], env=env)
-    assert "PLAN: write " + str(config_dir() / "cli-path") in out
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert PureWindowsPath(written) == PureWindowsPath(config_dir() / "cli-path")
 
 
 # ---- shared helpers for the flag and stop tests ------------------------------
@@ -150,7 +184,8 @@ def snapshot(folder):
 
 def is_shell_file(path, folder):
     """A path PowerShell writes for itself into the home folder it is given:
-    .cache/powershell, .local/share/powershell, AppData/Local/Microsoft/PowerShell."""
+    .cache/powershell, .local/share/powershell, AppData/Local/Microsoft/PowerShell (Windows
+    PowerShell: AppData/Local/Microsoft/Windows/PowerShell)."""
     parts = Path(path).relative_to(folder).parts
     return any("powershell" in part.lower() or part == "Microsoft" for part in parts)
 
@@ -788,6 +823,7 @@ def test_new_paths_leaves_out_only_the_shell_files(tmp_path):
         tmp_path / ".cache" / "powershell" / "StartupProfileData-NonInteractive",
         tmp_path / ".local" / "share" / "powershell" / "Modules",
         tmp_path / "AppData" / "Local" / "Microsoft" / "PowerShell" / "StartupProfileData-NonInteractive",
+        tmp_path / "AppData" / "Local" / "Microsoft" / "Windows" / "PowerShell" / "ModuleAnalysisCache",
     ]
     for f in shell_files:
         f.parent.mkdir(parents=True, exist_ok=True)
