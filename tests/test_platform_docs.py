@@ -399,3 +399,126 @@ def test_documents_point_to_the_new_adapters():
     contributing = read(ROOT / "CONTRIBUTING.md")
     for s in ("PLATFORM_KEYS", "tests/test_platform_docs.py", "helper script"):
         assert s in contributing, s
+
+
+# ---- the agent notes (M2a Task 16c) ----
+
+AGENTS = ROOT / "skills" / "tutor-any-lecture" / "references" / "agents"
+# note -> the agent's name, as its title and its third line write it
+NEW_AGENTS = {
+    "cursor": "Cursor",
+    "gemini-cli": "Gemini CLI",
+    "opencode": "OpenCode",
+    "copilot-cli": "GitHub Copilot CLI",
+}
+OLD_AGENTS = {"claude-code", "codex", "generic"}
+AGENT_HEADINGS = ["## Install", "## Running the command", "## Browser tools", "## Sources"]
+NEVER_ASK = "Never ask for a password or a cookie to make up for a missing browser."
+LEARNER_APPROVES = (
+    "The learner answers the agent's approval prompts; never change the agent's permission settings to skip them."
+)
+CODE_SPAN = re.compile(r"`([^`\n]+)`")
+AGENTS_VALUE = re.compile(r"(?<!\S)(?:--agents|-Agents)\s+(\S+)")
+
+
+def agent_note(stem: str) -> str:
+    return read(AGENTS / f"{stem}.md")
+
+
+def agent_notes() -> list[Path]:
+    return sorted(AGENTS.glob("*.md"))
+
+
+def code_spans(text: str) -> list[str]:
+    return CODE_SPAN.findall(text)
+
+
+def agents_and_cli_only(span: str) -> bool:
+    """The span gives an installer both flags, a pair it refuses with exit 2."""
+    return ("--agents" in span and "--cli-only" in span) or ("-Agents" in span and "-CliOnly" in span)
+
+
+def offered_agents(text: str) -> list[str]:
+    """Every value the code spans pass to ``--agents`` or ``-Agents``, lower-cased."""
+    return [name.lower() for span in code_spans(text) for value in AGENTS_VALUE.findall(span)
+            for name in value.split(",")]
+
+
+def test_the_agent_notes_are_the_seven():
+    assert {p.stem for p in agent_notes()} == set(NEW_AGENTS) | OLD_AGENTS
+
+
+# B3
+@pytest.mark.parametrize("stem", NEW_AGENTS)
+def test_new_agent_notes_have_one_shape(stem):
+    text = agent_note(stem)
+    lines = text.splitlines()
+    assert lines[0] == f"# {NEW_AGENTS[stem]}"
+    assert lines[2] == f"The workflow is SKILL.md's; this page only maps it onto {NEW_AGENTS[stem]}."
+    assert h2_lines(text) == AGENT_HEADINGS
+    assert len(lines) <= 50
+
+
+# B4
+@pytest.mark.parametrize("stem", NEW_AGENTS)
+def test_new_agent_notes_say_where_skills_load_from(stem):
+    install = h2_section(agent_note(stem), "Install")
+    assert (any(re.search(r"skills?/", span) for span in code_spans(install))
+            or "Its documentation names no skills folder" in install)
+    for s in ("--cli-only", "-CliOnly", "powershell -NoProfile -ExecutionPolicy Bypass -File"):
+        assert s in install, s
+
+
+@pytest.mark.parametrize("path", agent_notes(), ids=lambda p: p.name)
+def test_no_agent_note_pairs_agents_with_cli_only(path):
+    assert [span for span in code_spans(read(path)) if agents_and_cli_only(span)] == []
+
+
+# B5
+@pytest.mark.parametrize("stem", NEW_AGENTS)
+def test_new_agent_notes_say_how_the_command_runs(stem):
+    running = h2_section(agent_note(stem), "Running the command")
+    for s in (r"`'\''`", "In PowerShell", "`''`", "cli-path", "acquire local", LEARNER_APPROVES):
+        assert s in running, s
+
+
+# B6
+@pytest.mark.parametrize("path", agent_notes(), ids=lambda p: p.name)
+def test_agent_notes_offer_only_the_installers_agents(path):
+    assert set(offered_agents(read(path))) <= {"claude", "codex", "agents"}
+
+
+def test_the_installer_flag_checks_catch_a_wrong_command():
+    assert agents_and_cli_only("bash install.sh --agents agents --cli-only")
+    assert agents_and_cli_only("install.ps1 -CliOnly -Agents agents")
+    assert not agents_and_cli_only("bash install.sh --yes --cli-only")
+    assert offered_agents("`--agents claude,Cursor` or `install.ps1 -Agents gemini -Yes`") == [
+        "claude", "cursor", "gemini"]
+    assert offered_agents("--agents cursor, outside a code span") == []
+
+
+# B7
+@pytest.mark.parametrize("stem", NEW_AGENTS)
+def test_new_agent_notes_say_whether_there_is_a_browser(stem):
+    browser = h2_section(agent_note(stem), "Browser tools")
+    for s in ("](../adapters/panopto.md)", "](../adapters/moodle.md)", "](generic.md#no-browser-tools)", NEVER_ASK):
+        assert s in browser, s
+
+
+@pytest.mark.parametrize("path", agent_notes(), ids=lambda p: p.name)
+def test_no_agent_note_asks_for_a_password_or_cookie(path):
+    assert password_or_cookie_instructions(read(path)) == []
+
+
+# B9
+@pytest.mark.parametrize("stem", NEW_AGENTS)
+def test_new_agent_notes_cite_their_sources(stem):
+    lines = [line for line in h2_section(agent_note(stem), "Sources").splitlines() if line.strip()]
+    assert re.fullmatch(
+        r"Written from public documentation read on [0-9]{4}-[0-9]{2}-[0-9]{2}; not yet run end to end:", lines[0]
+    )
+    cited = [m.group(1) for m in map(CITATION.match, lines[1:]) if m]
+    # one bullet per page, and nothing else
+    assert cited and len(cited) == len(lines) - 1
+    hosts = [re.match(r"https://([^/?#]+)", url).group(1).lower() for url in cited]
+    assert [h for h in hosts if h.endswith(INSTITUTION_ENDINGS)] == []
