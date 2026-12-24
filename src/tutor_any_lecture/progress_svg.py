@@ -67,13 +67,13 @@ def _wide(char: str) -> bool:
 def _lines(label: str) -> tuple[list[str], bool]:
     """The label in at most two lines, broken as on the map, and whether it was cut.
 
-    A label that needs more is cut between two words, or two Chinese characters, and ends in "…"; within a word
-    only where more than half of what fits would be lost otherwise."""
+    A label that needs more is cut between two words, or two Chinese characters, or behind a hyphen, and ends in "…";
+    within a word only where more than half of what fits would be lost otherwise."""
     lines = wrap(label, LABEL_WIDTH, FONT_SIZE)
     if len(lines) <= 2:
         return lines or [""], False
     ends = [n for n in range(len(label) - 1, 0, -1) if text_width(label[:n], FONT_SIZE) <= 2 * LABEL_WIDTH]
-    between = [n for n in ends if 2 * n > ends[0] and (label[n] == " " or _wide(label[n]) or _wide(label[n - 1]))]
+    between = [n for n in ends if 2 * n > ends[0] and (label[n] == " " or label[n - 1] in "-/_" or _wide(label[n]) or _wide(label[n - 1]))]
     for n in between + ends:
         lines = wrap(label[:n].rstrip() + "…", LABEL_WIDTH, FONT_SIZE)
         if len(lines) <= 2:

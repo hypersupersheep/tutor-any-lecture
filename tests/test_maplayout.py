@@ -34,6 +34,10 @@ def test_wrap_breaks_at_spaces_and_between_wide_characters():
     assert wrap("实际年利率与名义利率的比较方法", 220, 20) == ["实际年利率与名义", "利率的比较方法"]
     assert wrap("Itô 引理", 220, 20) == ["Itô 引理"]
     assert wrap("Supercalifragilisticexpialidocious", 220, 20) == ["Supercalifragilisticexpiali", "docious"]
+    # a name with hyphens breaks behind one, unless that leaves the line half empty
+    assert wrap("lecture-10-program-efficiency", 220, 20) == ["lecture-10-program-", "efficiency"]
+    assert wrap("a-Supercalifragilisticexpialidocious", 220, 20) == ["a-Supercalifragilisticexpi", "alidocious"]
+    assert wrap("mean/variance_and_efficient_frontier", 220, 20) == ["mean/variance_and_", "efficient_frontier"]
 
 
 def test_wrap_collapses_whitespace():

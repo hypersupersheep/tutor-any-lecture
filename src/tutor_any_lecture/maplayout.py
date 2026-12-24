@@ -149,11 +149,16 @@ def _pieces(text: str) -> list[tuple[str, str]]:
 def _cut(run: str, limit: float, size: float) -> list[str]:
     """A run in pieces no wider than ``limit``, each as wide as fits.
 
+    A piece ends behind its last hyphen, slash or underscore (a name such as ``lecture-10-program-efficiency``)
+    where that leaves it more than half as wide as the line.
     A last piece of one or two characters takes some of the piece before it until it holds three, if three fit."""
     pieces = [run[:1]]
     for ch in run[1:]:
         if text_width(pieces[-1] + ch, size) > limit:
-            pieces.append("")
+            end = 1 + max(pieces[-1].rfind(mark) for mark in "-/_")
+            if 2 * text_width(pieces[-1][:end], size) <= limit:
+                end = len(pieces[-1])
+            pieces[-1:] = [pieces[-1][:end], pieces[-1][end:]]
         pieces[-1] += ch
     if len(pieces) > 1 and len(pieces[-1]) < 3 and text_width(run[-3:], size) <= limit:
         moved = 3 - len(pieces[-1])
