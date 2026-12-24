@@ -6,7 +6,7 @@ from conftest import fx
 from tutor_any_lecture.citations import link_unit
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.unit import UnitPaths
-from tutor_any_lecture.notecheck import measure_note
+from tutor_any_lecture.notecheck import cited_quote_contexts, cut_note, measure_note
 from tutor_any_lecture.verify import format_measures, run_verify
 
 CHECK_NAMES = ["citations", "coverage", "terms", "numbers", "structure",
@@ -543,6 +543,27 @@ def test_quote_with_inline_code_matches(tmp_path):
     add_segment(u, 178.0, 180.0, "Use np.mean to average the column.")
     append_to_note(u, '\n\nThe tip was "use `np.mean` to average the column" (2:59).\n')
     assert entry(run_verify(u), "citations") == {"name": "citations", "status": "PASS", "details": []}
+
+
+def test_an_icon_character_is_not_a_held_code_span(tmp_path):
+    """Slides with an icon font bring along characters of plane 15, where the view of a note holds its code spans."""
+    u = copy_fixture("ok", tmp_path)
+    paths = UnitPaths(u)
+    pages = _read_json(paths.pages)
+    pages[0]["text"] += "\n\U000f0000 Leave the interest \U000f0010 in the account every year"
+    _write_json(paths.pages, pages)
+    said = 'Run `np.mean` first, then "\U000f0000 Leave the interest \U000f0010 in the account every year" (slide 1).'
+    append_to_note(u, f"\n\n{said}\n")
+    r = run_verify(u)
+    assert entry(r, "citations") == {"name": "citations", "status": "PASS", "details": []}
+    [(quote, cited, lead_in, _)] = cited_quote_contexts(said)
+    assert (lead_in, [c.raw for c in cited]) == ("Run `np.mean` first, then ", ["(slide 1)"])
+    assert quote == "\ufffd Leave the interest \ufffd in the account every year"
+    # The span comes back as it was written, whatever stands in it or before it, and so do the note's own lines.
+    text = "\U000f0000 \U00100000 is `a \U000f0001 b`, not `c`"
+    note = cut_note(text)
+    assert note.raw == [text] and note.lines[0].startswith("\ufffd \ufffd is ")
+    assert note.restore(note.lines[0]) == "\ufffd \ufffd is `a \U000f0001 b`, not `c`"
 
 
 def test_quote_with_markdown_link_matches(tmp_path):

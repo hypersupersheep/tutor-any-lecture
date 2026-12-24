@@ -40,6 +40,8 @@ INTRODUCED = ("formula", "quote", "list", "table", "code")
 # letter, no digit, no mark of any kind.
 _CODE_HOLD = 0xF0000
 CODE_HOLD_RE = re.compile("[\U000F0000-\U000FFFFD]")
+# A character of the note itself from there on, which slides with an icon font bring along, is U+FFFD in the view.
+_CODE_OR_ICON_RE = re.compile(f"{INLINE_CODE_RE.pattern}|(?P<icon>[\U000F0000-\U0010FFFF])")
 
 
 @dataclass(frozen=True)
@@ -531,6 +533,8 @@ def cut(md: str, marked: set[int]) -> CutNote:
     spans: list[str] = []
 
     def hold(m: re.Match) -> str:
+        if m["icon"]:
+            return "\ufffd"
         spans.append(m.group())
         return chr(_CODE_HOLD + len(spans) - 1)
 
@@ -538,7 +542,7 @@ def cut(md: str, marked: set[int]) -> CutNote:
     held = hold_pictures(md).split("\n")
     fenced = fenced_lines(raw)
     in_quote = _fenced_in_quotes(raw, fenced)
-    view = [line[: line.index(">") + 1] if quoted else "" if is_code else INLINE_CODE_RE.sub(hold, line)
+    view = [line[: line.index(">") + 1] if quoted else "" if is_code else _CODE_OR_ICON_RE.sub(hold, line)
             for line, is_code, quoted in zip(held, fenced, in_quote)]
     lines = HTML_COMMENT_RE.sub(_comment_out, "\n".join(view)).split("\n")
     pictures = {block.picture: block.caption for block in picture_blocks(md)}
