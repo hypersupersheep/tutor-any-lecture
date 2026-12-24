@@ -451,7 +451,7 @@ def test_writing_holds_what_the_rehearsals_taught():
         "## Not covered and errata": ("neither passes it on nor mends it in silence", "a slip often comes twice",
                                       "`board 12:40`", "`Slide errata` on slides alone (`转写稿勘误`, `课件勘误`)",
                                       "what the note leaves out inside a cited stretch"),
-        "## Slides alone": ("Cite the page in every paragraph", "Never say what was or was not said in class.",
+        "## Slides alone": ("Cite the page in every paragraph that is not yours", "Never say what was or was not said in class.",
                             "As a guide, not a check: 60 to 170 words (100 to 300 CJK characters)"),
         "## Length": ("leave out whole points, the least important first, and list them as not covered",
                       "Never shorten by dropping a condition, a doubt, a definition or the step between two others.",

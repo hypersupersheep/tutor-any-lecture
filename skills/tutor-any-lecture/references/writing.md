@@ -74,7 +74,7 @@ How to read this note: <the text below>
 - **In short** has the numbers that matter, words a newcomer knows and no formulas. Cite the places of the question and of the finding. Write no other summary.
 - **How to read this note** is the text below. Its first sentence goes when the source names neither title nor lecturer. Without slides the brackets give the time in the recording; on slides alone the number of the slide, and `(tutor)` marks what is not on the slides (`课件上没有`); on a handout with several slides on a page, the number is the page's.
 - **Contents**: one item for each H2, `[text](#slug)` for [markdown](output-targets/markdown.md), `[[#Heading]]` for [obsidian](output-targets/obsidian.md).
-- **Topics**: one H2 where the lecturer changes the topic, usually one for every five to nine minutes. Find the changes in the lecturer's transitions and the slides' sections; sources/chapters.json is only a hint. A topic shorter than 90 words (150 CJK characters) joins its neighbour.
+- **Topics**: one H2 where the lecturer changes the topic, usually one for every five to nine minutes (fewer at `quick`). Look for the lecturer's transitions and the slides' sections; sources/chapters.json is only a hint. A topic shorter than 90 words (150 CJK characters) joins its neighbour.
 - **Headings** are short and in sentence case, without `1.` or `1.2` in front and without `[ ] | #`. In Chinese, Japanese and Korean join their parts with that language's punctuation, not with spaces.
 - **H3** is only for `Derivation: …`, `Worked example: …` and `Class discussion: …`, at the end of a section, before its questions. In the middle of a section such a part has no heading. There is no H4.
 - **After the topics** stand, in this order and only when there is something to put in them: about the course (the exam, the readings, what comes next, gathered from the whole session); exercises; a formula table; the pretest; not covered and errata.
@@ -126,7 +126,7 @@ Use the lecturer's own reason and image first. Add yours only where the reader w
 
 ## Quotations: few and whole
 
-Quote where the wording is worth keeping: a definition, a result, a sentence the reader will remember. Quote a whole clause or sentence, at most one in a paragraph and at most a quarter of the note in all. `quote_density` in plan.json moves this: `light` quotes definitions and results only, up to a tenth; `dense` also the lecturer's key explanations, up to three in a paragraph and 40 percent.
+Quote where the wording is worth keeping: a definition, a result, a sentence to remember. Quote a whole clause or sentence, at most one in a paragraph and at most a quarter of the note in all. `quote_density` in plan.json moves this: `light` quotes definitions and results only, up to a tenth; `dense` also the lecturer's key explanations, up to three in a paragraph and 40 percent.
 
 - **Quotation marks mean a quotation.** What stands in them, of any kind, is a speaker's or the slide's own words, with a citation beside it ([gate](gate.md), Quotations). Put none round a title, a term, a paraphrase or a stressed phrase; write a title in italics.
 - **Word for word, in the lecture's language**, copied from the transcript or from pages.json, an equation with its `$` signs. `…` marks a cut, also of a filler word. `[ ]` marks an insertion: a name for a pronoun, the slide's word for one the transcript misheard, a changed letter (`[the rate]`, `[T]he`).
@@ -135,7 +135,7 @@ Quote where the wording is worth keeping: a definition, a result, a sentence the
 
 ## Pictures
 
-Show a chart, a diagram, a map, a photograph or a drawing on the board at the sentence that sends the reader to something in it: a shape, a position, a trend. Leave out decoration, a chart whose whole message is two numbers, a third example of one thing. Take no picture from the web.
+Show a chart, a diagram, a map, a photograph or a board drawing at the sentence that sends the reader to something in it: a shape, a position, a trend. Leave out decoration, a chart whose whole message is two numbers, a third example of one thing. Take no picture from the web.
 
 - **Cut it from its page**: `tutor-any-lecture slides figure --unit DIR --page N [--box LEFT,TOP,RIGHT,BOTTOM] --name NAME`. N is the page's `n`, not the number on the slide. The box is in percent of the page and need not be exact; leave out the slide's title. Paste the printed `markdown` on a line of its own.
 - **Draw your own** when the cut is blurred or narrower than 500 pixels or carries labels the text does not use, when the lecturer completes the slide while talking, and when the text describes a curve in words or the slide proves its point with a table of numbers. Write an SVG file in `figures/` with a white background, `sans-serif` labels in the note's language and plain colour values (`#1f77b4`), never `var(--…)`. Compute every point you plot. Tell marks apart by shape or label, not by colour alone.
@@ -187,7 +187,7 @@ While you read, write down every slip of the lecturer and the slides with its pl
 
 ## Slides alone
 
-Cite the page in every paragraph, and name the slide's title once in a section. A blank that the class fills in is worked out in the text and marked `(tutor)`, and so is each assumption that a slide needs and does not state. A step whose reason is not printed gets no why question. Never say what was or was not said in class. Type style is not notation: a bold P may be a plain P, everywhere alike.
+Cite the page in every paragraph that is not yours, and name the slide's title once in a section. A blank that the class fills in is worked out in the text and marked `(tutor)`, and so is each assumption that a slide needs and does not state. A step whose reason is not printed gets no why question. Never say what was or was not said in class. Type style is not notation: a bold P may be a plain P, everywhere alike.
 
 As a guide, not a check: 60 to 170 words (100 to 300 CJK characters) for each slide that carries content, and one question for each topic that carries the argument (two to ten in all).
 
