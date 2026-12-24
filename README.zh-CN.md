@@ -26,7 +26,7 @@ Tutor Any Lecture 由一个 agent skill 和一个命令行工具组成,两者都
 
 ## 内置样例节选
 
-下面是内置合成样例笔记的一部分。这个样例是一段十四分钟的复利小讲座,配三页课件,`tutor-any-lecture selftest` 会把它完整跑过门禁。完整笔记见 [src/tutor_any_lecture/data/sample/explanation.md](src/tutor_any_lecture/data/sample/explanation.md)。同一节课的中文笔记,运行 `tutor-any-lecture selftest --keep DIR --sample zh` 就能生成。
+下面是内置合成样例笔记的一部分。这个样例是一段十四分钟的复利小讲座,配三页课件,`tutor-any-lecture selftest` 会把它完整跑过门禁。完整笔记见 [src/tutor_any_lecture/data/sample/explanation.github.md](src/tutor_any_lecture/data/sample/explanation.github.md)。同一节课的中文笔记,运行 `tutor-any-lecture selftest --keep DIR --sample zh` 就能生成。
 
 > What does a bank pay its yearly rate on? There are two ways. Under **simple interest** it pays the rate on the deposit only, every year; the interest it has paid lies to one side and earns nothing. Under **compound interest** it pays the rate on the whole balance, and the balance includes the interest already earned (slide 1, 1:04–2:12).
 >

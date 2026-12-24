@@ -22,7 +22,7 @@ ALLOWED_VALUES: dict[str, tuple[str, ...]] = {
     "goal": ("deep", "exam", "quick"),
     "terms": ("bilingual", "note", "original"),
     "level": ("auto", "beginner", "intermediate", "advanced"),
-    "output_target": ("markdown", "obsidian", "notion"),
+    "output_target": ("markdown", "obsidian", "notion", "github"),
     "handout_theme": ("ink", "pens"),
     "downloads": ("ask", "allow"),
     "public_video_audio": ("on", "off"),

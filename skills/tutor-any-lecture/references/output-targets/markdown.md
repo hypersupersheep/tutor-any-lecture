@@ -1,6 +1,6 @@
 # Output target: Markdown
 
-The default target (`output_target: markdown`). Plain Markdown with GitHub alerts, readable on GitHub, in most editors, and importable into Notion.
+The default target (`output_target: markdown`). Plain Markdown with GitHub alerts, readable in most editors and importable into Notion. GitHub gets a copy of its own (see Delivering).
 
 ## Unit folder
 
@@ -18,6 +18,7 @@ Every unit lives at `<workspace>/courses/<course>/<unit>/` with fixed file names
 | `sources/suspects.json` | `slides suspects` | words that may be mis-heard, one entry per pair with the nearest slide term, a count and the first times |
 | `plan.json` | you | what the unit teaches (see [teaching](../teaching.md)) |
 | `explanation.md` | you | the note (see [writing](../writing.md)) |
+| `explanation.github.md` | `note github` | a copy of the note for GitHub, when it is read or shared there |
 | `items.json` | you | the item bank |
 | `assignment.json` | `items assign` | which variant is asked in which phase |
 | `cards.json` | you; `cards add-misses` appends | the Anki cards |
@@ -47,7 +48,7 @@ Progress is per course, outside the unit folders:
 - **No `==highlights==`**: Markdown does not render them, and the gate warns on any.
 - **Callouts** are GitHub alerts, `> [!NOTE]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`; answers are `<details><summary>Answer</summary>…</details>`.
 - **Pictures** are `![what it shows](figures/NAME.png)`, the whole picture on one line: the gate fails a description that runs over several lines.
-- **Equations** are `$…$` and `$$…$$`, which GitHub and most editors render.
+- **Equations** are `$…$` and `$$…$$`, which most editors render. GitHub changes many of them (see Delivering).
 
 ## Delivering
 
@@ -56,5 +57,7 @@ After verify passes and the pretest is done (see SKILL.md), tell the learner whe
 A unit with a quiz is imported into Anki at the end of its post quiz, when the cards on what was missed are in `cards.tsv` too. Before the learner imports, tell them two things about Anki's import window:
 - The note type must be the one with the two fields Front and Back: Basic in an English Anki, 问答题 (正面 and 背面) in a Chinese one. The file asks for it by its English name, so an Anki in any other language, a Chinese one too, may not find it; it then takes the type used last without a word, and the cards can come out broken.
 - A second import keeps due dates and review history but replaces the text and tags of these cards, so the learner's own wording and tags on them are lost. To keep them, choose to leave existing notes as they are; new cards come in all the same.
+
+**GitHub** (`output_target: github`, or a note that will be read or shared there): plan.json says markdown, and the files are the same. GitHub reads the text as Markdown before it looks for formulas: `12\%` loses its percent sign and `\{` its brace, the rows of a matrix written on one line run together, a subscript such as the one of `\hat{\beta}_1` can turn half a line into raw text, a formula beside a Chinese character stays raw, and Chrome shows a numbered equation letter under letter. So run `tutor-any-lecture note github --unit DIR` after verify passes, and again after every later edit of the note. It writes `explanation.github.md`, the same note with its formulas in GitHub's own notation. Give the learner that file for GitHub and explanation.md for everything else: other viewers do not know that notation. Never edit the copy.
 
 **Notion** (`output_target: notion`): plan.json says markdown, and the files are the same. The learner imports `explanation.md` with Notion's Markdown import; alerts arrive as quotes and `<details>` blocks may need re-folding by hand. Look at the pictures after the import, and add a missing one by hand from `figures/`.

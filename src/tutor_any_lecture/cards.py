@@ -10,15 +10,17 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import markup
 from .checks import CheckResult
 from .items import find_item, load_items
 from .plan import load_plan, read_json
 from .progress import counting_attempts, load_attempts
-from .textstats import DISPLAY_MATH_RE, INLINE_CODE_RE, INLINE_MATH_RE, char_jaccard, fenced_lines
+from .textstats import DISPLAY_MATH_RE, INLINE_CODE_RE, INLINE_MATH_RE, char_jaccard, fenced_lines, strip_code
 from .unit import UnitPaths
 
 KINDS = ("core", "miss")
@@ -117,7 +119,7 @@ def _result(name: str, bad_status: str, offences: list[str]) -> CheckResult:
 
 
 def validate_cards(cards, goal: str, lang: str, concepts=None) -> list[CheckResult]:
-    """The five card checks, always in this order: count, duplicates, citation, back_length, concept.
+    """The six card checks, always in this order: count, duplicates, citation, formula, back_length, concept.
 
     ``count`` fails for core cards over the cap of the goal and for more than MISS_CAP miss cards.
 
@@ -142,6 +144,10 @@ def validate_cards(cards, goal: str, lang: str, concepts=None) -> list[CheckResu
                 duplicates.append(f"{x.id} ~ {y.id}: {score:.2f}")
 
     citation = [f"{c.id}: no citation" for c in cards if not c.citation.strip()]
+    formula = [
+        f"{c.id}: {markup.PERCENT}" for c in cards
+        if any(markup.percent_problems(m.group()) for text in (c.front, c.back) for m in _formulas(text))
+    ]
     back_length = [f"{c.id}: back has {len(c.back)} characters" for c in cards if len(c.back) > BACK_MAX]
 
     if concepts is None:
@@ -156,9 +162,17 @@ def validate_cards(cards, goal: str, lang: str, concepts=None) -> list[CheckResu
         _result("count", "FAIL", count),
         _result("duplicates", "FAIL", duplicates),
         _result("citation", "FAIL", citation),
+        _result("formula", "FAIL", formula),
         _result("back_length", "WARN", back_length),
         concept,
     ]
+
+
+def _formulas(text: str) -> list[re.Match]:
+    """The formulas of a card's text, outside code."""
+    text = strip_code(text).replace("\\$", _DOLLAR_PLACEHOLDER)
+    display = list(DISPLAY_MATH_RE.finditer(text))
+    return display + list(INLINE_MATH_RE.finditer(DISPLAY_MATH_RE.sub(" ", text)))
 
 
 def _collapsed(text: str) -> str:

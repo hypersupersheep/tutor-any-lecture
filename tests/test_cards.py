@@ -132,10 +132,10 @@ def test_misses_capped_and_idempotent(tmp_path):
 
 # ---- validate_cards --------------------------------------------------------
 
-def test_validate_returns_five_named_results():
+def test_validate_returns_six_named_results():
     results = validate_cards(cards(3), "deep", "en", concepts=["c1"])
-    assert [r.name for r in results] == ["count", "duplicates", "citation", "back_length", "concept"]
-    assert [r.status for r in results] == ["PASS"] * 5
+    assert [r.name for r in results] == ["count", "duplicates", "citation", "formula", "back_length", "concept"]
+    assert [r.status for r in results] == ["PASS"] * 6
     assert all(r.details == [] for r in results)
 
 
@@ -170,6 +170,17 @@ def test_duplicates_ignore_miss_cards():
 def test_long_back_warns():
     assert status_of(validate_cards([card("Q?", back="x" * 351)], "deep", "en"), "back_length") == "WARN"
     assert status_of(validate_cards([card("Q?", back="x" * 350)], "deep", "en"), "back_length") == "PASS"
+
+
+def test_a_bare_percent_sign_hides_the_rest_of_a_formula():
+    bad = [card("Q?", back="It pays $r=5%$ a year.", id="k1"), card("What is $$x% + 1$$?", id="k2")]
+    results = validate_cards(bad, "deep", "en")
+    assert status_of(results, "formula") == "FAIL"
+    assert next(r.details for r in results if r.name == "formula") == [
+        r"k1: write \% for a percent sign in a formula", r"k2: write \% for a percent sign in a formula"
+    ]
+    good = card(r"What is $r=5\%$, 5% or `$5%$`?", back=r"\$5 is 5% of \$100")
+    assert status_of(validate_cards([good], "deep", "en"), "formula") == "PASS"
 
 
 def test_missing_citation_fails():

@@ -33,7 +33,7 @@ In file order, with defaults:
 | `goal` | `deep` | deep, exam, quick | length, coverage and quiz size (table below) |
 | `quote_density` | `standard` | light, standard, dense | how much a note quotes: light definitions and results only, dense the lecturer's key explanations too (see [writing](writing.md), Quotations: few and whole); written into plan.json |
 | `outputs` | `[explanation, pretest, quiz, cards, map]` | a list that holds explanation | which outputs a unit gets |
-| `output_target` | `markdown` | markdown, obsidian, notion | where the files go ([markdown](output-targets/markdown.md), [obsidian](output-targets/obsidian.md)); notion is delivered as Markdown for import |
+| `output_target` | `markdown` | markdown, obsidian, notion, github | where the files go ([markdown](output-targets/markdown.md), [obsidian](output-targets/obsidian.md)); notion is delivered as Markdown for import, github as Markdown with a copy of the note made for it |
 | `handout_theme` | `ink` | ink, pens | how the handout is printed: ink is black with a blue source line, pens has a colour for each kind of block |
 | `workspace` | `~/TutorAnyLecture` | a full path, or one that starts with `~/` | holds `courses/<course>/<unit>/` and `progress/` |
 | `obsidian_vault` | empty | a folder | the vault for the obsidian target |
@@ -63,7 +63,7 @@ plan.json never holds "auto". Resolve each value when you write it:
 - `note_language`: the profile value, or the language of the conversation when the profile says auto;
 - `lecture_language`: the profile value, or, when auto, source.json's `lecture_language`, or the language you read in the transcript or slides;
 - both as lowercase primary subtags ("en", "zh", "ja");
-- `goal`, `outputs` and `quote_density` from the profile; `output_target` from the profile, with notion written as markdown;
+- `goal`, `outputs` and `quote_density` from the profile; `output_target` from the profile, with notion and github written as markdown;
 - `duration_s` from source.json's `duration` (null when unknown);
 - `course` and `unit`: the unit's two folder names; `tracked`: 5 concept ids, or all when there are fewer than 5.
 

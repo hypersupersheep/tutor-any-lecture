@@ -59,7 +59,7 @@ Read the transcript, slides, chapters and suspects, then write plan.json in the 
 - `note_language`: the profile value, or the language of the conversation when the profile says auto;
 - `lecture_language`: the profile value, or, when auto, source.json's `lecture_language`, or the language you read in the transcript or slides;
 - both as lowercase primary subtags ("en", "zh", "ja"), never "auto";
-- `goal`, `outputs` and `quote_density` from the profile; `output_target` from the profile, with notion written as markdown;
+- `goal`, `outputs` and `quote_density` from the profile; `output_target` from the profile, with notion and github written as markdown;
 - `duration_s` from source.json's `duration` (null when unknown);
 - `course` and `unit`: the two folder names from Acquire; `tracked`: 5 concept ids, or all when there are fewer than 5.
 

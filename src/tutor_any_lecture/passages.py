@@ -541,7 +541,7 @@ def cut(md: str, marked: set[int]) -> CutNote:
     raw = md.split("\n")
     held = hold_pictures(md).split("\n")
     fenced = fenced_lines(raw)
-    in_quote = _fenced_in_quotes(raw, fenced)
+    in_quote = fenced_in_quotes(raw, fenced)
     view = [line[: line.index(">") + 1] if quoted else "" if is_code else _CODE_OR_ICON_RE.sub(hold, line)
             for line, is_code, quoted in zip(held, fenced, in_quote)]
     lines = HTML_COMMENT_RE.sub(_comment_out, "\n".join(view)).split("\n")
@@ -549,7 +549,7 @@ def cut(md: str, marked: set[int]) -> CutNote:
     return CutNote(raw, lines, marked, _Cutter(lines, fenced, marked, pictures).cut(), spans)
 
 
-def _fenced_in_quotes(raw: list[str], fenced: list[bool]) -> list[bool]:
+def fenced_in_quotes(raw: list[str], fenced: list[bool]) -> list[bool]:
     """For each line, whether it is code in a fence inside a blockquote or a box."""
     out = [False] * len(raw)
     i = 0

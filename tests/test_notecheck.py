@@ -750,6 +750,10 @@ def test_math_forms_github_does_not_render_warn():
     assert math_form(MATH_NOTE + "$$\nx\n$$\n\nIt costs $5.\n") == (
         "WARN", three + ["line 14: unescaped $ outside math: write \\$ for a currency sign"])
     assert math_form(sample_note()) == ("PASS", [])
+    percent = r"write \% for a percent sign in a formula"
+    assert math_form("## A\n\nIt pays $r=5%$ and 5%.\n\n$$\nx \\\\\n5% y\n$$\n") == (
+        "WARN", [f"line 3: {percent}", f"line 7: {percent}"])
+    assert math_form("## A\n\nIt pays $r=5\\%$, 5% and `$5%$`.\n") == ("PASS", [])
     # The row spacing of an aligned block, and a row that starts with a bracket, are no \[ and \(.
     rows = ["\\begin{aligned}", "a &= b \\\\[2pt]", "&= (c) \\\\(c) &= d", "\\end{aligned}"]
     for block in ("\n".join(["$$", *rows, "$$"]), "$$" + " ".join(rows) + "$$"):

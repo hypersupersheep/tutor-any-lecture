@@ -26,7 +26,7 @@ The note is written in the language of the `note_language` setting, by default t
 
 ## A look at the bundled sample
 
-This is part of the note of the bundled synthetic sample, a fourteen-minute mini-lecture on compound interest with three slides, which `tutor-any-lecture selftest` runs through the gate. The whole note is [src/tutor_any_lecture/data/sample/explanation.md](src/tutor_any_lecture/data/sample/explanation.md). For a Chinese note of the same lecture, run `tutor-any-lecture selftest --keep DIR --sample zh`.
+This is part of the note of the bundled synthetic sample, a fourteen-minute mini-lecture on compound interest with three slides, which `tutor-any-lecture selftest` runs through the gate. The whole note is [src/tutor_any_lecture/data/sample/explanation.github.md](src/tutor_any_lecture/data/sample/explanation.github.md). For a Chinese note of the same lecture, run `tutor-any-lecture selftest --keep DIR --sample zh`.
 
 > What does a bank pay its yearly rate on? There are two ways. Under **simple interest** it pays the rate on the deposit only, every year; the interest it has paid lies to one side and earns nothing. Under **compound interest** it pays the rate on the whole balance, and the balance includes the interest already earned (slide 1, 1:04–2:12).
 >

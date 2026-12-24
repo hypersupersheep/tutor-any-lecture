@@ -23,7 +23,7 @@ Nothing else is checked. `content_type`, `sections`, each concept's `name`, `typ
 
 The log, the reviews and the Anki cards go by the `course` and `unit` in plan.json. When the learner wants a unit or a course renamed, rename the folder only and leave plan.json as it is; the plan.json of a later unit takes the course's old name too. The reviews and the progress page still find the unit; they and the Anki deck go on showing the old name, so say so. With a new name in plan.json the reviews under the old one stay due, and an import adds every card a second time.
 
-- `goal`: deep, exam or quick. `output_target`: markdown or obsidian (a notion profile is written as markdown).
+- `goal`: deep, exam or quick. `output_target`: markdown or obsidian (a notion or github profile is written as markdown).
 - `quote_density`: light, standard or dense, from the profile; left out, it is standard. It says how much the note may quote (see [writing](writing.md), Quotations: few and whole); the limits are in [gate](gate.md).
 - `content_type`: formula, code, concept or mixed; it steers the item kinds below.
 - `note_language`, `lecture_language`: lowercase primary subtags such as "en", "zh", "ja"; never "auto".

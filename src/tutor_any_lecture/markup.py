@@ -18,7 +18,8 @@ _LINE_END_RE = re.compile(r"\r\n|\r|\n")  # not splitlines(): N must be the line
 FORMULA_RE = re.compile(r"\$((?:\\.|[^$\\])+)\$")
 DISPLAY_RE = re.compile(r"\$\$((?:\\.|(?!\$\$)[^\\])+)\$\$")  # applied with fullmatch
 LINK_RE = re.compile(r"\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))*)\)")
-_PERCENT_RE = re.compile(r"(?:\\.|[^\\%])*%", re.DOTALL)
+# From the start of a formula to its first % without a backslash.
+BARE_PERCENT_RE = re.compile(r"(?:\\.|[^\\%])*%", re.DOTALL)
 MASK = "\ue000"  # stands for each character of a formula or of \$ while a line is searched
 
 # The details that both checks give for a mark that is not closed.
@@ -66,7 +67,7 @@ def formula_problems(m: re.Match) -> set[str]:
 
 def percent_problems(tex: str) -> set[str]:
     r"""{"percent"} for a % without its backslash: TeX reads it, and all that follows, as a comment."""
-    return {"percent"} if _PERCENT_RE.match(tex) else set()
+    return {"percent"} if BARE_PERCENT_RE.match(tex) else set()
 
 
 def code_points(ranges: str) -> set[int]:

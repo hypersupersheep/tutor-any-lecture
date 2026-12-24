@@ -14,6 +14,7 @@ import unicodedata
 from bisect import bisect_right
 from typing import NamedTuple
 
+from . import markup
 from .checks import NOT_APPLIED, CheckResult
 from .citations import Citation, parse
 from .notepictures import PICTURE_HOLD, without_picture_blocks
@@ -629,14 +630,19 @@ _PAIR_HOLD = "\ue008" * 2
 
 
 def _math_form_problems(text: str) -> list[str]:
-    """Math that GitHub does not render, and stray dollar signs, at most one of each per line.
+    """Math that GitHub does not render, a percent sign that hides the rest of its formula, and stray dollar
+    signs, at most one of each per line.
 
     ``text`` is the note outside code. A stray $ is one left after \\$ and the line breaks are
     hidden and display math (across lines) and inline math removed; each removed span keeps its
     newlines. \\( and \\[ are looked for in the same rest, so the row spacing of an aligned block
     gives nothing.
     """
+    in_comment: set[int] = set()
+
     def keep_newlines(m: re.Match) -> str:
+        if percent := markup.BARE_PERCENT_RE.match(m.group()):
+            in_comment.add(m.string.count("\n", 0, m.start() + percent.end()) + 1)
         return "\n" * m.group().count("\n")
 
     rest = DISPLAY_MATH_RE.sub(keep_newlines, _BREAK_OR_DOLLAR_RE.sub(_PAIR_HOLD, text))
@@ -647,6 +653,8 @@ def _math_form_problems(text: str) -> list[str]:
             problems.append(f"line {n}: \\( … \\) does not render on GitHub: write $…$")
         if _BRACKET_MATH_OPEN_RE.search(left):
             problems.append(f"line {n}: \\[ … \\] does not render on GitHub: write $$…$$")
+        if n in in_comment:
+            problems.append(f"line {n}: {markup.PERCENT}")
         if "$" in left:
             problems.append(f"line {n}: unescaped $ outside math: write \\$ for a currency sign")
     return problems
