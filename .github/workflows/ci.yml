@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_call:
 
+permissions:
+  contents: read
+
 # No job installs the asr extra: doctor must report ready without speech recognition.
 
 jobs:

@@ -74,6 +74,20 @@ def test_tools_run_on_a_bare_python(script):
     assert outside == []
 
 
+def test_every_workflow_starts_read_only():
+    names = sorted(path.name for path in WORKFLOWS.iterdir())
+    assert {"ci.yml", "gitleaks.yml", "release.yml", "weekly.yml"} <= set(names)
+    assert {name: workflow(name).get("permissions") for name in names} == dict.fromkeys(names, {"contents": "read"})
+    # A job's own block may be a word such as "write-all" as well as a mapping.
+    writing = [
+        (name, job_name)
+        for name in names
+        for job_name, job_ in workflow(name)["jobs"].items()
+        if "write" in str(job_.get("permissions", ""))
+    ]
+    assert writing == [("release.yml", "publish")]
+
+
 def test_ci_installs_without_uv_on_every_system():
     no_uv = job("ci.yml", "install-no-uv")
     assert_three_systems(no_uv)
