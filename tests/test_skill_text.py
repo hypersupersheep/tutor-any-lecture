@@ -370,18 +370,18 @@ def test_documents_always_run_cite_link():
 def test_writing_names_every_time_link_form():
     from tutor_any_lecture.citations import TIME_LINK_FORMS
 
-    writing = read(REFERENCES / "writing.md")
+    links = section(read(REFERENCES / "gate.md"), "Time links")
     for row in TIME_LINK_FORMS:
-        assert row.label in writing and f"`{row.written}`" in writing, row
+        assert row.label in links and f"`{row.written}`" in links, row
 
 
 def test_writing_lists_every_quotation_mark_pair():
     from tutor_any_lecture.notecheck import QUOTE_PAIRS
 
-    writing = read(REFERENCES / "writing.md")
+    quotations = section(read(REFERENCES / "gate.md"), "Quotations")
     for o, c in QUOTE_PAIRS:
-        assert o + "…" + c in writing, (o, c)
-    assert "write a title in italics" in writing
+        assert f"`{o}…{c}`" in quotations, (o, c)
+    assert "write a title in italics" in read(REFERENCES / "writing.md")
 
 
 def test_writing_states_the_speaker_rule():
@@ -413,12 +413,63 @@ def test_documents_state_how_cjk_is_read():
         " from it in one character and is not on the slides, such as 弃权定价 heard for 期权定价."
     )
     assert sentence in read(TEACHING)
-    writing = read(REFERENCES / "writing.md")
-    assert "Han characters, kana and Hangul syllables" in writing
+    length = section(read(REFERENCES / "gate.md"), "Length and structure")
+    assert "Han characters, kana and Hangul syllables" in length
     assert (
         "The CJK windows were set on Chinese notes; for Japanese and Korean notes they are estimates,"
         " and every length rule is a WARN."
-    ) in writing
+    ) in length
+
+
+def test_gate_md_says_how_it_counts():
+    gate = read(REFERENCES / "gate.md")
+    for title, phrases in {
+        "Length and structure": (
+            "Nothing else counts", "a run of letters or digits joined by inner apostrophes or hyphens",
+            "`max(table, 400 / minutes)` words", "`max(table, 800 / minutes)` CJK characters",
+            "only a table or only marker sections", "`max(16, minutes / 5)` topics",
+            "neither English nor Chinese, every section after the last one with questions",
+            "At most 15 bold spans from the first H2 on", "at most 8 `==highlights==`", "none in a markdown note",
+            "at most 10% of the lines, table rows and contents lines aside",
+            "needs its `<details>` before the next number",
+            "On the markdown target never write `[[#…]]` links",
+        ),
+        "Citations and the mark": (
+            "`(slide 14-16)`, `(slides 4)`", "Full-width parentheses `（…）` are read too", "Anything else inside makes it none",
+            "everything back to the citation or the mark before it", "15 words (25 CJK characters)",
+            "`NOTE box '…' has no (tutor)`",
+        ),
+        "Quotations": (
+            "from 15 characters on, or from 6 when it holds a CJK character", "left to right on one line, never nested",
+            "an `’` followed by a letter or digit is an apostrophe", "the first one after it in the same place",
+            "the page that the section named last", "60 seconds to either side", "Letter case and punctuation do not matter",
+            "three words or six CJK characters", "doubles each backslash", "drop the quotation marks",
+            "correct the citation next to the quotation", "quote a whole clause", "the speaker the label names",
+            "more than three FAIL at any density", "| `quote_share` | 0.10 | 0.25 | 0.40 |", "| `quote_ratio` | 0.2 | 0.6 | 1.2 |",
+            "Above the line", "below it",
+        ),
+        "Time links": (
+            "`([13:42](<url>&t=822s)–14:05)`", "`no source.json in the unit: no video to link to`",
+            "`the source is not an online video`", "`source.json has no video address`",
+            "`no time links for <host>: the times stay plain`", "points at another time than its text or holds no time",
+            "items.json, cards.json and map.json stay plain",
+        ),
+    }.items():
+        part = section(gate, title)
+        for phrase in phrases:
+            assert phrase in part, (title, phrase)
+    checks = section(gate, "The nine checks, in order")
+    for name, phrases in {
+        "`citations`": ("`errata_time`", "2 seconds aside"),
+        "`coverage`": ("45 seconds or longer", "`ranges over five minutes reach nothing: 3:00–8:01;", "`slide 3 is named only in In short"),
+        "`numbers`": ("`measures.read_off_pictures`",),
+        "`structure`": ("`uncited_paragraphs`", "`equation_number`", "ends with a citation or the mark"),
+    }.items():
+        for phrase in phrases:
+            assert phrase in table_row(checks, name), (name, phrase)
+    assert "read off a picture, compare with it: 64%" in gate
+    headings = [line.lstrip("# ") for line in read(REFERENCES / "writing.md").splitlines() if line.startswith("## ")]
+    assert [h for h in headings if f"[writing](writing.md), {h}" in gate] == []
 
 
 def test_exit_codes_and_outputs_have_their_own_file():

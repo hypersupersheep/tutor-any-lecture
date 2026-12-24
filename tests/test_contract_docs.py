@@ -192,6 +192,10 @@ def test_writing_settles_quotes_measures_and_targets():
     for s in (
         "A definition or a result that the reader should see whole, one sentence or more, goes in a blockquote "
         "with its citation on its last line; shorter words of the lecturer go inline.",
+    ):
+        assert s in writing, s
+    gate = read("references/gate.md")
+    for s in (
         "`quote_ratio` applies only to a Chinese, Japanese or Korean note of a lecture in another script; every "
         "other pair uses `quote_share`, including an English note of a Chinese lecture and a Japanese note of a "
         "Chinese lecture.",
@@ -200,7 +204,7 @@ def test_writing_settles_quotes_measures_and_targets():
         "On the markdown target never write `[[#…]]` links: the gate does not check them there, and GitHub shows "
         "them as text.",
     ):
-        assert s in writing, s
+        assert s in gate, s
 
 
 def test_documents_agree_on_checks_suspects_and_duration():
@@ -378,7 +382,7 @@ def test_documents_say_what_the_gate_reads():
         (line,) = [line for line in gate.split("\n") if line.startswith(f"| `{name}` |")]
         return line
 
-    assert "90 seconds or longer" in row("coverage")
+    assert "45 seconds or longer" in row("coverage")
     for s in ("£1,250", "has_picture", "万"):
         assert s in row("numbers"), s
     for s in ("A citation group counts nothing, linked or not.", "[T]he", "90 seconds or longer"):
