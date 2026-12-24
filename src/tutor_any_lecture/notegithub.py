@@ -10,7 +10,8 @@ do not know these two forms, so the note itself keeps $…$ and $$…$$ and only
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .notepictures import TABLE_RULE_RE
@@ -43,7 +44,7 @@ _ADDRESS_RE = re.compile(
     rf"{_FORMULA_RE.pattern}|(?P<link>{MD_LINK_URL_RE.pattern})|{ANGLE_URL_RE.pattern}|{BARE_URL_RE.pattern}")
 
 # How CommonMark begins what these lines stand in. Tabs before the text of a line are spaces by then.
-_LEAD_RE = re.compile(r"\s*(?:(?:>|[-*+](?=\s)|\d{1,9}[.)](?=\s))\s*)*")  # all marks of quotes and list items
+LEAD_RE = re.compile(r"\s*(?:(?:>|[-*+](?=\s)|\d{1,9}[.)](?=\s))\s*)*")  # all marks of quotes and list items
 _QUOTE_MARK_RE = re.compile(r" {0,3}> ?")
 _LIST_MARK_RE = re.compile(r" {0,3}(?:[-*+]|(?P<number>\d{1,9})[.)])(?P<gap> +|$)")
 _ONE_LINE_BLOCK_RE = re.compile(r" {0,3}(?:#{1,6}(?:\s|$)|(?:-\s*){3,}$|(?:\*\s*){3,}$|(?:_\s*){3,}$)")
@@ -78,6 +79,25 @@ def _hide_address(m: re.Match) -> str:
     return text + _HIDDEN * (len(m.group()) - len(text))
 
 
+def without_code(lines: list[str]) -> tuple[list[bool], str]:
+    """For each line whether it is one of a fence, in a quote too; and the text of ``lines`` with all code and
+    comments hidden, in which every position is the same."""
+    fenced = fenced_lines(lines)
+    code = [a or b for a, b in zip(fenced, fenced_in_quotes(lines, fenced))]
+    text = "\n".join(_HIDDEN_LINE * len(line) if is_code else INLINE_CODE_RE.sub(_hide, line)
+                     for line, is_code in zip(lines, code))
+    return code, HTML_COMMENT_RE.sub(_hide, text)
+
+
+@dataclass(eq=False)
+class ItemList:
+    """The items of a list, and how many quotes are round it."""
+
+    quotes: int
+    mark: str  # what an item's mark ends with: a list goes on only with the same
+    items: list[tuple[int, int, int | None]] = field(default_factory=list)  # line, column (tabs as spaces), number
+
+
 @dataclass
 class _Line:
     """Where a line stands."""
@@ -86,9 +106,10 @@ class _Line:
     text_at: int = 0  # where its text begins
     marks: int = 0  # how many quote marks it has itself
     in_table: bool = False
+    lists: tuple[ItemList, ...] = ()  # the lists it stands in, the outermost first
 
 
-class _Layout:
+class Layout:
     """The lines of a note, and for each what it stands in.
 
     ``raw`` is the note. Only the lead of a line with a display formula is written anew, so that its text begins where
@@ -99,13 +120,11 @@ class _Layout:
 
     def __init__(self, md: str) -> None:
         self.raw = md.split("\n")
-        fenced = fenced_lines(self.raw)
-        self.code = [a or b for a, b in zip(fenced, fenced_in_quotes(self.raw, fenced))]
-        searched = "\n".join(_HIDDEN_LINE * len(line) if is_code else INLINE_CODE_RE.sub(_hide, line)
-                             for line, is_code in zip(self.raw, self.code))
-        self.searched = hide_escaped_dollars(HTML_COMMENT_RE.sub(_hide, searched), _HIDDEN * 2).split("\n")
+        self.code, searched = without_code(self.raw)
+        self.searched = hide_escaped_dollars(searched, _HIDDEN * 2).split("\n")
         self.lines = [_Line() for _ in self.raw]
         self.open: list[int] = []  # the quotes (0) and list items (the width of their mark) round the line
+        self.lists: dict[int, ItemList] = {}  # those that may go on, by how many quotes and items are round them
         self.html: re.Pattern | None = None  # what ends the open HTML block
         self.in_formula = self.in_paragraph = self.in_table = False
         self.below_formula = False  # whether the open paragraph has had a display formula
@@ -152,8 +171,22 @@ class _Layout:
                 return depth, at
         return len(self.open), at
 
-    def _open_marks(self, text: str, at: int, depth: int) -> int:
-        """Opens the quotes and list items that begin at ``at``; where the text begins behind them."""
+    def _end_lists(self, depth: int) -> None:
+        """No item goes on with a list that has ``depth`` quotes and items or more round it."""
+        self.lists = {d: known for d, known in self.lists.items() if d < depth}
+
+    def _add_item(self, i: int, m: re.Match) -> None:
+        """Item ``m`` of line ``i`` goes on with the list above it when that has the same mark, or begins one."""
+        depth, mark = len(self.open), m.string[m.start("gap") - 1]
+        known = self.lists.get(depth)
+        self._end_lists(depth)
+        if known is None or known.mark != mark:
+            known = ItemList(self.open.count(0), mark)
+        self.lists[depth] = known
+        known.items.append((i, m.start("gap") - len(m["number"] or "") - 1, int(m["number"]) if m["number"] else None))
+
+    def _open_marks(self, i: int, text: str, at: int, depth: int) -> int:
+        """Opens the quotes and list items of line ``i`` that begin at ``at``; where the text begins behind them."""
         while not _ONE_LINE_BLOCK_RE.match(text[at:]):
             if m := _QUOTE_MARK_RE.match(text, at):
                 width, end = 0, m.end()
@@ -169,6 +202,10 @@ class _Layout:
                 break
             del self.open[depth:]
             self._end_blocks()
+            if width:
+                self._add_item(i, m)
+            else:
+                self._end_lists(depth)
             self.open.append(width)
             depth, at = depth + 1, end
         return at
@@ -195,7 +232,7 @@ class _Layout:
 
     def _read(self, i: int) -> None:
         """Reads line ``i``, which is no row of a formula and no line of code but the first."""
-        lead = _LEAD_RE.match(self.raw[i]).group()
+        lead = LEAD_RE.match(self.raw[i]).group()
         text = lead.expandtabs(4) + self.raw[i][len(lead) :]
         depth, at = self._goes_on(text)
         if self.html and depth == len(self.open) and not (self.html is _EMPTY_RE and not text[at:].strip()):
@@ -205,7 +242,7 @@ class _Layout:
         if self.below_formula and text[at : at + 4] == "    " and text[at:].strip():
             text = self._set_lead(i, text[:at], text[at:])  # no code, though no paragraph is open above it now
         outside = depth < len(self.open)
-        behind_marks = self._open_marks(text, at, depth)
+        behind_marks = self._open_marks(i, text, at, depth)
         rest = text[behind_marks:]
         if behind_marks > at:
             outside = False
@@ -215,8 +252,11 @@ class _Layout:
             del self.open[depth:]
             self._end_blocks()
             outside = False
+        if rest.strip() and not outside:
+            self._end_lists(len(self.open))
         under = "".join(" " * width or "> " for width in self.open)
-        self.lines[i] = _Line(under, behind_marks, text[:behind_marks].count(">"))
+        lists = tuple(self.lists[depth] for depth, width in enumerate(self.open) if width)
+        self.lines[i] = _Line(under, behind_marks, text[:behind_marks].count(">"), lists=lists)
         if not is_text:
             self._end_blocks()
             if html:
@@ -268,7 +308,7 @@ def to_github(md: str) -> tuple[str, int]:
     A display formula becomes a ```math block on lines of its own, where the text of the quote or the list item it
     stands in begins; in a table, whose rows have one line each, it is written like an inline one.
     """
-    layout = _Layout(md.replace("\r\n", "\n").replace("\r", "\n"))
+    layout = Layout(md.replace("\r\n", "\n").replace("\r", "\n"))
     md = "\n".join(layout.raw)
     searched = _ADDRESS_RE.sub(_hide_address, "\n".join(layout.searched))
     out, pos, count = [], 0, 0
@@ -302,12 +342,23 @@ def to_github(md: str) -> tuple[str, int]:
     return "".join(out) + md[pos:], count
 
 
-def write_copy(unit: Path) -> dict:
-    """Write the unit's explanation.github.md; ``{"path", "formulas"}``."""
+def write_converted(unit: Path, name: str, convert: Callable[[str], tuple[str, int]]) -> tuple[str, int]:
+    """Write what ``convert`` makes of the unit's explanation.md beside it as ``name``; its path, and the count."""
     paths = UnitPaths(unit)
     if not paths.explanation.exists():
         raise FileNotFoundError(f"explanation.md: not found in {paths.root}")
-    text, count = to_github(read_text(paths.explanation, "explanation.md"))
-    path = paths.root / COPY_NAME
-    path.write_text(NOTICE + text, encoding="utf-8", newline="\n")
-    return {"path": str(path), "formulas": count}
+    text, count = convert(read_text(paths.explanation, "explanation.md"))
+    path = paths.root / name
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return str(path), count
+
+
+def _with_notice(md: str) -> tuple[str, int]:
+    text, count = to_github(md)
+    return NOTICE + text, count
+
+
+def write_copy(unit: Path) -> dict:
+    """Write the unit's explanation.github.md; ``{"path", "formulas"}``."""
+    path, count = write_converted(unit, COPY_NAME, _with_notice)
+    return {"path": path, "formulas": count}

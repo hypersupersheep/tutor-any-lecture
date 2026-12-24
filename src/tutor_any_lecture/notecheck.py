@@ -200,9 +200,9 @@ def marker_sections(md: str) -> dict[str, list[str]]:
     return out
 
 
-def marker_section_lines(lines: list[str]) -> set[int]:
-    """The indexes of the lines that belong to a marker section, its two marker lines included."""
-    return {i for _, start, end in _sections(lines) for i in range(start, end + 1)}
+def marker_section_lines(lines: list[str], names: tuple[str, ...] = MARKER_NAMES) -> set[int]:
+    """The indexes of the lines that belong to a marker section of ``names``, its two marker lines included."""
+    return {i for name, start, end in _sections(lines) if name in names for i in range(start, end + 1)}
 
 
 def strip_marker_sections(md: str) -> str:

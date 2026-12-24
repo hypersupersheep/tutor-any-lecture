@@ -842,6 +842,13 @@ def _cmd_note_github(args) -> int:
     return EXIT_OK
 
 
+def _cmd_note_obsidian(args) -> int:
+    from .noteobsidian import write_copy
+
+    _print_json(write_copy(Path(args.unit)))
+    return EXIT_OK
+
+
 def _cmd_verify(args) -> int:
     from .verify import format_measures, run_verify
 
@@ -1184,13 +1191,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     cl.add_argument("--unit", type=_path, required=True, help="the unit folder")
     cl.set_defaults(func=_cmd_cite_link)
-    note = sub.add_parser("note", help="write a copy of the note for GitHub")
+    note = sub.add_parser("note", help="write a copy of the note for GitHub or Obsidian")
     note_sub = note.add_subparsers(dest="note_command", required=True)
     ng = note_sub.add_parser(
         "github", help="write explanation.github.md, the note with its formulas in GitHub's own notation"
     )
     ng.add_argument("--unit", type=_path, required=True, help="the unit folder")
     ng.set_defaults(func=_cmd_note_github)
+    no = note_sub.add_parser(
+        "obsidian", help="write explanation.obsidian.md, the note with its answers in callouts that Obsidian folds"
+    )
+    no.add_argument("--unit", type=_path, required=True, help="the unit folder")
+    no.set_defaults(func=_cmd_note_obsidian)
     cards = sub.add_parser("cards", help="export Anki cards, add cards for missed quiz items")
     cards_sub = cards.add_subparsers(dest="cards_command", required=True)
     ce = cards_sub.add_parser("export", help="write cards.tsv (Anki import) from cards.json")

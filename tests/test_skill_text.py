@@ -727,3 +727,21 @@ def test_documents_name_the_pictures_of_a_note():
     entry = section(read(Path("CHANGELOG.md")), "2.0.0-dev.0")
     (bullet,) = [line for line in entry.splitlines() if line.startswith("- Take a short pretest")]
     assert bullet.endswith("Where the lecture argues with a chart, the note can show it, cut from the slide.")
+
+
+# ---- the copy of a note for the vault ----
+
+def test_documents_say_which_copy_goes_into_the_vault():
+    from tutor_any_lecture.noteobsidian import COPY_NAME
+
+    obsidian = read(REFERENCES / "output-targets" / "obsidian.md")
+    vault = section(obsidian, "Where verify runs and where the note goes")
+    for s in ("`tutor-any-lecture note obsidian --unit DIR`", f"Copy `{COPY_NAME}` into the vault under the name "
+              "`explanation.md`", "Obsidian folds only its own callouts", "again after every later fix"):
+        assert s in vault, s
+    assert "In the note itself, which the gate checks, answers stay in `<details>`" in section(obsidian, "Note conventions")
+    row = table_row(section(read(REFERENCES / "output-targets" / "markdown.md"), "Unit folder"), f"`{COPY_NAME}`")
+    assert "| `note obsidian` |" in row
+    (writers,) = [line for line in read(REFERENCES / "commands.md").splitlines()
+                  if line.startswith("**Commands that write a file**")]
+    assert "`note obsidian` (with `folded`, " in writers

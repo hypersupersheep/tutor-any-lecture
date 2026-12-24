@@ -1,0 +1,273 @@
+import json
+import re
+from importlib import resources
+
+import pytest
+
+from tutor_any_lecture.cli import main
+from tutor_any_lecture.notecheck import check_note
+from tutor_any_lecture.noteobsidian import COPY_NAME, to_obsidian
+
+
+def sample(name: str) -> str:
+    return resources.files("tutor_any_lecture").joinpath("data", name, "explanation.md").read_text(encoding="utf-8")
+
+
+def words(text: str) -> list[str]:
+    """The words of a note or its copy, without the marks of quotes, of the answers' boxes and of <details>."""
+    text = re.sub(r"\[!(?:question|info)\][-+]|</?(?:details|summary)[^>]*>", " ", text)
+    return re.sub(r"^[ >]+", "", text, flags=re.MULTILINE).split()
+
+
+@pytest.mark.parametrize("name", ["sample", "sample-zh"])
+def test_every_answer_of_the_samples_becomes_a_callout(name):
+    note = sample(name)
+    copy, folded = to_obsidian(note)
+    assert folded == 7
+    assert "<details" not in copy and "</details>" not in copy
+    callouts = [line for line in copy.split("\n") if re.match(r"> \[!(question|info)\]- \S", line)]
+    assert len(callouts) == 7
+    assert [line.startswith("> [!info]- ") for line in callouts] == [False] * 6 + [True]
+    assert words(copy) == words(note)
+
+
+@pytest.mark.parametrize("name", ["sample", "sample-zh"])
+def test_outside_the_answers_the_samples_stay_as_they_are(name):
+    note = sample(name)
+    outside = re.sub(r"\n *<details>.*?</details>(?=\n)", "", note, flags=re.DOTALL)
+    copy = re.sub(r"\n\n> \[!(?:question|info)\]- (?:.*\n)(?:>.*\n)*(?=\n)", "\n", to_obsidian(note)[0])
+    lines = [[line for line in text.split("\n") if line] for text in (outside, copy)]
+    assert lines[0] == lines[1]
+
+
+@pytest.mark.parametrize("note, copy", [
+    ("*Why?*\n\n<details><summary>Answer</summary>\n\nSo (0:42).\n\n</details>\n\nNext.\n",
+     "*Why?*\n\n> [!question]- Answer\n> So (0:42).\n\nNext.\n"),
+    ("Why?\n<details><summary>Answer</summary>\n\nSo.\n\n</details>\nNext.",
+     "Why?\n\n> [!question]- Answer\n> So.\n\nNext."),
+    ("<details><summary>Answer</summary>Because.</details>", "> [!question]- Answer\n> Because."),
+    ("<details><summary>Answer</summary> One\ntwo.</details>\n", "> [!question]- Answer\n> One\n> two.\n"),
+    ("<details>\n\n<summary>Answer</summary>\n\nYes.\n\n</details>\n", "> [!question]- Answer\n> Yes.\n"),
+    ("<details>\n  <summary> <b>My</b> answer </summary>\n\n\nOne.\n\n\nTwo.\n\n\n</details>\n",
+     "> [!question]- <b>My</b> answer\n> One.\n>\n>\n> Two.\n"),
+    ('<DETAILS class="open">\n<Summary id="a">Answer</SUMMARY>\nYes.\n</Details >\n', "> [!question]- Answer\n> Yes.\n"),
+    ("<details\n  id=\"a\"><summary>Answer</summary>\nYes.\n</details>\n", "> [!question]- Answer\n> Yes.\n"),
+    ("Why? <details><summary>Answer</summary>So.</details> Go on.", "Why?\n\n> [!question]- Answer\n> So.\n\nGo on."),
+    ("<details><summary>A</summary>1</details><details><summary>B</summary>2</details>",
+     "> [!question]- A\n> 1\n\n> [!question]- B\n> 2"),
+    ("<details><summary>A</summary>\n\n1\n\n</details>\n<details><summary>B</summary>\n\n2\n\n</details>",
+     "> [!question]- A\n> 1\n\n> [!question]- B\n> 2"),
+    ("<details><summary></summary>\n\nYes.\n\n</details>", "> [!question]-\n> Yes."),
+    ("<details><summary>Answer</summary></details>", "> [!question]- Answer"),
+    ("问题？\n<details><summary>答案</summary>\n\n一样多：只按本金付息（2:33）。\n\n</details>\n下一段。",
+     "问题？\n\n> [!question]- 答案\n> 一样多：只按本金付息（2:33）。\n\n下一段。"),
+    ("Why?\r\n<details><summary>Answer</summary>\r\n\r\nSo.\r\n\r\n</details>\r\nNext.\r\n",
+     "Why?\n\n> [!question]- Answer\n> So.\n\nNext.\n"),
+], ids=["empty-lines-round-it", "no-empty-line-round-it", "one-line", "text-behind-the-summary", "summary-below",
+        "empty-lines-inside", "letter-case-and-attributes", "tag-over-two-lines", "inside-a-line", "two-on-a-line",
+        "two-in-a-row", "no-words-in-the-summary", "nothing-in-it", "chinese", "windows-line-ends"])
+def test_an_answer_becomes_a_folded_callout(note, copy):
+    assert to_obsidian(note) == (copy, len(re.findall(r"<details", note, re.IGNORECASE)))
+    if "\r" not in note:  # the gate reads the file with \n
+        shape = next(r for r in check_note(note, "en", "deep", 90, "obsidian") if r.name == "details_shape")
+        assert shape.status == "PASS"
+
+
+@pytest.mark.parametrize("content", [
+    "Take\n\n$$\n\\begin{aligned}\na &= b \\\\\nc &= d\n\\end{aligned}\n$$\n\nand go on.",
+    "| a | b |\n|---|---|\n| $x$ | 2 |",
+    "```html\n<details>\n\n  <summary>x</summary>\n</details>\n```",
+    "> [!NOTE]\n> Take care (tutor).\n>\n> Twice.",
+    "- one\n  - two\n\n    more of two",
+    "<table>\n<tr><td>x</td></tr>\n</table>",
+    "<!-- a note\nto myself -->",
+], ids=["formula", "table", "fence", "box", "list", "html", "comment"])
+@pytest.mark.parametrize("indent", ["", "   "], ids=["at-the-margin", "in-an-item"])
+def test_what_an_answer_holds_stays(content, indent):
+    lines = ["<details><summary>Answer</summary>", "", *content.split("\n"), "", "</details>"]
+    note = "\n".join(["1. Why?", *(indent + line if line else "" for line in lines)])
+    quoted = "\n".join("> " + line if line else ">" for line in content.split("\n"))
+    assert to_obsidian(note) == (f"1. Why?\n\n> [!question]- Answer\n{quoted}", 1)
+
+
+def test_an_answer_indented_less_or_with_a_tab():
+    assert to_obsidian("1. Why?\n   <details><summary>A</summary>\n\n So.\n\n\t- one\n</details>")[0] == (
+        "1. Why?\n\n> [!question]- A\n> So.\n>\n>  - one")
+
+
+@pytest.mark.parametrize("opening, begins", [
+    ("<details open>", "> [!question]+ A"),
+    ('<details class="x" OPEN="">', "> [!question]+ A"),
+    ('<details class="not open" data-open="open">', "> [!question]- A"),
+])
+def test_an_open_answer_stays_open(opening, begins):
+    assert to_obsidian(f"{opening}<summary>A</summary>\n\nx\n\n</details>")[0] == f"{begins}\n> x"
+
+
+def test_the_errata_are_an_info_box():
+    table = "| Place | As given |\n|---|---|\n| 5:22 | hard |"
+    details = f"<details><summary>Errata</summary>\n\n{table}\n\n</details>"
+    quoted = "> " + table.replace("\n", "\n> ")
+    assert to_obsidian(f"{details}\n\n<!-- tal:errata -->\n{details}\n<!-- /tal:errata -->\n")[0] == (
+        f"> [!question]- Errata\n{quoted}\n\n"
+        f"<!-- tal:errata -->\n\n> [!info]- Errata\n{quoted}\n\n<!-- /tal:errata -->\n")
+
+
+@pytest.mark.parametrize("note, copy", [
+    ("> Why?\n> <details><summary>A</summary>\n>\n> So.\n>\n> </details>\n> Next.",
+     "> Why?\n>\n> > [!question]- A\n> > So.\n>\n> Next."),
+    ("> [!NOTE]\n> <details><summary>A</summary>So.</details>\nNext.",
+     "> [!NOTE]\n>\n> > [!question]- A\n> > So.\n>\nNext."),
+    ("> > <details><summary>A</summary>\n> >\n> > So.\n> >\n> > </details>", "> > > [!question]- A\n> > > So."),
+    ("> 1. Why?\n>    <details><summary>A</summary>\n>\n>    So.\n>\n>    </details>\n> 2. Next?",
+     "> 1. Why?\n>\n> > [!question]- A\n> > So.\n>\n> 2. Next?"),
+    ("1. > Why?\n   > <details><summary>A</summary>So.</details>\n2. Next?",
+     "1. > Why?\n   >\n   > > [!question]- A\n   > > So.\n   >\n2. Next?"),
+    ("> x\n>\n<details><summary>A</summary>So.</details>\n>\n> y", "> x\n>\n\n> [!question]- A\n> So.\n\n>\n> y"),
+], ids=["quote", "box", "quote-in-a-quote", "list-in-a-quote", "quote-in-a-list", "between-quotes"])
+def test_an_answer_in_a_quote_gets_one_more_level(note, copy):
+    assert to_obsidian(note) == (copy, 1)
+
+
+def test_an_answer_in_an_answer():
+    note = ("1. Why?\n   <details><summary>A</summary>\n\n   So.\n   <details open><summary>B</summary>\n\n"
+            "   ```\n     x\n   ```\n\n   </details>\n   Then.\n\n   </details>")
+    assert to_obsidian(note) == (
+        "1. Why?\n\n> [!question]- A\n> So.\n>\n> > [!question]+ B\n> > ```\n> >   x\n> > ```\n>\n> Then.", 2)
+
+
+ANSWER = "   <details><summary>A</summary>\n\n   So.\n\n   </details>\n"
+FOLDED = "\n> [!question]- A\n> So.\n\n"
+
+
+@pytest.mark.parametrize("written, seen", [
+    ((1, 2, 3), (1, 2, 3)),
+    ((1, 1, 1), (1, 2, 3)),
+    ((3, 3, 7), (3, 4, 5)),
+])
+def test_an_interrupted_list_keeps_the_numbers_a_reader_sees(written, seen):
+    note = "".join(f"{n}. Why?\n{ANSWER}" for n in written)
+    assert to_obsidian(note) == ("".join(f"{n}. Why?\n{FOLDED}" for n in seen).removesuffix("\n"), 3)
+
+
+def test_the_gate_lets_a_list_of_ones_pass():
+    note = "## T\n\n<!-- tal:check -->\n" + f"1. Why?\n{ANSWER}" * 3 + "<!-- /tal:check -->\n"
+    assert [r.name for r in check_note(note, "en", "deep", 90, "obsidian") if r.status == "FAIL"] == []
+
+
+@pytest.mark.parametrize("note, copy", [
+    # No answer interrupts these.
+    ("1. a\n1. b\n\ntext\n\n1. Why?\n" + ANSWER, "1. a\n1. b\n\ntext\n\n1. Why?\n" + FOLDED[:-1]),
+    ("1. a\n1. b\n\n<details><summary>A</summary>So.</details>\n\n1. c", "1. a\n1. b\n\n> [!question]- A\n> So.\n\n1. c"),
+    ("1. > <details><summary>A</summary>So.</details>\n1. b", "1. > > [!question]- A\n   > > So.\n   >\n1. b"),
+    # A list of another kind, or behind a text, begins anew.
+    (f"1. a\n{ANSWER}1. b\n1) c\n1) d", f"1. a\n{FOLDED}2. b\n1) c\n1) d"),
+    (f"1. a\n{ANSWER}1. b\n\ntext\n\n1. c\n1. d", f"1. a\n{FOLDED}2. b\n\ntext\n\n1. c\n1. d"),
+    ("> 1. a\n>    <details><summary>A</summary>\n>\n>    So.\n>\n>    </details>\n> 1. b",
+     "> 1. a\n>\n> > [!question]- A\n> > So.\n>\n> 2. b"),
+    # A list in the item, and lines that only look like items.
+    (f"1. a\n   1. b\n   1. c\n{ANSWER}1. d", f"1. a\n   1. b\n   1. c\n{FOLDED}2. d"),
+    (f"1. a\n\n   ```\n   1. x\n   ```\n{ANSWER}1. b", f"1. a\n\n   ```\n   1. x\n   ```\n{FOLDED}2. b"),
+], ids=["another-list", "at-the-margin-already", "quote-in-the-item", "other-mark", "text-between", "in-a-quote", "list-in-an-item",
+        "code"])
+def test_only_the_items_of_the_interrupted_list_are_numbered(note, copy):
+    assert to_obsidian(note)[0] == copy
+
+
+def test_two_answers_in_one_list_and_a_text_below_it():
+    note = f"1. First?\n{ANSWER}\n2. Second?\n\n{ANSWER}\nText."
+    assert to_obsidian(note) == (f"1. First?\n{FOLDED}2. Second?\n{FOLDED}Text.", 2)
+
+
+def test_a_wider_number_does_not_push_a_text_out_of_its_item():
+    # Behind "10. " a text begins one column further on than behind "1. ".
+    nine = f"1. a\n{ANSWER}" * 9
+    assert to_obsidian(f"{nine}1. b\n{ANSWER}")[0].endswith(f"9. a\n{FOLDED}10. b\n{FOLDED[:-1]}")
+    copy = to_obsidian(f"{nine}1. b\n\n   - c\n{ANSWER}")[0]
+    assert copy.endswith("1. b\n\n   - c\n\n   > [!question]- A\n   > So.\n") and "\n2. " not in copy
+
+
+@pytest.mark.parametrize("note, copy", [
+    (f"1. a?\n{ANSWER}\n   b?\n{ANSWER}1. c?\n{ANSWER}",
+     "1. a?\n\n   > [!question]- A\n   > So.\n\n   b?\n\n   > [!question]- A\n   > So.\n\n"
+     "1. c?\n\n   > [!question]- A\n   > So.\n"),
+    ("> 1. a?\n>    <details><summary>A</summary>\n>\n>    So.\n>\n>    </details>\n>\n>    b.",
+     "> 1. a?\n>\n>    > [!question]- A\n>    > So.\n>\n>    b."),
+    ("- a\n  - b\n    <details><summary>A</summary>\n\n    So.\n\n    </details>\n  - c\n- d",
+     "- a\n  - b\n\n    > [!question]- A\n    > So.\n\n  - c\n- d"),
+    ("1. <details><summary>Why?</summary>\n\n   So.\n\n   </details>\n1. <details><summary>How?</summary>So.</details>",
+     "1. > [!question]- Why?\n   > So.\n\n1. > [!question]- How?\n   > So."),
+], ids=["text-below", "text-below-in-a-quote", "list-in-a-list", "all-of-the-item"])
+def test_an_answer_stays_in_its_item_when_the_margin_would_break_the_list(note, copy):
+    assert to_obsidian(note)[0] == copy
+
+
+@pytest.mark.parametrize("note", [
+    "```html\n<details><summary>A</summary>\n\nx\n\n</details>\n```",
+    "- ~~~\n  <details><summary>A</summary>x</details>\n  ~~~",
+    "> ```\n> <details><summary>A</summary>x</details>\n> ```",
+    "Write `<details><summary>A</summary>x</details>`.",
+    "<!-- <details><summary>A</summary>x</details> -->",
+    "1. a\n1. b\n\n![[figures/a.png|text]] and [[#Heading]]\n\n> [!NOTE]\n> x  \n\ttab ",
+    "",
+])
+def test_code_comments_and_the_rest_stay(note):
+    assert to_obsidian(note) == (note, 0)
+
+
+def test_the_words_of_a_summary_may_name_a_tag():
+    assert to_obsidian("<details><summary>What is `</details>`?</summary>\n\nA `</summary>`.\n\n</details>")[0] == (
+        "> [!question]- What is `</details>`?\n> A `</summary>`.")
+
+
+def write_note(unit, note: str):
+    path = unit / "explanation.md"
+    path.write_text(note, encoding="utf-8", newline="\n")
+    return path
+
+
+@pytest.mark.parametrize("unreadable", [
+    "<details>\nNo summary.\n</details>",
+    "<details><summary>Never closed</summary>",
+    "| a |\n|---|\n| <details><summary>A</summary>x</details> |",
+    "<div>\n<details><summary>A</summary>x</details>\n</div>",
+    "> <details><summary>A</summary>\nx\n> </details>",
+], ids=["no-summary", "not-closed", "table", "other-html", "leaves-its-quote"])
+def test_what_cannot_be_read_stays_and_is_named(tmp_path, capsys, unreadable):
+    write_note(tmp_path, f"# T\n\n<details><summary>A</summary>x</details>\n\n{unreadable}\n")
+    number = 5 + unreadable[: unreadable.index("<details")].count("\n")
+    assert main(["note", "obsidian", "--unit", str(tmp_path)]) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out)["folded"] == 1
+    assert (tmp_path / COPY_NAME).read_text(encoding="utf-8") == f"# T\n\n> [!question]- A\n> x\n\n{unreadable}\n"
+    (line,) = err.splitlines()
+    assert line.startswith(f"warning: explanation.md: line {number}: ")
+
+
+def test_the_line_of_an_answer_in_an_answer_is_the_notes_own(tmp_path, capsys):
+    write_note(tmp_path, "1. Why?\n   <details>\n\n   <summary>A</summary>\n\n   So.\n   <details>x</details>\n   </details>\n")
+    assert main(["note", "obsidian", "--unit", str(tmp_path)]) == 0
+    assert "explanation.md: line 7: " in capsys.readouterr().err
+    assert (tmp_path / COPY_NAME).read_text(encoding="utf-8") == (
+        "1. Why?\n\n> [!question]- A\n> So.\n> <details>x</details>\n")
+
+
+def test_the_copy_is_written_beside_the_note(tmp_path, capsys):
+    unit = tmp_path / "课程 资料" / "第1周"
+    unit.mkdir(parents=True)
+    note = "# T\r\n\r\n1. 为什么？\r\n   <details><summary>答案</summary>\r\n\r\n   $x$\r\n\r\n   </details>\r\n"
+    (unit / "explanation.md").write_bytes(note.encode("utf-8"))
+    assert main(["note", "obsidian", "--unit", str(unit)]) == 0
+    out, err = capsys.readouterr()
+    path = unit / COPY_NAME
+    assert COPY_NAME == "explanation.obsidian.md"
+    assert json.loads(out) == {"path": str(path), "folded": 1} and err == ""
+    assert path.read_bytes().decode("utf-8") == "# T\n\n1. 为什么？\n\n> [!question]- 答案\n> $x$\n"
+    assert (unit / "explanation.md").read_bytes().decode("utf-8") == note
+    assert main(["note", "obsidian", "--unit", str(unit)]) == 0  # it writes over its own copy
+
+
+def test_a_unit_without_a_note(tmp_path, capsys):
+    assert main(["note", "obsidian", "--unit", str(tmp_path)]) == 1
+    assert capsys.readouterr().err.startswith("explanation.md: not found in ")
+    assert not (tmp_path / COPY_NAME).exists()

@@ -19,6 +19,7 @@ Every unit lives at `<workspace>/courses/<course>/<unit>/` with fixed file names
 | `plan.json` | you | what the unit teaches (see [teaching](../teaching.md)) |
 | `explanation.md` | you | the note (see [writing](../writing.md)) |
 | `explanation.github.md` | `note github` | a copy of the note for GitHub, when it is read or shared there |
+| `explanation.obsidian.md` | `note obsidian` | a copy of the note for the vault, its answers in callouts that fold (see [obsidian](obsidian.md)) |
 | `items.json` | you | the item bank |
 | `assignment.json` | `items assign` | which variant is asked in which phase |
 | `cards.json` | you; `cards add-misses` appends | the Anki cards |
