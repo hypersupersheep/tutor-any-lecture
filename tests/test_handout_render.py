@@ -493,7 +493,16 @@ def test_reading_back_never_stops_a_render(unit, passes, monkeypatch, capsys):
 
 SYSTEM_FONTS = ("/System/Library/Fonts/Supplemental/Arial.ttf", "C:/Windows/Fonts/arial.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf")
-KATEX_STUB = "window.katex = {render: (tex, el) => { el.textContent = tex; }};\n"
+# Like KaTeX, it sets a formula as pieces in a .katex; the page then waits for the font KaTeX_Main.
+KATEX_STUB = r"""window.katex = {render: (tex, el) => {
+  el.innerHTML = '<span class="katex"><span class="katex-html"></span></span>';
+  for (const piece of tex.split(/(?<=[+=])/)) {
+    const base = el.querySelector(".katex-html").appendChild(document.createElement("span"));
+    base.textContent = piece;
+    base.style.display = "inline-block";
+  }
+}};
+"""
 
 
 @pytest.fixture
@@ -508,7 +517,9 @@ def real_browser(tmp_path, tmp_cfg, monkeypatch):
     folder.mkdir()
     files = {sheet.KATEX_JS: folder / "katex.min.js", sheet.KATEX_CSS: folder / "katex.min.css"}
     files[sheet.KATEX_JS].write_text(KATEX_STUB, encoding="utf-8", newline="\n")
-    files[sheet.KATEX_CSS].write_text("", encoding="utf-8")
+    shutil.copyfile(font, folder / "main.ttf")
+    files[sheet.KATEX_CSS].write_text('@font-face { font-family: KaTeX_Main; src: url("main.ttf"); }\n', encoding="utf-8",
+                                      newline="\n")
     for name in (sheet.RED_PEN, *handout_page.HANDOUT_FONTS):
         files[name] = folder / Path(name).name
         shutil.copyfile(font, files[name])
@@ -638,6 +649,119 @@ def test_a_language_from_right_to_left_starts_at_the_right(unit, real_browser, t
     assert order == [str(turned).lower()] * 2 + ["rtl" if turned else "ltr"]
 
 
+@pytest.mark.parametrize("line, selector, length", [
+    ("نص $x+y=z$ نهاية", ".math", 5), ("نص (slide 1, 3:06–3:54) نهاية", ".ref", 18),
+    ("```c\nf(x) = 1;\n```", ".code pre", 7), ("![](f.svg)", "svg.fig text", 7)],
+    ids=["formula", "citation", "code", "figure"])
+def test_what_never_turns_reads_from_left_to_right_in_arabic(unit, real_browser, line, selector, length):
+    (unit / "f.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="9mm" viewBox="0 0 40 9" '
+                                'font-size="4"><text x="9" y="5">f(x) = 1;</text></svg>', encoding="utf-8", newline="\n")
+    write_handout(unit, ARABIC.replace("DNA هو الحامل $x+y$ للجين.", line))
+    lefts = [float(left) for left in probed(unit, "ink", f"""const lefts = [], r = document.createRange();
+        const walk = document.createTreeWalker(document.querySelector("{selector}"), NodeFilter.SHOW_TEXT);
+        for (let t = walk.nextNode(); t; t = walk.nextNode()) for (let i = 0; i < t.length; i++) {{
+            r.setStart(t, i); r.setEnd(t, i + 1);
+            if (r.toString().trim()) lefts.push(t.parentElement.getStartPositionOfChar
+                ? t.parentElement.getStartPositionOfChar(i).x : r.getBoundingClientRect().left); }}
+        return lefts.join(" ");""")]
+    assert len(lefts) == length and lefts == sorted(lefts)
+
+
+def test_a_word_too_wide_for_its_node_is_named_in_arabic_too(unit, real_browser):
+    m = {**MAP, "nodes": [{**MAP["nodes"][0], "label": "W" * 60}, MAP["nodes"][1]]}
+    UnitPaths(unit).map.write_text(json.dumps(m), encoding="utf-8", newline="\n")
+    told = {}
+    for tag in ("en", "ar"):
+        write_handout(unit, f"@lang {tag}\n{MAPPED}")
+        told[tag] = [text for _, text in measured(unit, "ink").problems if text.startswith("node a: its label is ")]
+    assert len(told["en"]) == 1 and told["ar"] == told["en"]
+
+
+TURNED_MAP = """@lang {}
+# T (slides 1-9)
+@map
+a b
+c .
+## P (slide 1)
+::: definition A {{#a}}
+x
+:::
+::: theorem Claim 1 | B {{#b}}
+x
+:::
+::: example Claim 1 | C {{#c}}
+x
+---
+y
+:::
+"""
+
+
+@pytest.mark.parametrize("theme", ["ink", "pens"])
+@pytest.mark.parametrize("name", ["القانون 1", "Claim 1"])
+def test_the_top_line_of_a_node_keeps_its_gaps_in_arabic(unit, real_browser, name, theme):
+    """Between the number and the name, and before what an example is one of; in the key node both ends keep their places."""
+    nodes = [{"id": name, "label": name * 9, "type": kind, "order": n}
+             for n, (name, kind) in enumerate((("a", "definition"), ("b", "theorem"), ("c", "example")), 1)]
+    m = {"nodes": [{**nodes[0], "key": True}, *nodes[1:]],
+         "edges": [{"from": "a", "to": "b", "verb": "x"}, {"from": "a", "to": "c", "verb": "y"}]}
+    UnitPaths(unit).map.write_text(json.dumps(m), encoding="utf-8", newline="\n")
+    gaps = {}
+    for tag in ("en", "ar"):
+        write_handout(unit, TURNED_MAP.format(tag).replace("Claim 1", name))
+        gaps[tag] = [float(gap) for gap in probed(unit, theme, """
+            const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+            const apart = (a, b) => Math.max(b.left - a.right, a.left - b.right);
+            const rtl = getComputedStyle(document.querySelector(".node")).direction === "rtl";
+            const inside = (a, node, start) => (start === rtl ? node.right - a.right : a.left - node.left);
+            const [key, b, c] = ["a", "b", "c"].map((id) => `[data-id="${id}"]`);
+            return [apart(box(`${b} .no`), box(`${b} .ty`)), apart(box(`${c} .ty`), box(`${c} .of`)),
+                    inside(box(`${key} .no`), box(key), true), inside(box(`${key} .pg`), box(key), false)].join(" ");""")]
+    assert min(gaps["en"]) > 3
+    assert gaps["ar"] == pytest.approx(gaps["en"], abs=0.5)
+
+
+@pytest.mark.parametrize("opening", ["definition خلية", "proof"])
+def test_an_element_at_the_right_stands_there_in_arabic_too(unit, real_browser, opening):
+    """The columns of the block keep their places, and the text in both of them turns."""
+    table = "| ألف | باء |\n|:--|:--|\n| واحد | اثنان |\n{right}"
+    write_handout(unit, ARABIC.replace("definition خلية", opening).replace("للجين.\n", f"للجين.\n{table}\n"))
+    assert probed(unit, "ink", """const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+        return [box(".rt").left > box(".bl").right, box(".rt th").left > box(".rt th + th").left,
+                getComputedStyle(document.querySelector(".bl p")).direction].join(" ");""") == ["true", "true", "rtl"]
+
+
+def test_the_square_of_an_arabic_proof_keeps_its_gap(unit, real_browser):
+    """The last word ends a little further left in each proof, so that it meets the square everywhere."""
+    lasts = ["نص " * 57 + "كل", *("نص " * words + "ا" * letters for words in range(20, 34) for letters in range(1, 9))]
+    write_handout(unit, ARABIC + "".join(f"::: proof\n{last}\n:::\n" for last in lasts))
+    found = probed(unit, "ink", """return [...document.querySelectorAll(".qed")].map((square) => {
+        const q = square.getBoundingClientRect(), r = document.createRange();
+        r.selectNodeContents(square.previousElementSibling);
+        const beside = [...r.getClientRects()].filter((box) => box.bottom > q.top && box.top < q.bottom);
+        return Math.min(999, ...beside.map((box) => (box.left - q.right) * 25.4 / 96)); }).join(" ");""")
+    gaps = [float(gap) for gap in found]
+    assert len(gaps) == 113 and min(gaps) >= 0.99
+    assert 999 in gaps and any(gap < 8 for gap in gaps)  # some squares moved below, some stand beside a word near them
+
+
+def test_the_words_of_a_proof_and_of_a_correction_keep_their_gaps_in_arabic(unit, real_browser):
+    """Also beside Latin letters, with which they would else be one run from left to right."""
+    block = "::: proof\nDNA نص\n:::\n::: example القانون 1 | عنوان\nنص\n---\nDNA نص RNA ~~RNA~~{{DNA}}\n:::\n>> 8:12 نص\n"
+    gaps = {}
+    for tag in ("en", "ar"):
+        write_handout(unit, ARABIC.replace("@lang ar", f"@lang {tag}") + block)
+        gaps[tag] = [float(gap) for gap in probed(unit, "ink", """
+            const apart = (a, b) => Math.max(b.left - a.right, a.left - b.right);
+            const word = (kind) => { const r = document.createRange(), text = kind.nextSibling;   // the letters "DNA"
+                r.setStart(text, 0); r.setEnd(text, 3); return apart(kind.getBoundingClientRect(), r.getBoundingClientRect()); };
+            const [wrong, pen] = document.querySelector(".fix").children;
+            return [word(document.querySelector(".proof .kind")), word(document.querySelector(".sol .kind")),
+                    apart(wrong.getBoundingClientRect(), pen.getBoundingClientRect())].join(" ");""")]
+    assert min(gaps["en"]) > 2.5
+    assert gaps["ar"] == pytest.approx(gaps["en"], abs=0.5)
+
+
 def test_a_formula_between_two_steps_does_not_start_the_count_again(unit, real_browser, capsys):
     import pypdfium2
 
@@ -737,10 +861,18 @@ def test_a_symbol_is_corrected_in_a_formula(unit, pinned, theme):
 def test_a_message_names_a_fix_as_it_is_written(unit, pinned, capsys):
     write_handout(unit, CLEAN)
     pinned(unit, "ink")
-    write_handout(unit, CLEAN + "::: definition Slip\n$\\fix{a}{\\nosuch}$\n:::\n>> 8:12 a slip\n")
+    slips = [r"$\fix{\sigma}{\nosuch}$", r"$abc + \fix{\sigma}{\nosuch}$", r"$\fix{abcdefghij}{\nosuch}$",
+             r"$\nosuch + abcdefghij\fix{a}{\mu}$", r"$\frac\fix{a}{\mu}$"]
+    write_handout(unit, CLEAN + "::: definition Slip\n" + "\n".join(slips) + "\n:::\n>> 8:12 a slip\n")
     assert render(unit, "--force") == 1
-    err = capsys.readouterr().err
-    assert r"formula \fix{a}{\nosuch}: Undefined control sequence" in err and "fixsymbol" not in err
+    err = capsys.readouterr().err.replace("\u0332", "")  # KaTeX underlines the fault
+    unknown = r"Undefined control sequence: \nosuch at position"
+    for formula, message in zip(slips, [
+            rf"{unknown} 14: \fix{{\sigma}}{{\nosuch}}", rf"{unknown} 20: …+ \fix{{\sigma}}{{\nosuch}}",
+            rf"{unknown} 18: …ix{{abcdefghij}}{{\nosuch}}", rf"{unknown} 1: \nosuch + abcdefghij\fi…",
+            r"Unexpected end of input in a macro argument, expected '}' at position 6: \frac\fix{a}{\mu}"]):
+        assert f"formula {formula.strip('$')}: {message}\n" in err
+    assert "@" not in err and "symbol{" not in err
 
 
 LAST_LINES = ["The last line of this proof is made to run over the whole width of the column so that the square at",

@@ -243,9 +243,10 @@ def test_the_pen_is_asked_for_by_a_correction(line, pen):
 
 
 @pytest.mark.parametrize("tex, shown", [
-    (r"\fix{\sigma}{\mu}", r"\fixsymbol{\sigma}{\mu}"), (r"a\fix{x_1}{x_2}b", r"a\fixsymbol{x_1}{x_2}b"),
-    (r"\fix{\le}{\ge}", r"\fixsymbol{\le}{\ge}"), (r"\fix{3}{b^2}", r"\fixsymbol{3}{b^2}"), (r"\fix{≤}{≥}", r"\fixsymbol{≤}{≥}"),
-    (r"\why{by $\fix{a}{\mu}$}{=}", r"\why{by $\scriptstyle \fixsymbol{a}{\mu}$}{=}"),
+    (r"\fix{\sigma}{\mu}", r"\f@x{\sigma}{\mu}"), (r"a\fix{x_1}{x_2}b", r"a\f@x{x_1}{x_2}b"),
+    (r"\fix{\le}{\ge}", r"\f@x{\le}{\ge}"), (r"\fix{3}{b^2}", r"\f@x{3}{b^2}"), (r"\fix{≤}{≥}", r"\f@x{≤}{≥}"),
+    (r"\fix{A}{ℝ}", r"\f@x{A}{ℝ}"), (r"\fix{h}{ℓ_1}", r"\f@x{h}{ℓ_1}"),
+    (r"\why{by $\fix{a}{\mu}$}{=}", r"\why{by $\scriptstyle \f@x{a}{\mu}$}{=}"),
     *((tex, tex) for tex in (r"\fix{3}{4}", r"\fix{\sigma}{s}", r"\fix{5\%}{6\%}", r"\fix{\sigma}{$\mu$}", r"\\fix{a}{\mu}",
                              r"\fixed{a}{\mu}")),
 ])
@@ -821,6 +822,15 @@ def test_a_block_that_is_taller_than_a_page_is_split(measured):
     assert line == 4
     assert text.endswith(" mm too tall: what starts at line 6 is taller than a page; split it in two, "
                          "the second part on a new page (## TITLE), or cut text")
+
+
+def test_a_block_taller_than_a_page_that_is_not_the_first_needs_both(measured):
+    """A new page alone would bring the message that the block is taller than a page, and only then."""
+    text = TOP + definitions(1) + "::: definition Set\n" + "A line.\n" * 40 + ":::\n" + definitions(1)
+    [(line, text)] = measured(text).problems
+    assert line == 4
+    assert text.endswith(" mm too tall: what starts at line 9 is taller than a page; start a new page (## TITLE) before it "
+                         "and split it in two, the second part on one more page, or cut text")
 
 
 def test_what_leaves_an_overfull_page_at_the_right_is_still_said(measured):

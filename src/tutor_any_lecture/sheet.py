@@ -144,9 +144,11 @@ def _tex(tex: str, problems: set[str]) -> list[Node]:
 def _atom(s: str, i: int, problems: set[str]) -> tuple[list[Node], int] | None:
     """What starts at ``i`` and is never cut by ``==`` or ``**``, with the position after it.
 
-    An "answer" is the sheet's own kind of node: ``text`` is what stands between the brackets, as written."""
+    Two kinds of node are the sheet's own: "answer", whose ``text`` is what stands between the brackets, as written,
+    and "cite", which holds the parts of one citation."""
     if shared := markup.atom(s, i):
-        return shared
+        nodes, end = shared
+        return ([Node("cite", children=nodes)] if nodes[0].kind == "src" else nodes), end
     if s[i] == "$" and (m := FORMULA_RE.match(s, i)):
         problems |= markup.formula_problems(m)
         return [Node("formula", m[1], _tex(m[1], problems))], m.end()

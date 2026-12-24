@@ -123,7 +123,7 @@ Inside a line:
 - `*term*`: italics, for the term being defined. `**strong**`: bold. `==highlight==`: the marker, once a page. `\$`: a dollar sign, also of a price: `\$5`.
 - `(slide 8)`, `(slides 3-9)`, `(06:12)`, `(slide 8, 06:12-07:30)`: citations. `[text](#id)`: the text with the page of the block that carries the id.
 
-Refused: `===` and `[[...]]`, which belong to the review sheet, and text outside a block. Any other mark is printed as typed: `- ` for a list, backticks inside a line, `<br>`, a TeX command outside `$...$`.
+Refused: `===` and `[[...]]`, which belong to the review sheet, and text outside a block. Any other mark is printed as typed: `- ` for a list, backticks inside a line, `<br>`, a TeX command or `\%` outside `$...$`.
 
 ## Example
 

@@ -86,16 +86,25 @@ def _markup_warnings(doc: Handout, problems: list[Problem]) -> Iterator[Problem]
 
 
 # Marks of other files that an agent brings along: a list, a heading, code, a line break, TeX outside a formula.
-# In "C:\Users" and "\n" the backslash begins no TeX.
-_TYPED_RE = re.compile(r"^(?:[-*]|#{3,})(?=\s)|`|<br\s*/?>|\\[(\[]|(?<![A-Za-z:\\])\\[A-Za-z]{2,}")
+# In "\n" the backslash begins no TeX, and none does in a path.
+_TYPED_RE = re.compile(r"^(?:[-*]|#{3,})(?=\s)|`|<br\s*/?>|\\[(\[%]|(?<![A-Za-z:\\])\\[A-Za-z]{2,}")
+# A path such as "C:\Program Files (x86)\Common Files". It goes on at a backslash right after a letter, a digit or ")",
+# so that a TeX command after a space behind the path is still found.
+_PATH_RE = re.compile(r"[A-Za-z]:\\+[^\\\n]*(?:(?<=[\w)])\\+[^\\\n]*)*")
+
+
+def _typed_mark(raw: str) -> re.Match | None:
+    """The first mark in the text of a line that a page prints as it is typed."""
+    return _TYPED_RE.search(_PATH_RE.sub(lambda path: path[0].replace("\\", "/"), mask_formulas(raw)))
 
 
 def _typed_marks(doc: Handout, problems: list[Problem]) -> Iterator[Problem]:
     """The first mark of each text that the pages print as it is typed; a line with one of ``problems`` is left out."""
     faulty = {problem.line for problem in problems}
     for text in (text for texts in text_fields(doc) for text in texts):
-        if text.line not in faulty and (mark := _TYPED_RE.search(mask_formulas(text.raw))):
-            instead = "a formula stands in $...$" if mark[0].startswith("\\") else "a handout has no such mark"
+        if text.line not in faulty and (mark := _typed_mark(text.raw)):
+            instead = ("outside a formula a % needs no backslash" if mark[0] == r"\%" else
+                       "a formula stands in $...$" if mark[0].startswith("\\") else "a handout has no such mark")
             yield Problem(text.line, f"'{mark[0]}' is printed as typed; {instead}")
 
 

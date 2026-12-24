@@ -98,15 +98,17 @@
     const macros = {
       "\\why": "\\mathrel{\\overset{\\htmlClass{why}{\\textsf{#1}}\\rule[-0.28em]{0em}{0.28em}}{#2}}",
       "\\fix": "\\htmlClass{wrong}{#1}\\htmlClass{pen}{\\text{#2}}",
-      "\\fixsymbol": "\\htmlClass{wrong}{#1}\\htmlClass{symbol}{#2}",
+      "\\f@x": "\\htmlClass{wrong}{#1}\\htmlClass{symbol}{#2}",
     };
+    // \f@x is written \fix in handout.md. The two are of one length, so that a position KaTeX names is right; its excerpt
+    // can underline the name (U+0332 after each letter) or cut it at either end.
+    const written = (t) => t.replace(/(\\\u0332?f\u0332?|…f?)@(?=\u0332?x|…)/g, "$1i");
     document.querySelectorAll(".math").forEach((el) => {
       const tex = el.textContent;
       try {
         katex.render(tex, el, { displayMode: el.classList.contains("display"), throwOnError: true,
           trust: (c) => c.command === "\\htmlClass", strict: false, macros: Object.assign({}, macros) });
       } catch (e) {
-        const written = (t) => t.replaceAll("\\fixsymbol", "\\fix");   // as handout.md has it
         problem(lineOf(el), "formula " + written(tex).slice(0, 40) + ": " + written(String(e.message || e)).replace(/^KaTeX parse error: /, ""));
       }
     });
@@ -388,7 +390,7 @@
         col.querySelectorAll(".qed").forEach((square) => {
           const text = square.parentElement, q = square.getBoundingClientRect();
           const taken = [...inked(text), ...[...text.querySelectorAll(".figure > svg, .code")].map((el) => el.getBoundingClientRect())];
-          if (taken.some((r) => r.right > q.left - G.qedGap && r.left < q.right && r.bottom > q.top && r.top < q.bottom)) text.classList.add("below");
+          if (taken.some((r) => r.right > q.left - G.qedGap && r.left < q.right + G.qedGap && r.bottom > q.top && r.top < q.bottom)) text.classList.add("below");
         });
         const room = pg.querySelector(".body").clientHeight, top = col.getBoundingClientRect().top;
         const blocks = [...col.children];
@@ -414,8 +416,10 @@
         tooLow = used > room + 1 || notesEnd > room + 1;
         if (used > room + 1) {
           const first = blocks.find((b) => b.getBoundingClientRect().bottom - top > room + 1);
-          const cure = first === blocks[0] ? `what starts at line ${lineOf(first)} is taller than a page; split it in two, the second part on a new page (## TITLE)`
-            : `start a new page (## TITLE) before line ${lineOf(first)}`;
+          const tall = `what starts at line ${lineOf(first)} is taller than a page; `;
+          const cure = first.getBoundingClientRect().height <= room + 1 ? `start a new page (## TITLE) before line ${lineOf(first)}`
+            : first === blocks[0] ? tall + "split it in two, the second part on a new page (## TITLE)"
+            : tall + "start a new page (## TITLE) before it and split it in two, the second part on one more page";
           problem(pline, `page ${row.page} "${title}" is ${mm(used - room)} mm too tall: ${cure}, or cut text`);
         } else if (notesEnd > room + 1) {
           const last = notes.find((n) => n.top + n.h > room + 1);

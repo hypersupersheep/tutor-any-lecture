@@ -133,6 +133,8 @@ def test_markup_details_come_in_line_order():
     "$5\\%$ of 5% and $x$, $y$: $x$",
     "costs \\$5 and earns \\$3 a year",
     "$$a$$ << see $b$",
+    "so $a\\ $",
+    "公式 $x$①",
     "f(x) = x**2",
     "[[E[X]]] and $[[E[X]]]$",
     "the half-open [[ [0, 1) ]]",
@@ -232,12 +234,13 @@ def rule(page, selector):
     ("★ !! Key", ['<div class="row pitfall star">Key</div>']),
     ("==x== and **y**", ['<span class="hl">x</span> and <span class="em">y</span>']),
     ("==x **y**==", ['<span class="hl">x <span class="em">y</span></span>']),
-    ("growth (0:54) (slide 2)", ['<span class="src">(0:54)</span>', '<span class="src">(slide 2)</span>']),
-    ("增长（0:54）", ['增长<span class="src">（0:54）</span>']),
+    ("growth (0:54) (slide 2)", ['<span class="cite"><span class="src">(0:54)</span></span> <span class="cite"><span class="src">(slide 2)</span></span>']),
+    ("增长（0:54）", ['增长<span class="cite"><span class="src">（0:54）</span></span>']),
     ("growth ([0:54](https://v.example/x?t=54))",
      ['<span class="src">(<a href="https://v.example/x?t=54">0:54</a>)</span>']),
     ("growth ([0:54](https://v.example/x?a=1&t=54), slide 2)",
-     ['<span class="src">(<a href="https://v.example/x?a=1&amp;t=54">0:54</a>,</span> <span class="src">slide 2)</span>']),
+     ['<span class="cite"><span class="src">(<a href="https://v.example/x?a=1&amp;t=54">0:54</a>,</span> '
+      '<span class="src">slide 2)</span></span>']),
     ("growth ([3:06](https://v.example/x?t=1,2)–[3:54](https://v.example/x?t=3), 4:18，5:03)",
      ['<span class="src">(<a href="https://v.example/x?t=1,2">3:06</a>–<a href="https://v.example/x?t=3">3:54</a>,</span> '
       '<span class="src">4:18，</span><span class="src">5:03)</span>']),
@@ -794,12 +797,14 @@ def test_browser_timeout_is_one_line(unit, fake_browser, monkeypatch, capsys):
 
 SYSTEM_FONTS = ("/System/Library/Fonts/Supplemental/Arial.ttf", "C:/Windows/Fonts/arial.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf")
-# Like KaTeX, it sets a formula as pieces that never break, and a line may end after a "+". \tall is a box of 15 mm.
+# Like KaTeX, it sets a formula in a .katex as pieces that never break, and a line may end after a "+". \tall is a box of 15 mm.
 KATEX_STUB = r"""window.katex = {render: (tex, el) => {
   if (tex.includes("\\bad")) throw new Error("Undefined control sequence");
   el.textContent = "";
+  const formula = el.appendChild(document.createElement("span"));
+  formula.className = "katex";
   for (const piece of tex.split(/(?<=\+)/)) {
-    const base = el.appendChild(document.createElement("span"));
+    const base = formula.appendChild(document.createElement("span"));
     base.textContent = piece;
     base.style.cssText = "display: inline-block; white-space: nowrap";
   }
@@ -985,15 +990,55 @@ def test_a_language_from_right_to_left_starts_at_the_right(tmp_path, real_browse
     assert rows == [turned]
 
 
+# The left end of each character, but the spaces, in the elements of ``selector``.
+LEFTS = """return all("%s").map((el) => {
+  const lefts = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), r = document.createRange();
+  for (let t = walk.nextNode(); t; t = walk.nextNode()) for (let i = 0; i < t.length; i++) {
+    r.setStart(t, i); r.setEnd(t, i + 1);
+    if (r.toString().trim()) lefts.push(r.getBoundingClientRect().left);
+  }
+  return lefts;
+});"""
+
+
+def test_a_citation_in_arabic_reads_from_left_to_right(tmp_path, real_browser):
+    text = "- نص قصير (3:06–3:54) ثم (3:06–3:54, 1:05:03–1:05:51, slide 12) نهاية\n"
+    alone, *parts = look(tmp_path, real_browser, text, LEFTS % ".src", lang="ar")
+    assert len(alone) == len("(3:06–3:54)") and len(parts) == 3
+    for lefts in (alone, sum(parts, [])):
+        assert lefts == sorted(lefts)
+
+
+@pytest.mark.parametrize("lang, piece", [("ar", "isolate"), ("en", "normal"), ("zh", "normal")])
+def test_a_citation_is_a_piece_of_its_own_only_where_the_text_turns(tmp_path, real_browser, lang, piece):
+    """Elsewhere it stands in the text as ever: isolated, "）" and the "，" after it would stand further apart."""
+    found = look(tmp_path, real_browser, "增长（3:06），再 [[x]]\n", """return all(".cite, .gap").map(
+        (el) => getComputedStyle(el).unicodeBidi);""", cloze=True, lang=lang)
+    assert found == [piece, piece]
+
+
+def test_a_formula_in_arabic_reads_from_left_to_right(tmp_path, real_browser):
+    [lefts] = look(tmp_path, real_browser, "- نص $x+y+z$ نهاية\n", LEFTS % ".m", lang="ar")
+    assert len(lefts) == 5 and lefts == sorted(lefts)
+
+
+@pytest.mark.parametrize("word", ["نص", "DNA"])  # the word on both sides of the blank
+def test_the_number_of_a_blank_keeps_its_distance_in_arabic(tmp_path, real_browser, word):
+    [apart] = look(tmp_path, real_browser, f"- {word} [[كلمة]] {word}\n", """return all(".gap").map((gap) =>
+        (gap.children[0].getBoundingClientRect().left - box(gap.children[1]).right) / size(gap));""", cloze=True, lang="ar")
+    assert apart == pytest.approx(0.15, abs=0.02)
+
+
 def shifted(tail, count=60):
     """Lines whose ``tail`` starts a little further right each time, so that it meets the line's end everywhere."""
     return "".join(f"- {'n ' * k}{tail}\n" for k in range(count))
 
 
-def test_a_time_range_never_breaks(tmp_path, real_browser):
+@pytest.mark.parametrize("lang", ["en", "ar"])
+def test_a_time_range_never_breaks(tmp_path, real_browser, lang):
     text = shifted("(3:06–3:54, 1:05:03–1:05:51, slide 12)")
     rows = look(tmp_path, real_browser, text, """return all(".li").map((li) => all(".src", li).map(
-        (part) => [part.textContent, part.getClientRects().length, part.getBoundingClientRect().top]));""")
+        (part) => [part.textContent, part.getClientRects().length, part.getBoundingClientRect().top]));""", lang=lang)
     assert len(rows) == 60
     for row in rows:
         assert [(part, lines) for part, lines, _ in row] == [("(3:06–3:54,", 1), ("1:05:03–1:05:51,", 1), ("slide 12)", 1)]
@@ -1111,6 +1156,7 @@ def test_a_heading_goes_with_a_block_that_leaves_no_room_for_the_empty_line(unit
     assert [text.split()[:-3] for text in texts] == [["before"], ["Late", *words]]
 
 
+@pytest.mark.parametrize("lang", ["en", "ar"])
 @pytest.mark.parametrize("line, overflow", [
     (f"- so ${'x' * 300}$ ends", 1),
     (f"!! ${'x' * 300}$", 1),
@@ -1118,7 +1164,9 @@ def test_a_heading_goes_with_a_block_that_leaves_no_room_for_the_empty_line(unit
     (f"- so ${'x + ' * 100}x$ ends", 0),
     (f"- {'so ' * 30}${'x' * 30}$ ends", 0),
 ])
-def test_a_long_inline_formula_counts(unit, real_browser, capsys, line, overflow):
+def test_a_long_inline_formula_counts(unit, real_browser, capsys, line, overflow, lang):
+    plan = json.loads(fx("units", "ok", "plan.json").read_text(encoding="utf-8"))
+    UnitPaths(unit).plan.write_text(json.dumps({**plan, "note_language": lang}), encoding="utf-8", newline="\n")
     write_sheet(unit, f"# T\n{line}\n")
     assert render(unit) == 0
     assert json.loads(capsys.readouterr().out)["overflow"] == overflow

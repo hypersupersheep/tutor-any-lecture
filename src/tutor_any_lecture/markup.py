@@ -20,6 +20,7 @@ DISPLAY_RE = re.compile(r"\$\$((?:\\.|(?!\$\$)[^\\])+)\$\$")  # applied with ful
 LINK_RE = re.compile(r"\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))*)\)")
 # From the start of a formula to its first % without a backslash.
 BARE_PERCENT_RE = re.compile(r"(?:\\.|[^\\%])*%", re.DOTALL)
+_ESCAPED_RE = re.compile(r"\\.", re.DOTALL)  # a backslash and the character that belongs to it
 MASK = "\ue000"  # stands for each character of a formula or of \$ while a line is searched
 
 # The details that both checks give for a mark that is not closed.
@@ -59,8 +60,10 @@ def mask_formulas(s: str) -> str:
 
 def formula_problems(m: re.Match) -> set[str]:
     """What makes ``m``, a match of ``FORMULA_RE``, print something else than what is written: "price" when its
-    signs are those of two amounts, as in "$5 and $3" (the rule by which Pandoc reads them), or "percent"."""
-    if m[1][0].isspace() or m[1][-1].isspace() or m.string[m.end():m.end() + 1].isdigit():
+    signs are those of two amounts, as in "$5 and $3" (the rule by which Pandoc reads them), or "percent".
+    The space of TeX's own ``\\ `` is no space at the end, and ① is no digit."""
+    ends_in_space = _ESCAPED_RE.sub("", m[1])[-1:].isspace()
+    if m[1][0].isspace() or ends_in_space or m.string[m.end():m.end() + 1].isdecimal():
         return {"price"}
     return percent_problems(m[1])
 

@@ -215,7 +215,8 @@ _AROUND_SOURCE = "()（）,， \t\u00a0\u3000"  # what stands around one part of
 _TEX_TOKEN_RE = re.compile(r"\\(?:[A-Za-z]+|.)|.", re.DOTALL)
 _TEX_FORMULA_RE = re.compile(rf"\\.|{FORMULA_RE.pattern}", re.DOTALL)
 # A \fix whose right part is no word and no number but a symbol, such as \mu, x_2 or ≥; else one other command.
-_TEX_FIX_SYMBOL_RE = re.compile(r"\\(?:fix(\{[^{}\s]+\}\{[^{}\s$]*(?:\\[A-Za-z]|[_^·\u0370-\u03ff\u2190-\u22ff])[^{}\s$]*\})"
+_TEX_FIX_SYMBOL_RE = re.compile(r"\\(?:fix(\{[^{}\s]+\}\{[^{}\s$]*"
+                                r"(?:\\[A-Za-z]|[_^·\u0370-\u03ff\u2100-\u214f\u2190-\u22ff])[^{}\s$]*\})"
                                 r"|[A-Za-z]+|.)", re.DOTALL)
 _COMMENTED = frozenset({"python", "r", "julia", "ruby", "bash", "sh", "yaml"})  # where # begins a comment
 _COMMENT_RE = re.compile(r"""((?:[^"'#]|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')*)(#.*)""")  # with fullmatch, on one line
@@ -353,12 +354,11 @@ class _Writer:
 
     def tex(self, tex: str) -> str:
         r"""The TeX for KaTeX. ``\why{reason}{=}`` sets a reason above a relation sign: a formula inside the
-        reason, written ``$...$``, keeps the reason's small size. ``\fixsymbol`` is a ``\fix`` whose right part is
-        set as a formula: the pen's font has letters and digits only."""
-        tex = _TEX_FIX_SYMBOL_RE.sub(lambda m: rf"\fixsymbol{m[1]}" if m[1] else m[0], tex)
+        reason, written ``$...$``, keeps the reason's small size. ``\f@x`` is a ``\fix`` whose right part is set as a
+        formula, as the pen's font has letters and digits only; layout.js calls it ``\fix`` in its messages."""
         out, reason, depth = [], None, 0
         for token in _TEX_TOKEN_RE.findall(tex):
-            self.pen |= token in (r"\fix", r"\fixsymbol")
+            self.pen |= token == r"\fix"
             if reason is None:
                 out.append(token)
                 reason = "" if token == r"\why" else None
@@ -368,7 +368,7 @@ class _Writer:
             if depth == 0 and token.strip():
                 out.append(_TEX_FORMULA_RE.sub(lambda m: rf"$\scriptstyle {m[1]}$" if m[1] else m[0], reason))
                 reason = None
-        return _escape("".join(out))
+        return _escape(_TEX_FIX_SYMBOL_RE.sub(lambda m: rf"\f@x{m[1]}" if m[1] else m[0], "".join(out)))
 
     # -- what stands on a page --
 

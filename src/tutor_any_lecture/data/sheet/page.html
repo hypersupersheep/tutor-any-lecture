@@ -59,12 +59,16 @@ body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .src a { color: inherit; text-decoration: none; }
 .gap { white-space: nowrap; }  /* a blank with its number */
 .blank { display: inline-block; max-width: calc(100% - 1.5em); border-bottom: 0.3mm solid var(--pen); }
-.bn { display: inline-block; margin-left: calc(0.15em / 0.62); color: var(--pen); font-family: "Patrick Hand"; font-size: 0.62em; line-height: 0; }
+.bn { display: inline-block; margin-inline-start: calc(0.15em / 0.62); color: var(--pen); font-family: "Patrick Hand"; font-size: 0.62em; line-height: 0; }
 .katex .bn { font-size: calc(0.62em / 1.21); }  /* KaTeX sets a formula at 1.21 em; the number is as large as in text */
 .katex .rule { min-height: 0; }  /* KaTeX's 1px would double the line of a blank, which is the rule's border */
-/* A language written from right to left turns the text, not the page; a formula never turns. */
+/* A language written from right to left turns the text, not the page; a formula and a whole citation never turn, and the
+   number of a blank follows it whatever stands before. The last rule is for these languages alone: at the border of an
+   isolated piece Chinese punctuation is set wider. */
 :is(:lang(ar), :lang(fa), :lang(he), :lang(ps), :lang(sd), :lang(ug), :lang(ur), :lang(yi)) :is(.title, .row, .fbox, .dash) { direction: rtl; }
 .katex { direction: ltr; unicode-bidi: isolate; }
+.cite { direction: ltr; }
+:is(:lang(ar), :lang(fa), :lang(he), :lang(ps), :lang(sd), :lang(ug), :lang(ur), :lang(yi)) :is(.cite, .gap) { unicode-bidi: isolate; }
 .probe { display: inline-block; white-space: nowrap; }
 
 .fbox { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sq); min-height: calc(3 * var(--sq)); padding: 0.2em 0; }

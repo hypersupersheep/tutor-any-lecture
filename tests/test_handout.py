@@ -453,6 +453,14 @@ def test_percent_signs_and_prices_that_are_written_as_they_should_be():
     assert problems(HEAD + f"::: definition A\n{line}\n$$5\\% = x$$\n:::\n") == []
 
 
+@pytest.mark.parametrize("line, found", [
+    (r"so $a\ $", []), ("公式 $x$①", []), ("$x$²", []),
+    (r"so $a\  $", [markup.PRICE]), (r"so $a\\ $", [markup.PRICE]), ("so $x$5", [markup.PRICE]), ("so $x$٥", [markup.PRICE])])
+def test_what_stands_at_the_end_of_a_formula(line, found):
+    r"""The space of TeX's own ``\ `` is written on purpose; after ``\\`` it is one like any other."""
+    assert problems(HEAD + f"::: definition A\n{line}\n:::\n") == [f"line 5: {text}" for text in found]
+
+
 def test_inline_problems_of_a_side_note():
     assert problems(HEAD + "!! key Text.\n> " + r"$a\why{\frac12}{=}b$" + "\n") == [f"line 5: {STACKED}"]
 
