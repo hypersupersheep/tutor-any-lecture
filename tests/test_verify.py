@@ -1123,6 +1123,7 @@ NOT_FOUND = "is not in the transcript or the slides"
     (r"are not too large, a fee of $5 and $10", 3, "FAIL", NOT_FOUND),
     (OTHER_SPELLING, None, "FAIL", NOT_FOUND),
     (OTHER_SPELLING, 0, "FAIL", NOT_FOUND),
+    (OTHER_SPELLING.replace("are not", "[a]re not"), 3, "PASS", None),
 ])
 def test_quotes_with_formulas(tmp_path, quote, formulas, status, message):
     u = copy_fixture("ok", tmp_path)
@@ -1494,3 +1495,52 @@ def test_a_range_past_the_hour_in_the_not_covered_section(tmp_path):
     u = stretch_unit(tmp_path, [(3600, 3723), (3723, 3900)])
     replace_in_note(u, "- slide 3\n", "- slide 3\n- 1:02:03 - 1:05:00: a film\n")
     assert coverage_with(u) == left_out("1:00:00–1:02:03")
+
+
+# ---- an insertion inside a word of a quotation ----
+
+
+CLINIC = ("The unit of randomization is the clinic, and the rate rises every year. The value n1 is small. "
+          "It stays unresolved for years. The cost is rising in every region we measured.")
+NO_PART = "has no part of three words or six CJK characters to check"
+
+
+@pytest.mark.parametrize("quote, cited, status, message", [
+    ("[T]he unit of randomization is the clinic", "(2:59)", "PASS", None),
+    ("the clinic, and the rate[s] rises every year", "(2:59)", "PASS", None),
+    ("[A]n unit of randomization is the clinic", "(2:59)", "PASS", None),
+    ("[A]n unit of randomization is the clinic, and the rate[s] rises every year", "(2:59)", "PASS", None),
+    ("stays un[re]solved for years", "(2:59)", "PASS", None),
+    ("[I]t's rising in every region we measured", "(2:59)", "PASS", None),
+    ("[I]t’s rising in every region we measured", "(2:59)", "PASS", None),
+    ("the unit of [r]andomi[z]ation is the clinic", "(2:59)", "PASS", None),
+    ("[T]he unit of random[ization] is the clin[ic], and the rate rise[s] ever[y] year", "(2:59)", "PASS", None),
+    ("[A]n unit of random[ization] is the clin[ic], and the rate[s] rises ever[y] year", "(2:59)", "FAIL",
+     f"quote '[A]n unit of random[ization] is the clin…' cited (2:59) {NOT_FOUND}"),
+    ("[T]he unit of analysis is the village", "(2:59)", "FAIL",
+     f"quote '[T]he unit of analysis is the village' cited (2:59) {NOT_FOUND}"),
+    ("[T]he unit of randomization is the clinic", "(0:30)", "WARN",
+     "quote '[T]he unit of randomization is the clini…' is not at (0:30); found at 2:58"),
+    ("rat[e] of [c]hange", "(2:59)", "FAIL", f"quote 'rat[e] of [c]hange' cited (2:59) {NOT_FOUND}"),
+    ("value n[1] is small", "(2:59)", "WARN", f"quote 'value n[1] is small' cited (2:59) {NO_PART}"),
+    ("and [the rate] rises every", "(2:59)", "WARN", f"quote 'and [the rate] rises every' cited (2:59) {NO_PART}"),
+    ("is [the] clinic, and", "(2:59)", "WARN", f"quote 'is [the] clinic, and' cited (2:59) {NO_PART}"),
+])
+def test_an_insertion_inside_a_word(tmp_path, quote, cited, status, message):
+    u = copy_fixture("ok", tmp_path)
+    add_segment(u, 178, 180, CLINIC)
+    append_to_note(u, f'\n\nThe lecturer said "{quote}" {cited}.\n')
+    r = run_verify(u)
+    assert quote_source_details(r) == ([] if message is None else [message])
+    assert entry(r, "citations")["status"] == status
+
+
+def test_brackets_in_a_chinese_quotation_stay_a_mark(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    add_segment(u, 178, 180, "利率一旦变化时价格会下降。")
+    append_to_note(u, "\n\n讲师说“利率一旦[上升]时价格会下降” (2:59)。\n")
+    assert quote_source_details(run_verify(u)) == []
+    append_to_note(u, "\n\n讲师说“利率一旦[变化]时价格” (2:59)。\n")
+    r = run_verify(u)
+    assert entry(r, "citations")["status"] == "WARN"
+    assert quote_source_details(r) == [f"quote '利率一旦[变化]时价格' cited (2:59) {NO_PART}"]

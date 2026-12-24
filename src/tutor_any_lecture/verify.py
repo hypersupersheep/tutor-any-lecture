@@ -12,8 +12,10 @@ import math
 import re
 import unicodedata
 from bisect import bisect_right
+from collections.abc import Iterator
 from dataclasses import dataclass
 from importlib import resources
+from itertools import product
 from pathlib import Path
 
 from .cards import load_cards, miss_rewritten, validate_cards
@@ -110,6 +112,13 @@ WORD_EDGE_AFTER = rf"(?![^ {_CJK_CHARS}])"
 QUOTE_WINDOW_S = 60
 QUOTE_MIN_WORDS = 3
 QUOTE_SHOWN_CHARS = 40
+# An insertion inside a word, as in "[T]he" or "rate[s]", is letters in brackets with a letter
+# beside them. A word is letters and digits outside the CJK ranges, joined by inner apostrophes.
+BRACKETED_LETTERS_RE = re.compile(r"\[[^\W\d_]+\]")
+_WORD_CHARS = rf"(?:(?!{CJK_RE.pattern})[^\W_])+"
+QUOTE_WORD_RE = re.compile(rf"{_WORD_CHARS}(?:['’]{_WORD_CHARS})*")
+# With more insertions than this in a quotation, all are read the same way.
+INSERTIONS_READ_APART = 4
 
 # quote_source: who speaks. A transcript segment may begin with a speaker label of one to
 # four words of capitals (each at least two characters), an optional number, then ": ".
@@ -376,14 +385,57 @@ def _joined(texts) -> tuple[str, list[int]]:
     return out, starts
 
 
-def _quote_parts(quote: str) -> list[str]:
-    """The normalised parts between editorial marks, without the parts too short to check.
-
-    Inline code keeps its text (only the backticks go) and a Markdown link is read as its
-    text: neither is an editorial mark.
-    """
+def _quote_text(quote: str) -> str:
+    """``quote`` in NFC, inline code as its text (only the backticks go) and a Markdown link as its
+    text: neither is an editorial mark."""
     text = INLINE_CODE_RE.sub(lambda m: NOT_LETTER_OR_DIGIT_RE.sub(" ", m.group(0).strip("`")), quote)
-    text = MD_LINK_URL_RE.sub(_link_text, text)
+    return unicodedata.normalize("NFC", MD_LINK_URL_RE.sub(_link_text, text))
+
+
+def _is_letter(ch: str) -> bool:
+    """A letter outside the CJK ranges."""
+    return ch.isalpha() and not CJK_RE.match(ch)
+
+
+def _insertions(text: str) -> list[tuple[int, int]]:
+    """(start, end) of each insertion inside a word, its brackets included."""
+    return [
+        (a, b)
+        for a, b in (m.span() for m in BRACKETED_LETTERS_RE.finditer(text))
+        if all(map(_is_letter, text[a + 1 : b - 1])) and any(map(_is_letter, text[max(a - 1, 0) : a] + text[b : b + 1]))
+    ]
+
+
+def _spellings(text: str) -> Iterator[str]:
+    """``text`` with its insertions inside words read in every way, the joined words first.
+
+    An insertion is joined to its word ("[T]he" is "the"), left as it stands, which makes it an
+    editorial mark inside the word, or it turns its whole word into an editorial mark.
+    """
+    insertions = _insertions(text)
+    letters = list(text)
+    for a, b in insertions:
+        letters[a] = letters[b - 1] = "x"  # so that a word is found with the insertions in it
+    words = [m.span() for m in QUOTE_WORD_RE.finditer("".join(letters))]
+    word_of = [next((a, b) for a, b in words if a <= start < b) for start, _ in insertions]
+    joined, as_it_stands, whole_word = ways = range(3)
+    if len(insertions) <= INSERTIONS_READ_APART:
+        choices = product(ways, repeat=len(insertions))
+    else:
+        choices = ((way,) * len(insertions) for way in ways)
+    for choice in choices:
+        marks = {word for word, way in zip(word_of, choice) if way == whole_word}
+        changes = [(a, b, " … ") for a, b in marks]
+        changes += [(a, b, text[a + 1 : b - 1]) for (a, b), word, way in zip(insertions, word_of, choice)
+                    if way == joined and word not in marks]
+        spelling = text
+        for a, b, new in sorted(changes, reverse=True):
+            spelling = spelling[:a] + new + spelling[b:]
+        yield spelling
+
+
+def _quote_parts(text: str) -> list[str]:
+    """The normalised parts of ``text`` between editorial marks, without the parts too short to check."""
     parts = []
     for raw in EDITORIAL_RE.split(text):
         part = _quote_norm(raw)
@@ -394,6 +446,16 @@ def _quote_parts(quote: str) -> list[str]:
         if long_enough:
             parts.append(part)
     return parts
+
+
+def _readings(quote: str) -> list[list[str]]:
+    """The parts to check of each way to read ``quote`` (``_spellings``), without the ways that leave none."""
+    readings: list[list[str]] = []
+    for text in _spellings(_quote_text(quote)):
+        parts = _quote_parts(text)
+        if parts and parts not in readings:
+            readings.append(parts)
+    return readings
 
 
 def _without_formulas(quote: str) -> str:
@@ -542,11 +604,27 @@ def _missing(parts: list[str], places: list[str]) -> list[str]:
     return [part for part in parts if not any(_part_at(part, place) >= 0 for place in places)]
 
 
+def _first_at(readings: list[list[str]], places: list[str]) -> list[str] | None:
+    """The first reading whose parts are all at the cited places."""
+    return next((parts for parts in readings if not _missing(parts, places)), None)
+
+
+def _found_elsewhere(readings: list[list[str]], places: list[str], sources: _QuoteSources) -> str | None:
+    """Where the first missing part is, of the first reading whose missing parts are all somewhere else."""
+    for parts in readings:
+        found = [sources.find(part) for part in _missing(parts, places)]
+        if all(found):
+            return found[0]
+    return None
+
+
 def check_quote_source(md: str, transcript, pages, lang: str) -> CheckResult:
     """Every cited quote is found at the place it cites (WARN when only elsewhere, FAIL when nowhere).
 
-    A quote with no part long enough to check is a WARN, and so is an inline quote that the
-    note gives to the wrong speaker (in an English or Chinese note, by the transcript's labels).
+    A quote with an insertion inside a word has several readings (``_readings``): one whose
+    parts are all at the cited place is enough. A quote with no part long enough to check is a
+    WARN, and so is an inline quote that the note gives to the wrong speaker (in an English or
+    Chinese note, by the transcript's labels).
     A quote in a script the checks cannot split (``unsegmented``) is not looked up: WARN.
 
     When a part is missing and a cited slide holds equations, the quote is read again without
@@ -562,7 +640,7 @@ def check_quote_source(md: str, transcript, pages, lang: str) -> CheckResult:
     # The inline quotes are the last entries of cited_quotes, in the same order.
     contexts = [None] * (len(quotes) - len(inline)) + [(lead, tail) for _, _, lead, tail in inline]
     for (quote, cits), context in zip(quotes, contexts):
-        sources, parts = whole, _quote_parts(quote)
+        sources, readings = whole, _readings(quote)
         places = sources.cited_all(cits)
         if not places:
             continue  # only times in a unit without a transcript
@@ -571,25 +649,26 @@ def check_quote_source(md: str, transcript, pages, lang: str) -> CheckResult:
             details.append(f"quote '{shown}': {NOT_APPLIED}")
             worst = max(worst, "WARN", key=SEVERITY.__getitem__)
             continue
-        missing = _missing(parts, places)
-        if missing and _cites_formulas(cits, pages):
+        there = _first_at(readings, places)
+        if readings and there is None and _cites_formulas(cits, pages):
             words = words or _QuoteSources(transcript, pages, page_words)
-            sources, parts = words, _quote_parts(_without_formulas(quote))
-            missing = _missing(parts, sources.cited_all(cits))
+            sources, readings = words, _readings(_without_formulas(quote))
+            places = sources.cited_all(cits)
+            there = _first_at(readings, places)
         cited = ", ".join(_dedupe([CITATION_LINK_RE.sub(r"\1", c.raw) for c in cits]))
-        if not parts:
+        if not readings:
             details.append(f"quote '{shown}' cited {cited} has no part of three words or six CJK characters to check")
             worst = max(worst, "WARN", key=SEVERITY.__getitem__)
             continue
-        if not missing:
-            speaker = sources.speaker(parts, cits) if context is not None and _checks_speakers(lang) else None
+        if there is not None:
+            speaker = sources.speaker(there, cits) if context is not None and _checks_speakers(lang) else None
             if speaker is not None and _wrong_speaker(*context, speaker[0]):
                 details.append(f"quote '{shown}' is {speaker[0]}'s words at {format_seconds(speaker[1])}")
                 worst = max(worst, "WARN", key=SEVERITY.__getitem__)
             continue
-        found = [sources.find(part) for part in missing]
-        if all(found):
-            details.append(f"quote '{shown}' is not at {cited}; found {found[0]}")
+        elsewhere = _found_elsewhere(readings, places, sources)
+        if elsewhere is not None:
+            details.append(f"quote '{shown}' is not at {cited}; found {elsewhere}")
             worst = max(worst, "WARN", key=SEVERITY.__getitem__)
         else:
             details.append(f"quote '{shown}' cited {cited} is not in the transcript or the slides")
