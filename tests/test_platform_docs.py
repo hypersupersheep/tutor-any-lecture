@@ -366,7 +366,7 @@ def test_chinese_platform_adapters_name_both_names():
 @pytest.mark.parametrize("path", new_adapters(), ids=lambda p: p.name)
 def test_url_patterns_name_a_placeholder_or_the_vendor_site(path):
     patterns = h2_section(read(path), "URL patterns")
-    assert f"<{path.stem}_url>" in patterns or "https://" in patterns
+    assert f"<{path.stem}_url>" in patterns or "`https://" in patterns  # a full address in backticks
     assert "<course_id>" not in patterns
 
 
