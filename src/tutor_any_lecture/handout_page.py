@@ -534,10 +534,10 @@ class _Writer:
         if node.get("key"):
             below = f'<span class="sub">{"".join(details[1:])}{page}</span>'
             return f'<a class="node focus" {place}>{order}{label}{"".join(details[:1])}{below}{figure}</a>'
-        # The top line says what the reader finds on that page: a method or a pitfall, and for any other node its block,
-        # a theorem by its name, an example with what it is one of. The shape of the card is the type's.
+        # The top line says what the reader finds on that page: a method, a pitfall or a question, and for any other node
+        # its block, a theorem by its name, an example with what it is one of. The shape of the card is the type's.
         kind, of = node["type"], ""
-        found = kind if kind in ("method", "pitfall") else block.kind
+        found = kind if kind in ("method", "pitfall", "question") else block.kind
         shown = self.inline(block.name.nodes, linked=False) if found == "theorem" else self.words[found]
         if found == "example":
             of = f'<span class="of">{self.words["of"].format(self._pieces(block.name.nodes, linked=False))}</span>'

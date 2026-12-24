@@ -18,7 +18,7 @@ from .checks import CheckResult
 from .plan import PlanError, read_json, safe_name
 from .unit import UnitPaths
 
-NODE_TYPES = ("definition", "theorem", "method", "example", "pitfall")
+NODE_TYPES = ("definition", "theorem", "method", "example", "pitfall", "question")
 MAX_VIEW_NODES = 12
 # A node id is written bare into the Mermaid source; "end" (any case) closes a subgraph there.
 NODE_ID_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]*")  # applied with fullmatch
@@ -30,6 +30,7 @@ _SHAPES = {
     "method": ("(", ")"),
     "example": (">", "]"),
     "pitfall": ("{{", "}}"),
+    "question": ("{", "}"),
 }
 
 

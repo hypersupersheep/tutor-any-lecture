@@ -157,6 +157,9 @@ ol.steps li::before { content: counter(st); font: 600 7.6pt/1 var(--sans); color
 ol.steps li.in1 > span { padding-inline-start: 6mm; }
 ol.steps li.in2 > span { padding-inline-start: 12mm; }
 
+/* A question has no ground and no colour of its own, only a dotted line round it, here and on the map, in both themes. */
+.question::after { content: ""; position: absolute; inset: 0; border: .6mm dotted var(--mute); border-radius: 2.4mm; pointer-events: none; }
+
 /* ink: ground = definition, frame = theorem, side rule = example, head and foot rules = algorithm */
 .theme-ink .definition { background: var(--tint); }
 .theme-ink .theorem::after { content: ""; position: absolute; inset: 0; border: .3mm solid var(--ink); border-left-width: 1mm; pointer-events: none; }
@@ -267,3 +270,5 @@ ol.steps li.in2 > span { padding-inline-start: 12mm; }
 .theme-pens .node.focus, .theme-pens .node.focus .lab { color: #fff; }
 .theme-pens .node.focus::before { border: 0; }
 .theme-pens .node.focus .nfig { --ink: #FFFFFF; --mute: #C3C7CF; --paper: #1F2430; --fig-a: #FFFFFF; --fig-b: #AEB4BE; --fig-c: #7F8794; }
+
+.node.k-question::before { border: .6mm dotted var(--mute); border-radius: 2.4mm; }   /* in both themes: after what they say of a node */

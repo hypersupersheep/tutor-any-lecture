@@ -154,6 +154,10 @@ def in_block(line):
     (f"{HEAD}## B (slides 3-9, 04:10-17:35)\n", '<span class="src">slides 3–9, 04:10–17:35</span>'),
     (f"{HEAD}## B ([6:12](https://v.example.org/?t=372), slide 3)\n", '<span class="src">6:12, slide 3</span>'),
     (f"{HEAD}## *Growth* of $x$ (slide 1)\n", '<h1><em>Growth</em> of <span class="math">x</span></h1>'),
+    (f"{HEAD}::: question Does it *last*? {{#q}}\nWhat then?\n:::\n> why\n",
+     '<div class="blk question" data-line="4"><div class="bh"><span class="kind">Question</span>'
+     '<span class="bt">Does it <em>last</em>?</span></div><div class="bb"><p data-line="5">What then?</p></div></div></div>'
+     '</div><div class="side"><div class="s" data-for="0" data-line="7"><p class="note" data-line="7">why</p>'),
     (f"{HEAD}::: proof\nIt holds.\n:::\n",
      '<div class="proof" data-line="4"><p data-line="5"><span class="kind">Proof</span>It holds.</p>'
      '<span class="qed"></span></div>'),
@@ -434,6 +438,20 @@ def test_the_top_line_names_the_block(lang, words):
     assert {name: line.removesuffix(page).strip("|") for name, line in top_lines(text, m).items()} == words
     pages = pages_of(text, m).html
     assert [f'class="node k-{kind}"' in pages for kind in types.values()] == [True] * 7  # the shape is the type's
+
+
+@pytest.mark.parametrize("lang, word", [("en", "Question"), ("es", "Pregunta"), ("zh", "问题")])
+def test_the_word_above_a_question(lang, word):
+    """A node of the type has it whatever its block is, and so has a node of another type with such a block."""
+    m = {"nodes": [{"id": name, "label": name.upper(), "type": kind, "order": n} for n, (name, kind) in
+                   enumerate({"a": "question", "b": "question", "c": "definition", "d": "pitfall"}.items(), 1)], "edges": []}
+    text = (f"@lang {lang}\n# T (slide 1)\n@map\na b c d\n## Sets (slide 1)\n::: question Does it last? {{#a #c #d}}\nx\n:::\n"
+            "::: theorem Claim 1 | It lasts {#b}\nx\n:::\n")
+    pages = pages_of(text, m).html
+    lines = top_lines(text, m)
+    assert [lines[name].split("|")[2] for name in "abc"] == [word] * 3
+    assert word not in lines["d"]
+    assert pages.count('class="node k-question main"') == 2
 
 
 def test_a_map_with_views_has_a_page_for_each():
@@ -983,6 +1001,24 @@ def test_the_number_of_the_key_node_stands_clear_of_its_label(measured, tmp_path
     numbered, number, lab = boxes(order=12)
     assert numbered[2] - plain[2] == pytest.approx(1.5, abs=0.05)
     assert numbered[0] < number[0] and number[1] < lab[0]
+
+
+def test_a_question_is_told_apart_without_colour(measured, tmp_path):
+    """Its block and its card alone have a dotted line round them; on the map a pitfall's is dashed."""
+    kinds = ["question", "pitfall", "definition", "theorem", "method", "example"]
+    m = {"nodes": [{"id": kind, "label": kind, "type": kind, "order": n} for n, kind in enumerate(kinds, 1)], "edges": []}
+    blocks = "".join(f"::: {opening} {{#{kind}}}\nx\n:::\n" for kind, opening in zip(kinds, (
+        "question Does it last?", "algorithm Count", "definition Set", "theorem Claim 1 | It lasts", "algorithm Add",
+        "example Claim 1 | Ten")))
+    found = measured(f"# T (slide 1)\n@map\n{' '.join(kinds[:3])}\n{' '.join(kinds[3:])}\n## P (slide 1)\n{blocks}", m)
+    assert found.problems == []
+    line = ("Object.fromEntries([...document.querySelectorAll('.node, .blk')].map((el) => [el.className.split(' ')[1], "
+            "[...new Set(['::before', '::after'].map((part) => getComputedStyle(el, part)).filter((style) => "
+            "style.content !== 'none' && parseFloat(style.borderTopWidth) > 0).map((style) => style.borderTopStyle))]]))")
+    styles = probe(found, tmp_path, line)
+    assert styles.pop("k-question") == styles.pop("question") == ["dotted"]
+    assert styles.pop("k-pitfall") == ["dashed"]
+    assert len(styles) == 8 and all(set(style) <= {"solid"} for style in styles.values())
 
 
 def test_edges_that_cross(measured):

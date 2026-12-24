@@ -114,18 +114,28 @@ def test_validate_never_raises():
     assert status_of(results, "edges") == "FAIL"
 
 
+def test_a_question_is_a_node_type():
+    m = map_with_edge(verb="asks for")
+    m["nodes"][0]["type"] = "question"
+    assert status_of(validate_map(m), "node_types") == "PASS"
+    m["nodes"][0]["type"] = "Question"
+    assert status_of(validate_map(m), "node_types") == "FAIL"
+
+
 def test_mermaid_layout_and_escaping():
     assert to_mermaid(map_with_edge(verb="uses")) == AB_MERMAID
     m = {
         "nodes": [
             {"id": "e", "label": 'A "fair" bet', "type": "example"},
             {"id": "p", "label": "Mixing rates", "type": "pitfall", "order": 2},
+            {"id": "q", "label": "Is it fair?", "type": "question", "order": 1},
         ],
         "edges": [{"from": "e", "to": "p", "verb": 'can "hide"'}],
     }
     s = to_mermaid(m)
     assert 'e>"A #quot;fair#quot; bet"]' in s
     assert 'p{{"(2) Mixing rates"}}' in s
+    assert '    q{"(1) Is it fair?"}\n' in s
     assert 'e -- "can #quot;hide#quot;" --> p' in s
 
 

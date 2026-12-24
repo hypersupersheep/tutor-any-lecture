@@ -136,7 +136,7 @@ def test_handout_contract_states_the_owners_rules():
 
 
 MARKUP = [
-    "@lang zh", "@label", "# TITLE (", "@map [VIEW]", "## PAGE TITLE (", "::: definition", "::: theorem NAME | TITLE",
+    "@lang zh", "@label", "# TITLE (", "@map [VIEW]", "## PAGE TITLE (", "::: definition", "::: question TITLE", "::: theorem NAME | TITLE",
     "::: example PRINCIPLE | TITLE", "::: algorithm", "::: proof", "{#id}", "---", "> side note", ">> red pen note",
     "!! key", "!! note", "!! exam", "![caption](figures/x.svg)", "{right}", "$$...$$", r"\why{reason}{=}",
     r"\fix{wrong}{right}", "*term*", "**strong**", "==highlight==", "~~wrong~~{{right}}", "[text](#id)", r"\$",

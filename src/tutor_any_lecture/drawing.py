@@ -3,7 +3,7 @@
 The editable file is pure Python: no browser, no network. ``maplayout`` says where the boxes
 and the arrows stand: a tree beside the main line. The same map gives the same file byte for byte.
 
-The five kinds differ by shape, stroke width and dash, never by hue; a node with
+The six kinds differ by shape, stroke width and dash, never by hue; a node with
 ``key: true`` gets the palette's highlight fill. A legend below the drawing names the
 kinds that occur in it, in the ``note_language`` of the unit's plan.json (``words``).
 Every colour comes from ``load_palette()``, called on each render.
@@ -41,6 +41,7 @@ STYLES = {
     "method": ("rectangle", 2, "solid", {"type": 3}),
     "example": ("ellipse", 2, "solid", None),
     "pitfall": ("rectangle", 2, "dashed", None),
+    "question": ("rectangle", 2, "dotted", {"type": 3}),
 }
 KEY_STYLE = ("rectangle", 2, "solid", None)
 

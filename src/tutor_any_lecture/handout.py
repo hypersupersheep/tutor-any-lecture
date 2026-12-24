@@ -17,7 +17,7 @@ from . import citations, markup
 from .conceptmap import NODE_ID_RE
 from .markup import DISPLAY_RE, FORMULA_RE, LINK_RE, Mark, Node, mask_formulas, numbered_lines
 
-BLOCKS = ("definition", "theorem", "example", "algorithm", "proof")
+BLOCKS = ("definition", "question", "theorem", "example", "algorithm", "proof")
 
 
 class Problem(NamedTuple):

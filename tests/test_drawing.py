@@ -23,6 +23,7 @@ KIND_STYLES = {
     "method": ("rectangle", 2, "solid", {"type": 3}),
     "example": ("ellipse", 2, "solid", None),
     "pitfall": ("rectangle", 2, "dashed", None),
+    "question": ("rectangle", 2, "dotted", {"type": 3}),
 }
 COMMON_KEYS = {
     "id", "type", "x", "y", "width", "height", "angle", "strokeColor", "backgroundColor", "fillStyle",
@@ -221,7 +222,7 @@ def test_kinds_are_told_apart_by_shape_and_stroke():
         found = style(shape(scene, kind[:3]))
         assert found == expected
         tuples.append(found)
-    assert len({repr(t) for t in tuples}) == 5
+    assert len({repr(t) for t in tuples}) == len(KIND_STYLES) == 6
     ink = load_palette()["ink"]
     assert all(e["strokeColor"] == ink for e in scene["elements"])
 
@@ -471,9 +472,10 @@ def test_legend_names_every_kind_once():
     def names(language):
         return [e["text"] for e in legend(build_scene(m, language=language)) if e["type"] == "text"]
 
-    assert names("en") == ["definition", "theorem or result", "method", "example", "pitfall"]
-    assert names("zh") == ["定义", "定理或结论", "方法", "例子", "易错点"]
-    assert names("pt-BR") == ["definição", "teorema ou resultado", "método", "exemplo", "erro comum"]
+    assert names("en") == ["definition", "theorem or result", "method", "example", "pitfall", "question"]
+    assert names("zh") == ["定义", "定理或结论", "方法", "例子", "易错点", "问题"]
+    assert names("pt-BR") == ["definição", "teorema ou resultado", "método", "exemplo", "erro comum",
+                              "pergunta"]
     shapes = [e for e in legend(build_scene(m)) if e["type"] != "text"]
     assert [style(e) for e in shapes] == list(KIND_STYLES.values())
 
@@ -834,7 +836,8 @@ def test_real_browser_draws_a_map(tmp_path, monkeypatch, capsys):
     unit = unit_at(tmp_path)
     write_map(unit, {
         "nodes": [node("a", "definition", "实际年利率", order=1), node("b", "theorem", order=2, key=True),
-                  node("c", "method"), node("d", "example"), node("e", "pitfall")],
+                  node("c", "method"), node("d", "example"), node("e", "pitfall"),
+                  node("f", "question")],
         "edges": [edge("a", "b", "gives"), edge("c", "b"), edge("d", "a", "例如")],
     })
     capsys.readouterr()

@@ -10,9 +10,7 @@ The handout is for reading and writing on: the whole lecture by topic, typeset. 
 
 A handout needs map.json. When plan.outputs leaves out `map`, write map.json for the handout all the same ([teaching](teaching.md), Overview map) and run `tutor-any-lecture map validate --unit DIR`; leave out `map mermaid` and `map render`.
 
-**Language.** Write in the lecture's language, unless the learner asks for another. For any language but English the file begins with `@lang TAG`, such as `@lang zh`. The words that the tool adds (Definition, Proof) are Chinese for a tag that begins with `zh` and English for every other language. A character that none of the handout's fonts holds is a warning, and a system font prints it: leave it when the language needs it.
-
-**The map's language.** The map page prints the labels and verbs of map.json as they are. When plan.outputs lists `handout`, decide the handout's language before map.json is written, and write its labels and verbs in that language. When the learner asks for a handout later and map.json is in another language, write the handout in the language of map.json. If the learner wants the other language, rewrite the labels and verbs, then run `map validate`, `map mermaid` and `verify` again, and `map render --force` only when the learner has not edited the drawing.
+**Language.** Write in the lecture's language, unless the learner asks for another. For any language but English the file begins with `@lang TAG`, such as `@lang zh`. The words that the tool adds (Definition, Proof) are Chinese for a tag that begins with `zh` and English for every other language. A character that none of the handout's fonts holds is a warning, and a system font prints it: leave it when the language needs it. **The map's language.** The map page prints the labels and verbs of map.json as they are. When plan.outputs lists `handout`, decide the handout's language before map.json is written, and write its labels and verbs in that language. When the learner asks for a handout later and map.json is in another language, write the handout in the language of map.json. If the learner wants the other language, rewrite the labels and verbs, then run `map validate`, `map mermaid` and `verify` again, and `map render --force` only when the learner has not edited the drawing.
 
 ## Order of work
 
@@ -39,13 +37,14 @@ Write one `@map` section, or one `@map VIEW | TITLE` for each view when map.json
 - Below the grid a node takes at most two detail lines (`ID: TEXT`) and one small figure (`ID: ![](figures/x.svg)`). A detail is a few words or a short formula, without symbols of your own. A label, a verb or a detail takes at most two lines: shorten a longer label or verb in map.json, as under **The map's language**.
 - Every node needs a block that carries its `{#id}`, and the map prints the page of that block. One block may carry several ids: `{#one #two}`.
 - A pitfall has no block of its own: its id goes on the block or the example that shows the mistake. The id of an experiment that stands in the evidence goes on its claim.
-- The id of a theorem, a claim or a finding goes on its `::: theorem` block, that of the lecture's question on the block that says what is asked. Above a label the map prints the number of the main line and what the reader finds on that page: Claim 1, Definition, Example of Claim 1; for a method or a pitfall that word. The key node shows its number alone.
+- The id of a theorem, a claim or a finding goes on its `::: theorem` block, that of the lecture's question on its `::: question` block. Above a label the map prints the number of the main line and what the reader finds on that page: Claim 1, Definition, Example of Claim 1; for a method, a pitfall or a question that word. The key node shows its number alone.
 
 ## What stands on a page
 
 | Block | What it carries |
 |---|---|
 | definition | what a term means, in one or two sentences, the term in `*italics*`; often with its formula |
+| question | what the lecture asks, and what hangs on it. The answer is a theorem or a claim of its own |
 | theorem | a result with all its conditions. Its NAME is the word the lecture uses, with a number: Theorem 2, Lemma 4, Formula 1, Claim 1 |
 | proof | why the theorem above it holds: the steps, or only the idea as `::: proof Idea`. No theorem stands without one |
 | example | a question, then `---`, then the solution |
@@ -104,6 +103,7 @@ Every line stands for itself: one paragraph, one heading, one table row or one r
 On the pages:
 - `## PAGE TITLE (SOURCE)`: a new page. Its source is a citation as in the note: slides, times or both.
 - `::: definition TITLE {#id}`: opens a block; a line `:::` closes it. `{#id}` is left out when no map node or link needs it.
+- `::: question TITLE {#id}`: what the lecture asks. It takes no `---`.
 - `::: theorem NAME | TITLE {#id}`: a theorem, or a claim.
 - `::: example PRINCIPLE | TITLE {#id}`: an example. A line `---` in it starts the solution, once.
 - `::: algorithm TITLE {#id}`: steps as `1. TEXT`, two spaces deeper for a step inside a step. The tool counts them all in one row of numbers, the steps inside a step too: look at the page before you write "step 3".

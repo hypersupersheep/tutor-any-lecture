@@ -172,7 +172,7 @@ TABLE = "| a | b |\n|--|--|\n| 1 | 2 |\n"
      "line 4: a block takes one element at the right"),
     (HEAD + ":::\n", "line 4: this ::: closes no block"),
     (HEAD + "::: lemma A | B {#a}\n[x](#a)\n---\n1. One\n:::\n",
-     "line 4: a block is one of: definition, theorem, example, algorithm, proof"),
+     "line 4: a block is one of: definition, question, theorem, example, algorithm, proof"),
     ("", "the file is empty"),
     (" \n\n", "the file is empty"),
     (HEAD + "@map\na  b\na: text\n", "line 4: @lang, @label and @map stand before the first ## page"),
@@ -193,6 +193,8 @@ TABLE = "| a | b |\n|--|--|\n| 1 | 2 |\n"
     (HEAD + "![a](b c.svg)\n",
      "line 4: a figure is ![caption](figures/NAME.svg), with {right} to set it at the right of its block"),
     (HEAD + "::: definition\nText.\n:::\n", "line 4: a definition needs a title: ::: definition TITLE"),
+    (HEAD + "::: question {#a}\nText.\n:::\n", "line 4: a question needs a title: ::: question TITLE"),
+    (HEAD + "::: question A\n---\n:::\n", "line 5: --- opens the solution of an example, once"),
     (HEAD + "::: proof {#p}\nText.\n:::\n", "line 4: a proof takes no {#id}; put it on the theorem"),
     (HEAD + "::: definition A\n---\n:::\n", "line 5: --- opens the solution of an example, once"),
     (HEAD + "::: definition A\n$$x$$.\n:::\n", "line 5: a display formula is one line: $$...$$"),
@@ -204,6 +206,7 @@ def test_markup_problems(text, detail):
 @pytest.mark.parametrize("line, title, ids", [
     ("definition A {#a}", "A", ["a"]),
     ("definition A {#a #b}", "A", ["a", "b"]),
+    ("question Does it last? {#a}", "Does it last?", ["a"]),
     (r"definition A $\{#\}$ {#a}", r"A $\{#\}$", ["a"]),
 ])
 def test_the_ids_of_a_block(line, title, ids):

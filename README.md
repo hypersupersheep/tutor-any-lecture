@@ -17,7 +17,7 @@ Each lecture becomes a unit: the folder `<workspace>/courses/<course>/<unit>/`, 
 | `explanation.md` | The note, in lecture order. What comes from the lecture is cited `(slide N)` or `(mm:ss)`; for a video link, each time links to that second of the video. What the tutor adds ends with `(tutor)`. It holds a pretest section, short checks with folded answers, the slides and stretches it leaves out, and a list of the slips in the captions and on the slides. |
 | `items.json`, `assignment.json` | The questions: three parallel variants of each tracked concept, assigned at random to the pretest, the post quiz and the day-7 review. |
 | `cards.json`, `cards.tsv` | Anki cards. `cards.tsv` imports through Anki's File, Import. |
-| `map.json`, `overview.mmd` or `overview-<view>.mmd` | The concept map: five node kinds (definition, theorem, method, example, pitfall), a verb on every edge, at most 12 nodes per view, written out as Mermaid that GitHub renders. |
+| `map.json`, `overview.mmd` or `overview-<view>.mmd` | The concept map: six node kinds (definition, theorem, method, example, pitfall, question), a verb on every edge, at most 12 nodes per view, written out as Mermaid that GitHub renders. |
 | `verify.json` | The gate's result. |
 | `sources/` | The transcript, the slide text, and where the material came from. |
 | `progress/<course>.jsonl`, `progress/<course>.md`, in the workspace | Every quiz attempt, and the progress page. |

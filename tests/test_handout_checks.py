@@ -258,6 +258,14 @@ NO_SOLUTION = "this example has no solution; write --- and the answer below the 
 NO_RED_NOTE = "this page corrects a slip and no red note (>>) says where the slip stands"
 
 
+@pytest.mark.parametrize("node_type, block", [("question", "question"), ("question", "definition"), ("definition", "question")])
+def test_a_question_and_its_block_need_not_agree(unit, node_type, block):
+    edit_json(UnitPaths(unit).map, lambda m: next(n for n in m["nodes"] if n["id"] == "simple").update(type=node_type))
+    write_handout(unit, replaced("::: definition Simple", f"::: {block} Simple"))
+    assert [(entry.name, entry.status, entry.details) for entry in validate_unit(unit)][:5] == [
+        (name, "PASS", []) for name in NAMES[:5]]
+
+
 def marked_up(unit, blocks):
     """The entries of the check ``markup`` for a page whose blocks stand from line 3 on."""
     UnitPaths(unit).map.unlink(missing_ok=True)
@@ -349,7 +357,7 @@ def test_problems_and_warnings_of_the_markup_stand_apart(unit):
 def test_a_page_with_a_markup_fault_gets_no_advice(unit):
     misspelt = EVIDENCE.replace("proof", "prof")
     assert marked_up(unit, claim(1) + misspelt + "## Q (slide 2)\n" + claim(2)) == [
-        ("FAIL", ["line 6: a block is one of: definition, theorem, example, algorithm, proof"]),
+        ("FAIL", ["line 6: a block is one of: definition, question, theorem, example, algorithm, proof"]),
         ("WARN", [f"line 10: Claim 2 {NO_PROOF}"])]
     # None of the three warnings stands on such a page, and all of them stand on a page after it.
     lacking = claim(1) + "::: example Claim 1 | Ten years\nHow ~~3~~{{4}}?\n:::\n"

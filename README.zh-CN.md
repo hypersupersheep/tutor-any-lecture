@@ -17,7 +17,7 @@ Tutor Any Lecture 由一个 agent skill 和一个命令行工具组成,两者都
 | `explanation.md` | 讲解笔记,按讲课顺序写。来自课上的内容都标出处 `(slide N)` 或 `(mm:ss)`;来自视频链接的课,每个时间都链到视频的那一秒。助教补充的内容以 `(tutor)` 结尾,中文笔记里写作 `（助教）`。笔记里有前测部分、带折叠答案的小练习、笔记没有讲的课件页和时间段,以及字幕和课件的勘误表。 |
 | `items.json`、`assignment.json` | 题库:每个跟踪概念有三道平行变体,随机分给前测、讲后测验和第 7 天的复习。 |
 | `cards.json`、`cards.tsv` | Anki 卡片。`cards.tsv` 用 Anki 的"文件 > 导入"(File, Import)导入。 |
-| `map.json`、`overview.mmd` 或 `overview-<view>.mmd` | 概念图:五种节点(definition、theorem、method、example、pitfall),每条边都有动词,每个视图最多 12 个节点,导出成 GitHub 能直接显示的 Mermaid。 |
+| `map.json`、`overview.mmd` 或 `overview-<view>.mmd` | 概念图:六种节点(definition、theorem、method、example、pitfall、question),每条边都有动词,每个视图最多 12 个节点,导出成 GitHub 能直接显示的 Mermaid。 |
 | `verify.json` | 门禁的检查结果。 |
 | `sources/` | 转写、课件文字,以及材料从哪里来。 |
 | 工作区里的 `progress/<course>.jsonl`、`progress/<course>.md` | 每一次作答记录,以及进度页。 |
