@@ -43,9 +43,11 @@ def use_system_certificates() -> None:
     """Give a Python without root certificates the ones of macOS; call it before the first request.
 
     Python from python.org has none until its "Install Certificates.command" has been run.
-    A no-op on other systems, when SSL_CERT_FILE is set and when Python has certificates.
+    A no-op on other systems, when Python has certificates and when SSL_CERT_FILE or SSL_CERT_DIR
+    is set: the learner chose where they lie, and Python counts those of a folder as none.
     """
-    if sys.platform != "darwin" or os.environ.get("SSL_CERT_FILE") or not MACOS_CERTIFICATES.is_file():
+    chosen = os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR")
+    if sys.platform != "darwin" or chosen or not MACOS_CERTIFICATES.is_file():
         return
     import ssl
 

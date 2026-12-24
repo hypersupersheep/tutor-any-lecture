@@ -11,7 +11,7 @@ Every unit lives at `<workspace>/courses/<course>/<unit>/` with fixed file names
 | `sources/transcript.json` | `acquire …`, `transcribe` | the timed transcript; never edited |
 | `sources/source.json` | `acquire …`, `transcribe`, `slides --pdf`, `slides --pptx`, `slides --photos` | where the material came from: kind, URL, duration, language, health |
 | `sources/chapters.json` | `acquire panopto` | the platform's chapter titles and times |
-| `sources/slides/pages.json` | `slides --pdf`, `slides --pptx`, `slides --photos` or `keyframes` | slide text by page, with the numbers printed on the slides; equations as LaTeX (`$…$`) and speaker notes for a .pptx, and, per page, the number of pictures, charts and objects the text leaves out; for a PDF, `has_picture` on a page that holds a picture and `words_in_picture` on one whose words stand only in a picture and are not read yet; or one page per key frame, with its time |
+| `sources/slides/pages.json` | `slides --pdf`, `slides --pptx`, `slides --photos` or `keyframes` | slide text by page, with the numbers printed on the slides; equations as LaTeX (`$…$`) and speaker notes for a .pptx, and, per page, `unread`, the number of pictures, charts and objects the text leaves out, and `hidden` on a slide that the slide show leaves out, which was not shown in the lecture (`slides --pptx` prints the numbers of these slides as `hidden`); for a PDF, `has_picture` on a page that holds a picture and `words_in_picture` on one whose words stand only in a picture and are not read yet; or one page per key frame, with its time |
 | `sources/slides/page-NNN.png` | `slides --pdf` | a picture of every page of the slide PDF, `page-001.png` onward |
 | `sources/keyframes/` | `keyframes` | the key frames of a video without slides, `frame-001.jpg` onward, and overview sheets, `sheet-1.jpg` onward |
 | `figures/` | `slides figure`; you | the pictures the note shows, and the SVG figures of the handout |
@@ -40,7 +40,7 @@ Every unit lives at `<workspace>/courses/<course>/<unit>/` with fixed file names
 Progress is per course, outside the unit folders:
 - `<workspace>/progress/<course>.jsonl`: one line per logged attempt (`progress log`);
 - `<workspace>/progress/<course>.md`: the progress page (`progress render`);
-- `<workspace>/progress/<course>.svg`: the chart the page embeds (`progress render`).
+- `<workspace>/progress/<course>.svg`: the chart the page embeds (`progress render`), a # or % of the course's name as ＃ or ％.
 
 ## Markdown conventions
 

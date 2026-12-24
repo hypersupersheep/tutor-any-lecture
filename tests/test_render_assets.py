@@ -290,8 +290,9 @@ def test_no_websocket_and_no_devtools_protocol():
 # ---- certificates ---------------------------------------------------------------------
 
 
-def use_store(monkeypatch, platform, held, own, pem):
-    """A Python on ``platform`` whose default store holds ``held`` CA certificates; ``own`` is SSL_CERT_FILE."""
+def use_store(monkeypatch, platform, held, own, pem, folder=None):
+    """A Python on ``platform`` whose default store holds ``held`` CA certificates; ``own`` is SSL_CERT_FILE
+    and ``folder`` SSL_CERT_DIR."""
     monkeypatch.setattr(config.sys, "platform", platform)
     monkeypatch.setattr(config, "MACOS_CERTIFICATES", pem)
     store = types.SimpleNamespace(cert_store_stats=lambda: {"x509": held, "crl": 0, "x509_ca": held})
@@ -300,20 +301,28 @@ def use_store(monkeypatch, platform, held, own, pem):
     monkeypatch.setenv("SSL_CERT_FILE", own or "x")
     if own is None:
         monkeypatch.delenv("SSL_CERT_FILE")
+    monkeypatch.setenv("SSL_CERT_DIR", folder or "x")
+    if folder is None:
+        monkeypatch.delenv("SSL_CERT_DIR")
 
 
-@pytest.mark.parametrize("platform, held, own, expected", [
-    ("darwin", 0, None, "cert.pem"),
-    ("darwin", 5, None, None),
-    ("darwin", 0, "/mine.pem", "/mine.pem"),
-    ("linux", 0, None, None),
-], ids=["no-ca", "five-cas", "own-file", "linux"])
-def test_a_python_without_certificates_gets_those_of_macos(tmp_path, monkeypatch, platform, held, own, expected):
+@pytest.mark.parametrize("platform, held, own, folder, expected", [
+    ("darwin", 0, None, None, "cert.pem"),
+    ("darwin", 5, None, None, None),
+    ("darwin", 0, "/mine.pem", None, "/mine.pem"),
+    # Python counts the certificates of a folder as none.
+    ("darwin", 0, None, "/my certificates", None),
+    ("linux", 0, None, None, None),
+], ids=["no-ca", "five-cas", "own-file", "own-folder", "linux"])
+def test_a_python_without_certificates_gets_those_of_macos(
+    tmp_path, monkeypatch, platform, held, own, folder, expected
+):
     pem = tmp_path / "cert.pem"
     pem.write_text("x", encoding="utf-8", newline="\n")
-    use_store(monkeypatch, platform, held, own, pem)
+    use_store(monkeypatch, platform, held, own, pem, folder)
     config.use_system_certificates()
     assert os.environ.get("SSL_CERT_FILE") == (str(pem) if expected == "cert.pem" else expected)
+    assert os.environ.get("SSL_CERT_DIR") == folder
 
 
 def test_no_certificate_file_of_macos_sets_nothing(tmp_path, monkeypatch):

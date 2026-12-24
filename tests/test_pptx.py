@@ -260,6 +260,7 @@ def test_terms_leave_powers_out(tmp_path):
 
 @pytest.mark.parametrize("runs, text", [
     (a_run("Price up ") + in_font("à", "Wingdings") + a_run(" demand down"), "Price up → demand down"),
+    (a_run("Price up ") + in_font("à", "Wingdings", "latin") + a_run(" demand down"), "Price up → demand down"),
     (a_run("The rate ") + in_font("\uf062", "Symbol") + a_run(" = 2"), "The rate β = 2"),
     (a_run("The rate ") + in_font("\uf062", "Symbol", "latin") + a_run(" = 2"), "The rate β = 2"),
     (in_font("\uf0b3", "Symbol"), "≥"),

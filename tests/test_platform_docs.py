@@ -613,6 +613,8 @@ def test_codex_note_says_what_the_sandbox_does_not_write():
     note = agent_note("codex")
     for s in ("writes outside the open folder", "config_dir", "~/TutorAnyLecture", "Do not point XDG_CONFIG_HOME"):
         assert s in note, s
+    # The learner's permission, to the end of its sentence.
+    assert "ask the learner to allow that command outside the sandbox, and run it again only when they do. " in note
 
 
 def test_powershell_quoting_in_every_note():

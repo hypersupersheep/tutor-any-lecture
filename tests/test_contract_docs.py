@@ -657,3 +657,20 @@ def test_documents_fetch_the_answer_after_the_question():
         assert "--phase pre`" in line and "items.json" in line
     skeleton = note_skeleton(read("references/writing.md"))
     assert "items.json" in skeleton[skeleton.index("<!-- tal:pretest -->") + 1]
+
+
+def test_a_new_assignment_only_before_the_pretest_was_asked():
+    (step,) = [line for line in section(read("references/gate.md"), "## The loop").split("\n") if "items assign" in line]
+    assert "unless a tracked concept changed; then, before the pretest has been asked, rerun `tutor-any-lecture items assign" in step
+
+
+def test_documents_name_hidden_slides_and_the_chart_file():
+    markdown = read("references/output-targets/markdown.md")
+    (pages,) = [line for line in markdown.split("\n") if line.startswith("| `sources/slides/pages.json` |")]
+    (step,) = [line for line in read("references/adapters/moodle.md").split("\n") if line.startswith("4. ")]
+    for text in (pages, step):
+        assert "`slides --pptx`" in text or "with `--pptx`" in text
+        assert "unread" in text and "hidden" in text and "not shown in the lecture" in text
+    (chart,) = [line for line in markdown.split("\n") if line.startswith("- `<workspace>/progress/<course>.svg`")]
+    said = "a # or % of the course's name as ＃ or ％"
+    assert said in read("references/quizzing.md") and said in chart

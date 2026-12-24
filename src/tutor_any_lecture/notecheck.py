@@ -121,8 +121,10 @@ QUOTE_PAIRS = (
 # mark, a dash, emphasis, one of = / | : ~ > or a CJK character, the punctuation of these scripts included.
 _BEFORE_SINGLE = (rf"(?:(?<![\s\S])|(?<=[\s(\[{{<\"“‘„‚«‹\-\u2010-\u2015*_=/|:~>{CJK_CLASS}"
                   r"\u3001-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]))")
-# 's behind code, bold text, a link or a formula, and the words that English writes with an apostrophe in front.
-_ELISION = r"(?!(?:s|n|em|til|till|bout|round|[Cc](?:ause|os|oz)|[Tt](?:is|was|were|will|would))(?![^\W_]))"
+# 's behind code, bold text, a link or a formula, and the words that English writes with an apostrophe in front,
+# all but 's and 'n with a capital too, as at the start of a sentence.
+_ELISION = (r"(?!(?:s|n|[Ee]m|[Bb]out|[Rr]ound|[Cc](?:ause|os|oz)|[Tt](?:ill?|is|was|were|will|would))"
+            r"(?![^\W_]))")
 _NO_WORD_BEFORE = rf"(?<!(?![{CJK_CLASS}])[^\W_])"
 _BRACKET_CUT_OR_FORMULA = rf"[\[(（…{MATH_MASK}]|\.\.\."
 

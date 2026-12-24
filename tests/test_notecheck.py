@@ -624,6 +624,8 @@ SAME = "the rate is the same here"
     ("The slope is $x$'s value here and the errors' sum is zero", []),
     ("He pays more, 'cause the rate is the same as the banks' own rates", []),
     ("'Tis the same rate as in the banks' own book, he says", []),
+    ("'Til then the banks' rates stay the same", []),
+    ("'Round here the banks' rates stay the same", []),
     ("Rock 'n' roll is what the banks' own people play at night", []),
     ("the students' answers and the teachers' answers are the same here", []),
     (f"The '90s were good and '{SAME}' he says", [SAME]),

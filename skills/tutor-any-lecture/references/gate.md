@@ -111,7 +111,7 @@ A range links its start only: on YouTube `([13:42](<url>&t=822s)–14:05)`. Link
 
 1. Always run `tutor-any-lecture cite link --unit DIR` (see Time links, above). Run `tutor-any-lecture cards export --unit DIR` when "cards" is in plan.outputs and `tutor-any-lecture map mermaid --unit DIR` when "map" is.
 2. Run `tutor-any-lecture verify --unit DIR`.
-3. For each FAIL, read its details, fix the file they name (usually explanation.md, items.json, cards.json or map.json) and rerun. After any change to explanation.md, run `tutor-any-lecture cite link --unit DIR` again before verify. After an items.json change, keep assignment.json unless a tracked concept changed; then rerun `tutor-any-lecture items assign --unit DIR --force` and rewrite the pretest section.
+3. For each FAIL, read its details, fix the file they name (usually explanation.md, items.json, cards.json or map.json) and rerun. After any change to explanation.md, run `tutor-any-lecture cite link --unit DIR` again before verify. After an items.json change, keep assignment.json unless a tracked concept changed; then, before the pretest has been asked, rerun `tutor-any-lecture items assign --unit DIR --force` and rewrite the pretest section.
 4. If three verify runs in a row end in FAIL with the same check and the same details, stop fixing. Tell the learner in plain words which check failed and what its details say, and that the note did not pass. Leave the files in the unit folder and never present them as passed.
 5. Stop at PASS. Fix WARNs that point at a real problem; leave the rest and explain them at delivery.
 
