@@ -202,19 +202,25 @@ def _clean_cue(payload: str) -> str:
 def _without_inner_breaks(blocks: list[list[str]]) -> list[list[str]]:
     """The cues of an SRT file, each with the lines that follow it after a blank line.
 
-    SRT has no comments, so lines without a timing line of their own are the rest of the cue
-    before them. Dropped are the lines before the first cue, and one line of digits alone right
-    before a block that begins with a timing line: that is the cue's number.
+    SRT has no comments, so a block without a timing line is the rest of the cue before it.
+    Dropped are a block before the first cue, and one line of digits alone right before a block
+    that begins with a timing line: that is the cue's number.
+
+    Lines above the first timing line of a block are the cue's identifier ("cue-2", "2."), and
+    dropped. Only when that cue has a number of its own are they the rest of the cue before.
     """
-    parts = [part for block in blocks for part in _cues(block) if part]
     cues: list[list[str]] = []
-    for part, following in zip(parts, [*parts[1:], [""]]):
-        if any(_TIMING.fullmatch(line) for line in part):
-            cues.append(part)
-        elif cues:
-            is_number = len(part) == 1 and _CUE_NUMBER.fullmatch(part[0].strip())
-            if not (is_number and _TIMING.fullmatch(following[0])):
-                cues[-1] += part
+    for block, following in zip(blocks, [*blocks[1:], [""]]):
+        above, *timed = _cues(block)
+        if timed:
+            is_text = _CUE_NUMBER.fullmatch(timed[0][0].strip())
+        else:
+            lines = [line.strip() for line in block if line.strip()]
+            is_number = len(lines) == 1 and _CUE_NUMBER.fullmatch(lines[0])
+            is_text = not (is_number and _TIMING.fullmatch(following[0]))
+        if cues and is_text:
+            cues[-1] += above
+        cues += timed
     return cues
 
 

@@ -348,6 +348,22 @@ def test_srt_blank_line_inside_a_cue_loses_no_words():
     assert srt_texts("WEBVTT//T1/Hello//NOTE by x//T2/Next.") == ["Hello", "Next."]
 
 
+@pytest.mark.parametrize("srt", [
+    "cue-1/T1/Hello//cue-2/T2/Next.",
+    "1./T1/Hello//2./T2/Next.",
+    "ab-1/T1/Hello//ab-2/T2/Next.",
+    "1/T1/Hello//2/ /T2/Next.",
+    "1/T1/Hello//2/ //T2/Next.",
+], ids=["cue-2", "2.", "ab-2", "a space-only line after the number", "a space-only and a blank line after it"])
+def test_srt_cue_identifier_is_no_text(srt):
+    assert srt_texts(srt) == ["Hello", "Next."]
+
+
+def test_srt_cue_with_an_identifier_keeps_its_text_after_a_blank_line():
+    srt = "cue-1/T1/The rate is//not five percent//cue-2/T2/Next."
+    assert srt_texts(srt) == ["The rate is not five percent", "Next."]
+
+
 def test_vtt_note_after_a_cue_stays_out():
     vtt = f"WEBVTT\n\n{T1.replace(',', '.')}\nHello\n\nNOTE by x\n"
     assert [s.text for s in parse_vtt(vtt)] == ["Hello"]
