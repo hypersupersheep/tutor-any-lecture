@@ -351,3 +351,22 @@ def test_documents_say_what_the_speech_prompt_does():
     assert "steer only about the first half minute of a recording" in local
     assert "take the spelling of names and terms from the slides" in local
     assert [rel for rel, text in documents.items() if "The slide terms in the ASR prompt help" in text] == []
+
+
+def test_documents_say_what_the_gate_reads():
+    documents = skill_documents()
+    gate, writing = documents["references/gate.md"], documents["references/writing.md"]
+    assert "minutes_basis" in gate and "stands in for it" in gate
+
+    def row(name):
+        (line,) = [line for line in gate.split("\n") if line.startswith(f"| `{name}` |")]
+        return line
+
+    assert "90 seconds or longer" in row("coverage")
+    for s in ("£1,250", "has_picture", "万"):
+        assert s in row("numbers"), s
+    for s in ("A citation group counts nothing, linked or not.", "[T]he", "90 seconds or longer"):
+        assert s in writing, s
+    for s in ("is four words", "only for slide numbers"):
+        assert s not in writing, s
+    assert [rel for rel, text in documents.items() if "per-minute checks become warnings" in text] == []

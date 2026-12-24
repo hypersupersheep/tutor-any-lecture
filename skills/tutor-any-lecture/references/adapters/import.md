@@ -21,7 +21,7 @@ Files may be UTF-8 with or without a byte-order mark, with Windows or Unix line 
 
 ## Read-only steps
 
-1. When the recording itself is at hand, pass it as `--media FILE`; otherwise, when the learner already gave the lecture's length, pass it in seconds as `--duration SEC` (not both). If they did not, do not ask for it on the first run. Without it the duration is unknown: the health check cannot measure coverage, and the gate's per-minute checks become warnings.
+1. When the recording itself is at hand, pass it as `--media FILE`; otherwise, when the learner already gave the lecture's length, pass it in seconds as `--duration SEC` (not both). If they did not, do not ask for it on the first run. Without it the duration is unknown: the health check cannot measure coverage, and the gate reads the length off the end of the transcript.
 2. If there are slides, run `tutor-any-lecture slides --pdf F --unit DIR` (or `--pptx F` for a PowerPoint deck), before or after the import; the source.json the import writes only gains the deck's digest, and nothing else in it changes.
 3. Run `tutor-any-lecture acquire import --file F --unit DIR`, with the `--media FILE` or `--duration SEC` of step 1 when there is one.
 4. Outcome, one JSON object on stdout:
