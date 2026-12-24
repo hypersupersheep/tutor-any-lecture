@@ -119,6 +119,7 @@ def test_exit_table():
         "NeedsUserFile": 3,
         "BudgetExceeded": 3,
         "BackendMissing": 3,
+        "ModelUnavailable": 3,
         "FileExistsError": 3,
         "ProfileError": 1,
         "PlanError": 1,

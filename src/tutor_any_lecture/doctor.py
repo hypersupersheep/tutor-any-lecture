@@ -282,7 +282,10 @@ _ASR_FIX = (
     "Optional: needed only for audio or video without captions. "
     "Run the installer again with --with-asr (Windows: -WithAsr)."
 )
-_MODEL_FIX = "Optional: the model downloads once, on the first transcription."
+_MODEL_FIX = (
+    "Optional: the model downloads once, on the first transcription, from https://huggingface.co. "
+    "Where that server is out of reach, set HF_ENDPOINT to the https address of a mirror first."
+)
 _COMMAND_FIX = "Optional: run the installer again; it records the command's full path in cli-path."
 _SKILL_FIX = (
     "Optional: the command and this skill differ; "

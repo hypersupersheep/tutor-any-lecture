@@ -549,6 +549,32 @@ def test_no_backend_means_no_audio_download(monkeypatch, fake_ydl_no_caps, fake_
     assert not UnitPaths(tmp_path).transcript.exists()
 
 
+def test_url_fetches_the_model_before_the_sound(tmp_cfg, monkeypatch, fake_ydl_no_caps, fake_asr, tmp_path, capsys):
+    assert main(["profile", "set", "public_video_audio", "on", "--i-understand"]) == 0
+    capsys.readouterr()
+    monkeypatch.setattr(asr, "resolve_backend", lambda backend=None, model=None: ("mlx", "m"))
+    fetched = []
+
+    def out_of_reach(backend, model):
+        fetched.append((backend, model))
+        raise asr.ModelUnavailable("the speech model m could not be fetched")
+
+    monkeypatch.setattr(asr, "fetch_model", out_of_reach)
+    unit = tmp_path / "课程 资料" / "第1周"
+    assert main(["acquire", "url", "--url", "https://y/x", "--unit", str(unit)]) == 3
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == "the speech model m could not be fetched\n"
+    assert fetched == [("mlx", "m")]
+    assert fake_ydl_no_caps.downloads == [] and fake_ydl_no_caps.folders == []
+    assert fake_ydl_no_caps.asked == ["https://y/x"]      # the page only
+    assert fake_asr.calls == [] and not unit.exists()
+
+
+def test_a_caption_track_needs_no_model(monkeypatch, fake_ydl, tmp_path, profile_on):
+    monkeypatch.setattr(asr, "fetch_model", lambda backend, model: pytest.fail("the model was fetched"))
+    assert acquire_url("https://y/x", tmp_path, profile_on, False).ok
+
+
 def test_cli_url_budget_minutes_reaches_transcribe(tmp_cfg, fake_ydl_no_caps, fake_asr, tmp_path, capsys):
     assert main(["profile", "set", "public_video_audio", "on", "--i-understand"]) == 0
     capsys.readouterr()

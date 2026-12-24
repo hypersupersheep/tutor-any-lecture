@@ -9,6 +9,7 @@ module level.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import importlib.util
 import multiprocessing
@@ -41,6 +42,10 @@ NO_BACKEND = (
 
 class BudgetExceeded(Exception):
     """Transcription did not finish within the time budget."""
+
+
+class ModelUnavailable(Exception):
+    """The speech model is not in the local cache and could not be fetched."""
 
 
 @dataclass
@@ -227,10 +232,18 @@ CACHE_LOOKUP: dict[str, tuple[str, str]] = {
 }
 
 
+# A model is one of these files; the others beside it are small and arrive first.
+_WEIGHT_FILES = ("weights.safetensors", "weights.npz", "model.safetensors", "model.bin")
+
+
+def _has_weights(folder) -> bool:
+    return any((Path(folder) / name).is_file() for name in _WEIGHT_FILES)
+
+
 def model_cached(backend: str, model: str) -> bool:
     """Whether ``model`` is already in the local cache. Never downloads (local_files_only).
 
-    An unknown backend gives False, as does a lookup package that is not installed. A
+    A folder without weights, which an interrupted download leaves, is no cached model. An unknown backend gives False, as does a lookup package that is not installed. A
     package that is installed but fails to import re-raises its error.
     """
     if backend not in CACHE_LOOKUP:
@@ -244,12 +257,91 @@ def model_cached(backend: str, model: str) -> bool:
         raise
     try:
         if backend == "mlx":
-            lib.snapshot_download(model, local_files_only=True)
+            folder = lib.snapshot_download(model, local_files_only=True)
         else:
-            lib.download_model(model, local_files_only=True)
+            folder = lib.download_model(model, local_files_only=True)
+        return _has_weights(folder)
     except Exception:
         return False
-    return True
+
+
+# --- fetching the model -----------------------------------------------------------
+
+_MODEL_SERVER = "https://huggingface.co"
+# What the default models weigh on the server.
+_MODEL_SIZES = {
+    "mlx-community/whisper-large-v3-turbo": "1.6 GB",
+    "large-v3-turbo": "1.6 GB",
+    "mlx-community/whisper-small-mlx": "0.5 GB",
+    "small": "0.5 GB",
+}
+# The library's errors for a model name that the server does not know.
+_UNKNOWN_MODEL_ERRORS = {"RepositoryNotFoundError", "RevisionNotFoundError", "HFValidationError"}
+_REASON_LIMIT = 120
+
+
+def _model_server() -> str:
+    """The server the library fetches from: HF_ENDPOINT, or its own default."""
+    return os.environ.get("HF_ENDPOINT", "").strip().rstrip("/") or _MODEL_SERVER
+
+
+def _is_unknown_model(error: Exception) -> bool:
+    # A bare ValueError is faster-whisper's unknown size. Its subclasses are not taken for one:
+    # in some versions the library's connection error is a ValueError as well.
+    return type(error) is ValueError or any(cls.__name__ in _UNKNOWN_MODEL_ERRORS for cls in type(error).__mro__)
+
+
+def _fetch_reason(error: Exception) -> str:
+    """``Type: first line`` of what caused ``error``, or of ``error`` itself, on one short line."""
+    cause = error.__cause__ or error
+    first = next(iter(str(cause).strip().splitlines()), "")
+    text = f"{type(cause).__name__}: {first}" if first else type(cause).__name__
+    return " ".join(text.split())[:_REASON_LIMIT]
+
+
+def _unavailable(model: str, error: Exception) -> ModelUnavailable:
+    size = f" ({_MODEL_SIZES[model]})" if model in _MODEL_SIZES else ""
+    return ModelUnavailable(
+        f"the speech model {model}{size} could not be fetched from {_model_server()} ({_fetch_reason(error)}): "
+        "check the connection and run this command again. Where that server is out of reach, as in mainland China, "
+        "first set the environment variable HF_ENDPOINT to the https address of a mirror of it; or name the folder "
+        "of a model you have with transcribe --model."
+    )
+
+
+def fetch_model(backend: str, model: str | None) -> None:
+    """Fetch ``model`` into the library's cache, in this process, saying so in one line on stderr.
+
+    Nothing happens for a backend without a model to fetch, no model, a folder on this
+    computer and a model that is cached. Raises ``ModelUnavailable`` when the model cannot be
+    fetched and ``AcquireError`` when the server knows no model of that name.
+    """
+    if backend not in CACHE_LOOKUP or model is None or os.path.isdir(model):
+        return
+    # The library reads both once, at its import, and HF_ENDPOINT as it stands: spaces and
+    # an empty value would send it to another address than the one named here.
+    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+    if "HF_ENDPOINT" in os.environ:
+        os.environ["HF_ENDPOINT"] = _model_server()
+    # The command's stdout carries one JSON object; whatever the library prints goes to stderr.
+    with contextlib.redirect_stdout(sys.stderr):
+        try:
+            if model_cached(backend, model):
+                return
+            lib = importlib.import_module(CACHE_LOOKUP[backend][1])
+        except Exception as e:  # installed, but it cannot be imported
+            raise _unavailable(model, e) from e
+        size = f"{_MODEL_SIZES[model]}, " if model in _MODEL_SIZES else ""
+        print(f"fetching the speech model {model} ({size}once) from {_model_server()}", file=sys.stderr, flush=True)
+        try:
+            folder = lib.snapshot_download(model) if backend == "mlx" else lib.download_model(model)
+        except Exception as e:
+            if _is_unknown_model(e):
+                raise AcquireError(f"there is no speech model {model} on {_model_server()}") from e
+            raise _unavailable(model, e) from e
+    # An older library returns the folder of an interrupted download when the server is out of reach.
+    if not _has_weights(folder):
+        raise _unavailable(model, FileNotFoundError("no weights file came with it"))
 
 
 def _loads_offline(backend: str, model: str | None) -> bool:
@@ -366,8 +458,9 @@ def transcribe(
 ) -> AsrTranscript:
     """Transcribe ``audio`` in a child process within ``budget_minutes``.
 
-    A failed CUDA run of the ``faster`` backend is retried once on the CPU, within the
-    same budget. The result records the device that produced it.
+    A model that is not cached is fetched first, outside the budget. A failed CUDA run of the
+    ``faster`` backend is retried once on the CPU, within the same budget. The result records
+    the device that produced it.
     """
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
     name, model = resolve_backend(backend, model)
@@ -385,6 +478,7 @@ def transcribe(
         kwargs["vad_filter"] = True
         kwargs.update(device=device, compute_type=_FASTER_COMPUTE[device])
 
+    fetch_model(name, model)
     deadline = time.monotonic() + budget_minutes * 60  # one budget for every attempt
     status, payload = _run_child(fn, audio, model, kwargs, _loads_offline(name, model), deadline, budget_minutes)
     if status != "ok" and name == "faster" and device == "cuda":
@@ -395,6 +489,9 @@ def transcribe(
         if model == _FASTER_MODELS["cuda"]:
             model = _FASTER_MODELS["cpu"]
         kwargs.update(device=device, compute_type=_FASTER_COMPUTE[device])
+        before = time.monotonic()
+        fetch_model(name, model)
+        deadline += time.monotonic() - before
         offline = _loads_offline(name, model)
         status, payload = _run_child(fn, audio, model, kwargs, offline, deadline, budget_minutes)
 

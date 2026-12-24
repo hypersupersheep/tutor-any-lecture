@@ -263,8 +263,9 @@ def _asr_from_audio(
     url: str, unit: Path, profile: Profile, duration: float | None, budget_minutes: float | None
 ) -> Transcript:
     """Download the audio stream only, transcribe it, and delete it."""
-    # Before the download: with no usable backend, BackendMissing is raised and nothing is fetched.
+    # Before the download: with no usable backend or no model, the sound is not asked for.
     backend, model = asr.resolve_backend()
+    asr.fetch_model(backend, model)
     with temp_dir() as tmp:
         dl = tmp / "dl"
         # Audio only: no "/best" fallback that could select a stream with video.

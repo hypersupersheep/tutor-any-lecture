@@ -35,6 +35,7 @@ EXIT_BY_ERROR: dict[str, int] = {
     "NeedsUserFile": EXIT_ACTION,
     "BudgetExceeded": EXIT_ACTION,
     "BackendMissing": EXIT_ACTION,
+    "ModelUnavailable": EXIT_ACTION,
     "FileExistsError": EXIT_ACTION,
     "ProfileError": EXIT_FAIL,
     "PlanError": EXIT_FAIL,

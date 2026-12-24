@@ -251,6 +251,32 @@ def test_local_backend_missing_before_extraction(monkeypatch, tmp_path):
     assert extracted == [] and not unit.exists()
 
 
+def test_local_fetches_the_model_before_the_sound(monkeypatch, tmp_path, tmp_cfg, capsys):
+    src = make_tone(tmp_path / "课程 资料")
+    unit = tmp_path / "课程 资料" / "第1周"
+    fake = install_fake_asr(monkeypatch)
+    monkeypatch.setattr(asr, "resolve_backend", lambda backend=None, model=None: ("mlx", "m"))
+    extracted, fetched = [], []
+    monkeypatch.setattr(local, "extract_audio", lambda src, dst: extracted.append(dst))
+
+    def out_of_reach(backend, model):
+        fetched.append((backend, model))
+        raise asr.ModelUnavailable("the speech model m could not be fetched")
+
+    monkeypatch.setattr(asr, "fetch_model", out_of_reach)
+    assert main(["acquire", "local", "--file", str(src), "--unit", str(unit)]) == 3
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == "the speech model m could not be fetched\n"
+    assert fetched == [("mlx", "m")]
+    assert extracted == [] and fake.calls == [] and not unit.exists()
+
+
+def test_a_subtitle_track_needs_no_model(monkeypatch, tmp_path):
+    src = make_subtitled(tmp_path, "lecture.mkv", "aac", "srt", healthy_cues())
+    monkeypatch.setattr(asr, "fetch_model", refuse("fetch_model"))
+    assert acquire_local(src, tmp_path / "unit", Profile(), False).ok
+
+
 def test_local_undeletable_temp_warns_on_stderr(monkeypatch, tmp_path, capsys):
     src = make_tone(tmp_path / "课程 资料")
     unit = tmp_path / "课程 资料" / "第1周"
@@ -1002,3 +1028,30 @@ def test_documents_name_the_subtitle_rung():
     entry = changelog.split("\n## ", 2)[1]   # the newest version's entry
     assert "subtitle track inside a video file" in entry
     assert "a video link's audio too, once you also allow its download" in entry
+
+
+def test_documents_say_where_the_speech_model_comes_from():
+    root = Path(__file__).resolve().parents[1]
+    references = root / "skills" / "tutor-any-lecture" / "references"
+    local_doc = (references / "adapters" / "local.md").read_text(encoding="utf-8")
+    step = local_doc.split("4. **Transcribe.**", 1)[1].split("5. **Outcome.**", 1)[0]
+    for part in (
+        "before it touches the recording: 1.6 GB (Apple Silicon with 16 GB of memory or more; an NVIDIA card) or "
+        "0.5 GB (other computers)",
+        "The time budget does not count it",
+        "\n\n   The model comes from https://huggingface.co, which cannot be reached from mainland China.",
+        "use it, or another, only when they agree",
+        '`export HF_ENDPOINT=https://hf-mirror.com`, in PowerShell `$env:HF_ENDPOINT = "https://hf-mirror.com"`.',
+    ):
+        assert part in step, part
+    exit_3 = next(line for line in local_doc.splitlines() if line.startswith("   - exit 3, one line on stderr"))
+    assert "the speech model could not be fetched" in exit_3
+    assert "from https://huggingface.co or the address in `HF_ENDPOINT`" in local_doc.split("## Downloads offered?", 1)[1]
+    row = next(line for line in (references / "commands.md").read_text(encoding="utf-8").splitlines()
+               if line.startswith("| 3 |"))
+    assert "the speech model could not be fetched ([local](adapters/local.md), step 4, says what to do)" in row
+    # The mirror is an example that needs the learner's yes, so one document alone names it.
+    named = [p.name for folder in ("skills", "src") for p in (root / folder).rglob("*")
+             if p.suffix in (".md", ".py") and "hf-mirror" in p.read_text(encoding="utf-8")]
+    assert named == ["local.md"]
+    assert not any("hf-mirror" in p.read_text(encoding="utf-8") for p in root.glob("*.md"))

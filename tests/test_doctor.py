@@ -24,7 +24,10 @@ REQUIRED = ["python", "ffmpeg", "yt_dlp", "config_dir"]
 OPTIONAL = ["js_runtime", "browser", "asr_backend", "asr_model", "command", "skill_version", "vision"]
 ASR_FIX = ("Optional: needed only for audio or video without captions. "
            "Run the installer again with --with-asr (Windows: -WithAsr).")
-MODEL_FIX = "Optional: the model downloads once, on the first transcription."
+MODEL_FIX = (
+    "Optional: the model downloads once, on the first transcription, from https://huggingface.co. "
+    "Where that server is out of reach, set HF_ENDPOINT to the https address of a mirror first."
+)
 COMMAND_FIX = "Optional: run the installer again; it records the command's full path in cli-path."
 SKILL_FIX = ("Optional: the command and this skill differ; reinstall the command with the skill's "
              "installer and --cli-only (Windows: -CliOnly).")

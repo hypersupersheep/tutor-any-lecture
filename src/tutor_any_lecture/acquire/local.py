@@ -199,8 +199,9 @@ def acquire_local(
             f"{file.name} cannot be read as a video or audio file: it is another kind of file, or damaged; "
             "a transcript or caption file goes to acquire import"
         )
-    # Before the extraction, so a missing backend costs no audio work.
+    # Before the extraction, so a missing backend or model costs no audio work.
     backend, model = asr.resolve_backend()
+    asr.fetch_model(backend, model)
     # Removed also when transcription fails or the command is stopped.
     with temp_dir() as tmp:
         wav = tmp / "audio.wav"

@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import time
 import types
 from pathlib import Path
@@ -97,6 +98,7 @@ def run_with_fake_backend(monkeypatch, name="fake"):
     # A real backend name is checked for its package; the fake stands in for it.
     monkeypatch.setattr(asr, "_installed", lambda module: True)
     monkeypatch.setattr(asr, "model_cached", lambda backend, model: False)
+    monkeypatch.setattr(asr, "fetch_model", lambda backend, model: None)
     t = transcribe(Path("unused.wav"), None, PROMPT, budget_minutes=1, backend=name, model="x")
     return json.loads(t.segments[0].text)
 
@@ -108,6 +110,7 @@ def install_logging_backend(monkeypatch, tmp_path, name, cuda, **options):
     monkeypatch.setattr(asr, "_installed", lambda module: True)
     monkeypatch.setattr(asr, "_cuda_devices", lambda: 1 if cuda else 0)
     monkeypatch.setattr(asr, "model_cached", lambda backend, model: False)
+    monkeypatch.setattr(asr, "fetch_model", lambda backend, model: None)
 
     def calls():
         if not log.exists():
@@ -442,3 +445,270 @@ def test_cached_lookup_error_means_online(monkeypatch):
 
 def test_model_cached_unknown_backend_is_false():
     assert asr.model_cached("no-such-backend", "small") is False
+
+
+# ---- the speech model: cached, fetched, out of reach (Task 20j) ----------------------
+
+WEIGHTS = ("weights.safetensors", "weights.npz", "model.safetensors", "model.bin")
+TURBO = "mlx-community/whisper-large-v3-turbo"
+
+
+class FakeHub:
+    """Local helper: stands in for the library module that looks a model up and downloads it.
+
+    ``cached``: whether a lookup finds the model; a download makes it so. ``error``: what a
+    download raises. ``downloads`` lists the models asked for with a download.
+    """
+
+    def __init__(self, folder, cached=False, error=None, on_download=None):
+        self.folder, self.cached, self.error, self.on_download = folder, cached, error, on_download
+        self.downloads = []
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "config.json").write_text("{}", encoding="utf-8")
+
+    def __call__(self, model, local_files_only=False):
+        if local_files_only:
+            if not self.cached:
+                raise FileNotFoundError("not in the cache")
+            return str(self.folder)
+        self.downloads.append(model)
+        print("library chatter")
+        if self.on_download is not None:
+            self.on_download()
+        if self.error is not None:
+            raise self.error
+        self.cached = True
+        (self.folder / "weights.safetensors").write_bytes(b"x")
+        return str(self.folder)
+
+
+def install_hub(monkeypatch, folder, **options):
+    """Local helper: a FakeHub in the place of both libraries; no HF_ENDPOINT is set."""
+    hub = FakeHub(folder, **options)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=hub))
+    monkeypatch.setitem(sys.modules, "faster_whisper.utils", types.SimpleNamespace(download_model=hub))
+    monkeypatch.delenv("HF_ENDPOINT", raising=False)
+    return hub
+
+
+def with_cause(error, cause):
+    """Local helper: ``error`` as ``raise error from cause`` leaves it."""
+    error.__cause__ = cause
+    return error
+
+
+@pytest.mark.parametrize("backend", ["mlx", "faster"])
+def test_a_model_without_its_weights_is_not_cached(monkeypatch, tmp_path, backend):
+    folder = tmp_path / "snapshot"
+    install_hub(monkeypatch, folder, cached=True)
+    assert asr.model_cached(backend, "m") is False      # config.json alone
+    for name in WEIGHTS:
+        (folder / name).write_bytes(b"x")
+        assert asr.model_cached(backend, "m") is True, name
+        (folder / name).unlink()
+    assert asr.model_cached(backend, "m") is False
+
+
+def test_fetch_model_says_what_it_fetches_and_from_where(monkeypatch, tmp_path, capsys):
+    def fetched(backend, model, endpoint=None):
+        hub = install_hub(monkeypatch, tmp_path / "snapshot")
+        if endpoint is not None:
+            monkeypatch.setenv("HF_ENDPOINT", endpoint)
+        assert asr.fetch_model(backend, model) is None
+        assert hub.downloads == [model]
+        captured = capsys.readouterr()
+        assert captured.out == "" and "library chatter" in captured.err
+        for name in WEIGHTS:
+            (tmp_path / "snapshot" / name).unlink(missing_ok=True)
+        return captured.err.splitlines()[0]
+
+    assert fetched("mlx", TURBO) == (
+        "fetching the speech model mlx-community/whisper-large-v3-turbo (1.6 GB, once) from https://huggingface.co"
+    )
+    assert fetched("faster", "large-v3-turbo") == (
+        "fetching the speech model large-v3-turbo (1.6 GB, once) from https://huggingface.co"
+    )
+    assert "whisper-small-mlx (0.5 GB, once) from" in fetched("mlx", "mlx-community/whisper-small-mlx")
+    assert "model small (0.5 GB, once) from" in fetched("faster", "small")
+    assert fetched("faster", "medium") == "fetching the speech model medium (once) from https://huggingface.co"
+    assert fetched("mlx", TURBO, " https://mirror.example/ ").endswith("from https://mirror.example")
+    # The library reads the variable as it stands, so what the line says is what it reads.
+    assert os.environ["HF_ENDPOINT"] == "https://mirror.example"
+    assert fetched("mlx", TURBO, " ").endswith("from https://huggingface.co")
+    assert os.environ["HF_ENDPOINT"] == "https://huggingface.co"
+
+
+def test_fetch_model_turns_telemetry_off_before_the_library(monkeypatch, tmp_path):
+    install_hub(monkeypatch, tmp_path / "snapshot")
+    monkeypatch.setenv("HF_HUB_DISABLE_TELEMETRY", "0")
+    monkeypatch.delenv("HF_HUB_DISABLE_TELEMETRY")
+    seen = []
+    real = importlib.import_module
+
+    def watched(name, *args):
+        seen.append((name, os.environ.get("HF_HUB_DISABLE_TELEMETRY")))
+        return real(name, *args)
+
+    monkeypatch.setattr(asr.importlib, "import_module", watched)
+    asr.fetch_model("mlx", TURBO)
+    assert seen and all(call == ("huggingface_hub", "1") for call in seen)
+
+
+def test_fetch_model_has_nothing_to_do(monkeypatch, tmp_path, capsys):
+    hub = install_hub(monkeypatch, tmp_path / "snapshot")
+    own = tmp_path / "课程 资料" / "own model"
+    own.mkdir(parents=True)
+    asr.fetch_model("fake", "m")             # no real backend
+    asr.fetch_model("mlx", None)             # no model named
+    asr.fetch_model("mlx", str(own))         # a folder on this computer
+    asr.fetch_model("faster", str(own))
+    hub.cached = True
+    (hub.folder / "weights.npz").write_bytes(b"x")
+    asr.fetch_model("mlx", TURBO)            # in the cache
+    assert hub.downloads == []
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == ""
+
+
+@pytest.mark.parametrize("cuda", [False, True])
+def test_the_budget_does_not_count_the_fetch(monkeypatch, tmp_path, cuda):
+    clock = types.SimpleNamespace(now=100.0)
+    attempts = []
+
+    def an_hour():
+        clock.now += 3600
+        hub.cached = False
+
+    hub = install_hub(monkeypatch, tmp_path / "snapshot", on_download=an_hour)
+
+    def run_child(fn, audio, model, kwargs, offline, deadline, budget_minutes):
+        attempts.append((kwargs["device"], model, deadline - clock.now))
+        hub.cached = False                   # the next model is another one
+        return ("err", "no") if kwargs["device"] == "cuda" else ("ok", Transcript([Segment(0.0, 1.0, "x")], "en"))
+
+    monkeypatch.setattr(asr, "_installed", lambda module: True)
+    monkeypatch.setattr(asr, "_cuda_devices", lambda: int(cuda))
+    monkeypatch.setattr(asr, "time", types.SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(asr, "_run_child", run_child)
+    transcribe(Path("unused.wav"), None, "", budget_minutes=1, backend="faster")
+    if cuda:
+        assert hub.downloads == ["large-v3-turbo", "small"]
+        assert attempts == [("cuda", "large-v3-turbo", 60.0), ("cpu", "small", 60.0)]
+    else:
+        assert hub.downloads == ["small"]
+        assert attempts == [("cpu", "small", 60.0)]
+
+
+def test_the_time_of_a_failed_cuda_run_still_counts(monkeypatch, tmp_path):
+    clock = types.SimpleNamespace(now=0.0)
+    left = []
+
+    def run_child(fn, audio, model, kwargs, offline, deadline, budget_minutes):
+        left.append(deadline - clock.now)
+        clock.now += 20
+        return ("err", "no") if kwargs["device"] == "cuda" else ("ok", Transcript([Segment(0.0, 1.0, "x")], "en"))
+
+    def fetch(backend, model):
+        clock.now += 1000
+
+    monkeypatch.setattr(asr, "_installed", lambda module: True)
+    monkeypatch.setattr(asr, "_cuda_devices", lambda: 1)
+    monkeypatch.setattr(asr, "model_cached", lambda backend, model: True)
+    monkeypatch.setattr(asr, "fetch_model", fetch)
+    monkeypatch.setattr(asr, "time", types.SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(asr, "_run_child", run_child)
+    transcribe(Path("unused.wav"), None, "", budget_minutes=1, backend="faster")
+    assert left == [60.0, 40.0]
+
+
+class ConnectTimeout(Exception):
+    pass
+
+
+UNAVAILABLE = (
+    "the speech model {name} could not be fetched from {server} ({reason}): check the connection and run this "
+    "command again. Where that server is out of reach, as in mainland China, first set the environment variable "
+    "HF_ENDPOINT to the https address of a mirror of it; or name the folder of a model you have with "
+    "transcribe --model."
+)
+
+
+def fetch_error(monkeypatch, tmp_path, error, model=TURBO, kind=None):
+    """Local helper: the message of the exception that a fetch ends in when the library raises ``error``."""
+    install_hub(monkeypatch, tmp_path / "snapshot", error=error)
+    with pytest.raises(kind or asr.ModelUnavailable) as exc:
+        asr.fetch_model("mlx", model)
+    return str(exc.value)
+
+
+def test_a_model_that_cannot_be_fetched_says_what_to_do(monkeypatch, tmp_path):
+    timeout = ConnectTimeout("[Errno 60] Operation timed out")
+    error = with_cause(FileNotFoundError("Got: ConnectTimeout\nAn error happened while trying"), timeout)
+    message = fetch_error(monkeypatch, tmp_path, error)
+    for part in (TURBO, "1.6 GB", "https://huggingface.co", "ConnectTimeout: [Errno 60] Operation timed out",
+                 "HF_ENDPOINT", "--model"):
+        assert part in message, part
+    assert len(message.splitlines()) == 1
+    assert message == UNAVAILABLE.format(name=f"{TURBO} (1.6 GB)", server="https://huggingface.co",
+                                         reason="ConnectTimeout: [Errno 60] Operation timed out")
+    # Without a cause the error itself is the reason; without a known size there is none.
+    message = fetch_error(monkeypatch, tmp_path, OSError("no   space\tleft\non the device"), model="other/model")
+    assert message == UNAVAILABLE.format(name="other/model", server="https://huggingface.co",
+                                         reason="OSError: no space left")
+    assert "(ConnectTimeout): check" in fetch_error(monkeypatch, tmp_path, ConnectTimeout())
+    # A long reason is cut.
+    message = fetch_error(monkeypatch, tmp_path, OSError("y" * 500))
+    reason = message.split("huggingface.co (", 1)[1].split("): check", 1)[0]
+    assert reason.startswith("OSError: yyy") and len(reason) == 120
+
+
+def test_a_library_that_cannot_be_imported_is_one_line_too(monkeypatch):
+    # A ValueError here (two packages built for different versions) names no unknown model.
+    for error in (ImportError("missing DLL"), ValueError("numpy.dtype size changed")):
+        def broken(name, *args, error=error):
+            raise error
+
+        monkeypatch.setattr(asr.importlib, "import_module", broken)
+        with pytest.raises(asr.ModelUnavailable) as exc:
+            asr.fetch_model("mlx", TURBO)
+        assert f"({type(error).__name__}: {error})" in str(exc.value)
+
+
+def test_a_fetch_that_leaves_no_weights_is_no_success(monkeypatch, tmp_path):
+    # An older library returns the folder of an interrupted download when the server is out of reach.
+    folder = tmp_path / "snapshot"
+    install_hub(monkeypatch, folder)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(
+        snapshot_download=lambda model, local_files_only=False: str(folder)))
+    with pytest.raises(asr.ModelUnavailable, match="no weights file"):
+        asr.fetch_model("mlx", TURBO)
+
+
+class RepositoryNotFoundError(OSError):
+    pass
+
+
+class GatedRepo(RepositoryNotFoundError):
+    pass
+
+
+class NotFoundAndValue(FileNotFoundError, ValueError):
+    pass
+
+
+def test_an_unknown_model_is_no_connection_problem(monkeypatch, tmp_path):
+    for error in (RepositoryNotFoundError("401 Client Error"), GatedRepo("401"), ValueError("Invalid model size")):
+        message = fetch_error(monkeypatch, tmp_path, error, model="no/such", kind=AcquireError)
+        assert message == "there is no speech model no/such on https://huggingface.co"
+    for name in ("RevisionNotFoundError", "HFValidationError"):
+        error = type(name, (ValueError,), {})("x")
+        assert "there is no speech model" in fetch_error(monkeypatch, tmp_path, error, kind=AcquireError)
+    # The library's connection error is a ValueError too in some versions.
+    message = fetch_error(monkeypatch, tmp_path, NotFoundAndValue("offline"))
+    assert "(NotFoundAndValue: offline)" in message and "HF_ENDPOINT" in message
+
+
+@pytest.mark.parametrize("name", ["RepositoryNotFoundError", "RevisionNotFoundError", "HFValidationError"])
+def test_the_library_still_has_the_names_of_an_unknown_model(name):
+    errors = pytest.importorskip("huggingface_hub.errors")
+    assert isinstance(getattr(errors, name), type)
