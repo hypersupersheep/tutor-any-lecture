@@ -34,6 +34,10 @@ class UnitPaths:
         return self.root / "sources" / "slides" / "pages.json"
 
     @property
+    def slides_joined(self) -> Path:
+        return self.root / "sources" / "slides-joined.pdf"
+
+    @property
     def keyframes(self) -> Path:
         return self.root / "sources" / "keyframes"
 

@@ -318,7 +318,7 @@ def _cmd_transcribe(args) -> int:
 
 
 _SLIDES_USAGE = (
-    "usage: tutor-any-lecture slides --pdf F --unit DIR [--force]"
+    "usage: tutor-any-lecture slides --pdf F [F ...] --unit DIR [--force]"
     " | tutor-any-lecture slides --pptx F --unit DIR"
     " | tutor-any-lecture slides --photos <photo files> --unit DIR [--force]"
     " | tutor-any-lecture slides text --unit DIR --page N[-M] --file F [--time S] [--force]"
@@ -373,6 +373,11 @@ def _words_in_picture_warning(count: int, total: int) -> str:
     )
 
 
+def _say(line: str) -> None:
+    """Print ``line`` on stderr."""
+    print(line, file=sys.stderr)
+
+
 def _cmd_slides(args) -> int:
     if args.photos is not None:
         # Photos and a unit; no deck.
@@ -380,12 +385,13 @@ def _cmd_slides(args) -> int:
             print(_SLIDES_USAGE, file=sys.stderr)
             return EXIT_USAGE
         return _slides_photos(args)
-    # Exactly one deck (--pdf or --pptx) and a unit; a .pptx takes no --force.
+    # A deck (--pdf, in one file or several, or --pptx) and a unit; a .pptx takes no --force.
     if args.unit is None or (args.pdf is None) == (args.pptx is None) or (args.force and args.pdf is None):
         print(_SLIDES_USAGE, file=sys.stderr)
         return EXIT_USAGE
-    flag, deck = ("--pdf", Path(args.pdf)) if args.pdf is not None else ("--pptx", Path(args.pptx))
-    if deck.suffix.lower() != _SLIDE_FLAGS[flag]:
+    flag, decks = ("--pdf", args.pdf) if args.pdf is not None else ("--pptx", [args.pptx])
+    deck = next((deck for deck in decks if deck.suffix.lower() != _SLIDE_FLAGS[flag]), None)
+    if deck is not None:
         # Before anything is read: a deck given to the other flag, or a format slides does not read.
         _print_json({"status": "error", "message": (
             f"{deck.name} cannot be read with {flag}: slides reads a .pdf file with --pdf, a .pptx file "
@@ -394,12 +400,12 @@ def _cmd_slides(args) -> int:
         )})
         return EXIT_FAIL
 
-    from .slides import extract_pdf, extract_pptx
+    from .slides import extract_joined_pdfs, extract_pdf, extract_pptx, page_ranges
     from .unit import UnitPaths
 
     path = str(UnitPaths(args.unit).pages)
     if flag == "--pptx":
-        pages, failed = _input_error(lambda: extract_pptx(deck, Path(args.unit)))
+        pages, failed = _input_error(lambda: extract_pptx(decks[0], Path(args.unit), say=_say))
         if failed is not None:
             return failed
         from .slides import unread_totals
@@ -411,12 +417,19 @@ def _cmd_slides(args) -> int:
         })
         return EXIT_OK
     # Text that the PDF cannot give back (FileExistsError) propagates to main: exit 3, one stderr line.
-    pages, failed = _input_error(lambda: extract_pdf(deck, Path(args.unit), args.force), needs_force=True)
+    def extract():
+        if len(decks) == 1:
+            return extract_pdf(decks[0], args.unit, args.force, say=_say), []
+        return extract_joined_pdfs(decks, args.unit, args.force, say=_say)
+
+    result, failed = _input_error(extract, needs_force=True)
     if failed is not None:
         return failed
+    pages, parts = result
+    pdf = UnitPaths(args.unit).slides_joined if parts else decks[0]
     not_drawn = [p.n for p in pages if p.image is None]
     if not_drawn:
-        print(_not_drawn_line(not_drawn, deck.name), file=sys.stderr)
+        print(_not_drawn_line(not_drawn, pdf.name), file=sys.stderr)
     wordless = [p.n for p in pages if p.words_in_picture]
     printed = {
         "status": "ok",
@@ -427,6 +440,9 @@ def _cmd_slides(args) -> int:
         "pictures": str(UnitPaths(args.unit).pages.parent),
         "path": path,
     }
+    if parts:
+        printed["pdf"] = str(pdf)
+        printed["joined"] = [{"file": p.name, "pages": page_ranges(range(p.first, p.last + 1))} for p in parts]
     if wordless:
         printed["warning"] = _words_in_picture_warning(len(wordless), len(pages))
     _print_json(printed)
@@ -438,7 +454,9 @@ def _slides_photos(args) -> int:
     from .unit import UnitPaths
 
     # Page text already given (FileExistsError) propagates to main: exit 3, one stderr line.
-    pages, failed = _input_error(lambda: extract_photos(args.photos, Path(args.unit), args.force), needs_force=True)
+    pages, failed = _input_error(
+        lambda: extract_photos(args.photos, Path(args.unit), args.force, say=_say), needs_force=True
+    )
     if failed is not None:
         return failed
     _print_json({"status": "ok", "pages": len(pages), "path": str(UnitPaths(args.unit).pages)})
@@ -1050,9 +1068,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="read a slide PDF (--pdf), a PowerPoint deck (--pptx) or photos of slides (--photos) "
         "into the unit, or flag ASR suspects",
     )
-    slides.add_argument("--pdf", type=_path, default=None,
+    slides.add_argument("--pdf", type=_path, nargs="+", action="extend", default=None, metavar="F",
                         help="the slide PDF: saves its text and a picture of every page, and names the pages "
-                        "that hold a picture or have their words only in one")
+                        "that hold a picture or have their words only in one; several PDFs, in the order of the "
+                        "lecture, become one deck")
     slides.add_argument("--pptx", type=_path, default=None,
                         help="the slide deck as a .pptx file: text and speaker notes, no images")
     slides.add_argument("--photos", type=_path, nargs="+", default=None, metavar="PHOTO",
@@ -1304,12 +1323,36 @@ def _with_answer_joined(argv: list[str]) -> list[str]:
     return out
 
 
+# The commands below ``slides``: behind --pdf F they are no file.
+SLIDES_COMMANDS = frozenset({"text", "figure", "suspects"})
+
+
+def _with_pdfs_joined(argv: list[str]) -> list[str]:
+    """``slides --pdf A B`` as ``slides --pdf=A --pdf=B``, so that a command behind the files is not read as one more.
+
+    ``slides --pdf A figure …`` then reaches the handler of ``slides figure``, which prints the usage.
+    """
+    if argv[:1] != ["slides"]:
+        return argv
+    out: list[str] = []
+    reads_files = False
+    for arg in argv:
+        if reads_files and not arg.startswith("-") and arg not in SLIDES_COMMANDS:
+            if out[-1] == "--pdf":
+                out.pop()
+            out.append(f"--pdf={arg}")
+        else:
+            reads_files = arg == "--pdf"
+            out.append(arg)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
 
-    args = build_parser().parse_args(_with_answer_joined(sys.argv[1:] if argv is None else argv))
+    args = build_parser().parse_args(_with_pdfs_joined(_with_answer_joined(sys.argv[1:] if argv is None else argv)))
     # A stopped command (SIGTERM from an agent's shell timeout) still removes its temp
     # folder and ends a running ASR child: the handler raises SystemExit(143).
     replaced = _install_stop_handlers()

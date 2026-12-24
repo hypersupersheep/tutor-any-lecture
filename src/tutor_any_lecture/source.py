@@ -104,23 +104,18 @@ def slide_digests(path: Path) -> dict[str, str]:
     return {k: v for k, v in inputs.items() if _is_slide_deck(k) and isinstance(v, str)}
 
 
-def add_slide_digest(path: Path, name: str, digest: str) -> None:
-    """Record the slide deck ``name`` in an existing source.json; nothing else changes.
-
-    An earlier deck's entry is replaced. A malformed file raises ``ValueError("source.json: …")``
-    and is left as it is.
-    """
-    set_slide_digests(path, {name: digest})
-
-
-def set_slide_digests(path: Path, digests: dict[str, str]) -> None:
+def set_slide_digests(path: Path, digests: dict[str, str], title: str) -> None:
     """Put ``digests`` (name -> sha256) in place of every slide entry of an existing source.json.
 
-    The other entries and keys stay as they are. A malformed file raises
+    A slides-only file that has its title from a deck which is no longer among ``digests``, the stem of
+    its name, gets ``title``. The other entries and keys stay as they are. A malformed file raises
     ``ValueError("source.json: …")`` and is left as it is.
     """
-    SourceInfo.read(path)  # validates; raises before anything is written
+    old = SourceInfo.read(path)  # validates; raises before anything is written
     data = read_json(path, "source.json")
+    replaced = [name for name in old.inputs_sha256 if _is_slide_deck(name) and name not in digests]
+    if old.kind == "slides-only" and old.title in [Path(name).stem for name in replaced]:
+        data["title"] = title
     inputs = {k: v for k, v in data["inputs_sha256"].items() if not _is_slide_deck(k)}
     inputs.update(digests)
     data["inputs_sha256"] = inputs

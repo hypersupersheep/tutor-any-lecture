@@ -10,6 +10,7 @@ import json
 import math
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,10 +18,11 @@ from . import __version__
 from .office import OfficePackage, child, children, local_name, namespace, namespaced_attribute
 from .omml import to_latex
 from .pagenumbers import number_every_page, printed_numbers
+from .pdfjoin import JoinedPart, is_joined, join_pdfs, write_joined
 from .pdfpage import FOOTER_RE, PageText, read_page
 from .pdfpictures import picture_pages, visible_box
 from .plan import read_json
-from .source import SLIDE_PHOTO_SUFFIXES, SourceInfo, add_slide_digest, set_slide_digests, sha256_file
+from .source import SLIDE_PHOTO_SUFFIXES, SourceInfo, set_slide_digests, sha256_file, slide_digests
 from .symbolfonts import shown_text
 from .textstats import cjk_runs, cjk_script
 from .transcript import AcquireError
@@ -133,7 +135,11 @@ def _is_text_lost(unit: Path, read: list[PageText], wordless: set[int]) -> bool:
     )
 
 
-def extract_pdf(pdf: Path, unit: Path, force: bool = False) -> list[Page]:
+def _silent(line: str) -> None:
+    """The default of ``say``: a caller that prints no line."""
+
+
+def extract_pdf(pdf: Path, unit: Path, force: bool = False, say: Callable[[str], None] = _silent) -> list[Page]:
     """Read every page of ``pdf`` into the unit's pages.json and save a picture of each.
 
     ``pdfpage.read_page`` reads a page: a line printed twice once, turned text in its own
@@ -152,43 +158,89 @@ def extract_pdf(pdf: Path, unit: Path, force: bool = False) -> list[Page]:
 
     The PDF's sha256 goes into source.json's ``inputs_sha256``: a new slides-only
     source.json when the unit has none, else an entry added to the existing one (a
-    malformed one raises ``ValueError`` before anything is written).
+    malformed one raises ``ValueError`` before anything is written). ``say`` gets the line
+    that names the slides which this deck replaces.
     """
     pdf = Path(pdf)
     if not pdf.is_file():
         raise FileNotFoundError(f"PDF not found: {pdf}")
-    source = UnitPaths(unit).source
-    if source.exists():
-        SourceInfo.read(source)  # a malformed source.json stops the run here, unchanged
+    data = pdf.read_bytes()
+    pages = _read_pdf(data, lambda n: pdf.name, UnitPaths(unit), force)
+    _record_deck(UnitPaths(unit), {pdf.name: hashlib.sha256(data).hexdigest()}, pdf.stem, _pdf_tools(), say)
+    return pages
 
+
+def extract_joined_pdfs(
+    pdfs: list[Path], unit: Path, force: bool = False, say: Callable[[str], None] = _silent
+) -> tuple[list[Page], list[JoinedPart]]:
+    """``extract_pdf`` for a deck in several PDFs, joined in the order given into ``sources/slides-joined.pdf``.
+
+    Returns also where each file stands in it. Page n is the page of the joined file, and none has a
+    ``label``: the numbers of the second file would start again. source.json gets one digest for each
+    file given. The joined file is written once everything has been read; one of an earlier run is
+    replaced, and any other file at its place stops the run before anything changes (``ValueError``).
+    """
+    pdfs = [Path(pdf) for pdf in pdfs]
+    paths = UnitPaths(unit)
+    data, parts = join_pdfs(pdfs, paths.slides_joined)
+    everything = ", ".join(part.name for part in parts)
+    pages = _read_pdf(
+        data, lambda n: next((part.name for part in parts if part.first <= n <= part.last), everything),
+        paths, force, joined_to=paths.slides_joined,
+    )
+    _record_deck(paths, {part.name: part.sha256 for part in parts}, pdfs[0].stem, _pdf_tools("pypdfium2"), say)
+    return pages, parts
+
+
+def _pdf_tools(*more: str) -> dict[str, str]:
     import importlib.metadata
+
+    return {name: importlib.metadata.version(name) for name in ("pdfplumber", *more)}
+
+
+def _read_pdf(
+    data: bytes, file_of: Callable[[int], str], paths: UnitPaths, force: bool, joined_to: Path | None = None
+) -> list[Page]:
+    """The work of ``extract_pdf`` on the PDF ``data``, but for source.json.
+
+    ``file_of`` gives the name of the file that page n came from, for an error; 0 stands for the whole PDF.
+    With ``joined_to`` the PDF itself is written there too, before anything else in the unit changes.
+    """
+    if paths.source.exists():
+        SourceInfo.read(paths.source)  # a malformed source.json stops the run here, unchanged
 
     import pdfplumber  # imported here so the rest of this module stays cheap to import
 
     try:
-        doc = pdfplumber.open(pdf)
+        doc = pdfplumber.open(io.BytesIO(data))
     # pdfplumber and pdfminer raise many unrelated types on a bad file (PdfminerException,
     # PSEOF, KeyError, zlib.error, ...); this try and the next hold only the calls that read the file.
     except Exception as e:
-        raise AcquireError(f"{pdf.name} is not a readable PDF") from e
+        raise AcquireError(f"{file_of(0)} is not a readable PDF") from e
     with doc:
+        at = 0
+        read: list[PageText] = []
         try:
-            read = [read_page(page) for page in doc.pages]
+            for at, page in enumerate(doc.pages, start=1):
+                read.append(read_page(page))
+            at = 0
             with_picture, wordless = map(set, picture_pages(doc.pages, [found.text for found in read]))
         except Exception as e:
-            raise AcquireError(f"{pdf.name} is not a readable PDF") from e
+            raise AcquireError(f"{file_of(at)} is not a readable PDF") from e
 
-        paths = UnitPaths(unit)
-        if not force and _is_text_lost(unit, read, wordless):
+        if not force and _is_text_lost(paths.root, read, wordless):
             raise FileExistsError(f"{paths.pages} already holds page text; rerun with --force to replace it")
         paths.ensure()
+        if joined_to is not None:
+            write_joined(joined_to, data)
         slides_dir = paths.pages.parent
         slides_dir.mkdir(exist_ok=True)  # before the first picture or pages.json
         for old in slides_dir.iterdir():
             if PAGE_PICTURE_RE.fullmatch(old.name) and old.is_file():
                 old.unlink()
+        labels = [None] * len(read) if is_joined(data) else _page_labels(read)
         pages: list[Page] = []
-        for n, (page, found, label) in enumerate(zip(doc.pages, read, _page_labels(read)), start=1):
+        for n, (page, found, label) in enumerate(zip(doc.pages, read, labels), start=1):
             picture, image = _draw_page(page), None
             if picture is not None:
                 image = f"page-{n:03d}.png"
@@ -199,7 +251,6 @@ def extract_pdf(pdf: Path, unit: Path, force: bool = False) -> list[Page]:
             ))
 
     write_pages(paths.pages, pages)
-    _record_deck(paths, pdf, {"pdfplumber": importlib.metadata.version("pdfplumber")})
     return pages
 
 
@@ -222,15 +273,25 @@ def write_pages(path: Path, pages: list[Page]) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
-def _record_deck(paths: UnitPaths, deck: Path, tool_versions: dict) -> None:
-    """Add the deck's sha256 to source.json, or write a slides-only source.json when there is none."""
-    digest = sha256_file(deck)
-    if paths.source.exists():
-        add_slide_digest(paths.source, deck.name, digest)
-    else:
+def _named(names: list[str]) -> str:
+    """Up to three file names, or the first and how many more there are."""
+    return ", ".join(names) if len(names) <= 3 else f"{names[0]} and {len(names) - 1} more"
+
+
+def _record_deck(
+    paths: UnitPaths, digests: dict[str, str], title: str, tool_versions: dict,
+    say: Callable[[str], None], given: list[str] | None = None,
+) -> None:
+    """Put the sha256 of the slide files into source.json, or write a slides-only source.json when there is none.
+
+    ``say`` gets one line when source.json named other slide files. ``given`` are the photos as the
+    learner named them: ``digests`` has the names of their copies, which other photos had before, so
+    photos are other ones when their digests are.
+    """
+    if not paths.source.exists():
         SourceInfo(
             kind="slides-only",
-            title=deck.stem,
+            title=title,
             url=None,
             platform=None,
             duration=None,
@@ -238,8 +299,14 @@ def _record_deck(paths: UnitPaths, deck: Path, tool_versions: dict) -> None:
             acquisition="slides",
             health={},
             tool_versions=tool_versions,
-            inputs_sha256={deck.name: digest},
+            inputs_sha256=digests,
         ).write(paths.source)
+        return
+    old = slide_digests(paths.source)
+    set_slide_digests(paths.source, digests, title)
+    is_other = old.keys() != digests.keys() if given is None else old != digests
+    if old and is_other:
+        say(f"{_named(given or list(digests))} replaces {_named(list(old))} as the slides of this unit")
 
 
 # Placeholders whose text is not the slide's: the slide number, the date, the footer.
@@ -619,7 +686,7 @@ def _read_deck(pkg: OfficePackage) -> list[Page]:
     return pages
 
 
-def extract_pptx(pptx: Path, unit: Path) -> list[Page]:
+def extract_pptx(pptx: Path, unit: Path, say: Callable[[str], None] = _silent) -> list[Page]:
     """Read every slide of ``pptx`` into the unit's pages.json: text (SmartArt too) and speaker notes, no images.
 
     Equations stand in the text as LaTeX between ``$`` signs; ``formulas`` counts a slide's. A
@@ -630,7 +697,7 @@ def extract_pptx(pptx: Path, unit: Path) -> list[Page]:
     The whole deck is read before anything is created in the unit, so a broken file
     (not a zip, password-protected, a missing or damaged part) raises ``AcquireError``
     and writes nothing; only a SmartArt diagram that cannot be read is passed over.
-    source.json is handled as ``extract_pdf`` handles it.
+    source.json and ``say`` are handled as ``extract_pdf`` handles them.
     """
     pptx = Path(pptx)
     if not pptx.is_file():
@@ -642,7 +709,7 @@ def extract_pptx(pptx: Path, unit: Path) -> list[Page]:
         pages = _read_deck(pkg)
     paths.ensure()
     write_pages(paths.pages, pages)
-    _record_deck(paths, pptx, {"tutor-any-lecture": __version__})
+    _record_deck(paths, {pptx.name: sha256_file(pptx)}, pptx.stem, {"tutor-any-lecture": __version__}, say)
     return pages
 
 
@@ -729,7 +796,7 @@ def _photo_copy(photo: Path, data: bytes) -> tuple[bytes, str]:
     return out.getvalue(), suffix
 
 
-def extract_photos(photos, unit: Path, force: bool = False) -> list[Page]:
+def extract_photos(photos, unit: Path, force: bool = False, say: Callable[[str], None] = _silent) -> list[Page]:
     """Copy one or more photos of slides into the unit's sources/slides/ and write pages.json.
 
     Page k is the k-th photo in natural file-name order (``photo_order``), copied to
@@ -739,7 +806,8 @@ def extract_photos(photos, unit: Path, force: bool = False) -> list[Page]:
     lives in sources/slides/ survives the removal of the old copies. Page text already given
     stops the run (``FileExistsError``) unless ``force``. source.json records the sha256 of
     each original photo under its copy's name: a new slides-only one when the unit has none,
-    else in place of the slide entries of the existing one.
+    else in place of the slide entries of the existing one, and then ``say`` gets the line that
+    names the slides which these photos replace.
     """
     import PIL
 
@@ -771,22 +839,10 @@ def extract_photos(photos, unit: Path, force: bool = False) -> list[Page]:
         pages.append(Page(k, None, "", name))
     write_pages(paths.pages, pages)
 
-    digests = {name: digest for name, _, digest in copies}
-    if paths.source.exists():
-        set_slide_digests(paths.source, digests)
-    else:
-        SourceInfo(
-            kind="slides-only",
-            title=ordered[0].absolute().parent.name,
-            url=None,
-            platform=None,
-            duration=None,
-            lecture_language=None,
-            acquisition="slides",
-            health={},
-            tool_versions={"Pillow": PIL.__version__},
-            inputs_sha256=digests,
-        ).write(paths.source)
+    _record_deck(
+        paths, {name: digest for name, _, digest in copies}, ordered[0].absolute().parent.name,
+        {"Pillow": PIL.__version__}, say, given=[photo.name for photo in ordered],
+    )
     return pages
 
 
