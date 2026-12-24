@@ -39,7 +39,8 @@ class Page:
     # On a .pptx slide, what ``text`` leaves out: {"pictures": P, "charts": C, "objects": O}; None: nothing, or not known.
     unread: dict | None = None
     has_picture: bool | None = None  # True: a PDF page with a picture, a drawing or a chart; None: none found
-    # True: a PDF page whose words stand only in a picture, and to which nobody has given its text yet.
+    # True: a PDF page whose words stand only in a picture, or in a font that does not tell its letters, and to
+    # which nobody has given its text yet.
     words_in_picture: bool | None = None
 
 

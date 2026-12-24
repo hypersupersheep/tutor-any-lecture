@@ -178,6 +178,57 @@ def test_words_keep_their_blanks_at_every_size(tmp_path, size, gap, fixed_gap, e
     assert page.text.split("\n") == [expected, *(["per year"] if turned else [])]
 
 
+def bitmap_font_pdf(folder, words):
+    # local helper: ``words`` in 12 points as ps2pdf writes the bitmap fonts of an old LaTeX file. The unit of
+    # the page and of the font is a pixel, 600 to the inch; every letter is 50 pixels wide and set by itself.
+    letters = sorted(set("".join(words)))
+    first, last = ord(letters[0]), ord(letters[-1])
+    placed, x = [], 600
+    for word in words:
+        for k, letter in enumerate(word):
+            placed.append(f"BT /F1 1 Tf 1 0 0 1 {x} 1500 Tm ({letter}) Tj ET")
+            x += 50 + k % 2  # rounding: after every second letter one pixel more than its width
+        x += 33  # about 4 points
+    stream = "\n".join(["0.12 0 0 0.12 0 0 cm", *placed])
+    glyph = "50 0 0 0 40 70 d1 0 0 40 70 re f"
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+        f"<< /Type /Font /Subtype /Type3 /FontMatrix [1 0 0 1 0 0] /FontBBox [0 0 50 70] /Resources << >> "
+        f"/FirstChar {first} /LastChar {last} /Widths [{' '.join(['50'] * (last - first + 1))}] "
+        f"/Encoding << /Type /Encoding /Differences [{' '.join(f'{ord(c)} /{c}' for c in letters)}] >> "
+        f"/CharProcs << {' '.join(f'/{c} 6 0 R' for c in letters)} >> >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 640 360] "
+        "/Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>",
+        *(f"<< /Length {len(data)} >>\nstream\n{data}\nendstream" for data in (stream, glyph)),
+    ]
+    out, offsets = "%PDF-1.4\n", []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n{body}\nendobj\n"
+    table = "".join(f"{offset:010d} 00000 n \n" for offset in offsets)
+    size = len(objects) + 1
+    out += (f"xref\n0 {size}\n0000000000 65535 f \n{table}"
+            f"trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{len(out)}\n%%EOF\n")
+    path = folder / "bitmap.pdf"
+    path.write_bytes(out.encode("ascii"))
+    return path
+
+
+def test_a_bitmap_font_measured_in_pixels_keeps_its_words(tmp_path):
+    pdf = bitmap_font_pdf(tmp_path, ["Script", "text", "of", "the", "slide"])
+    with pdfplumber.open(pdf) as doc:
+        [page] = doc.pages
+        assert {round(char["size"], 6) for char in page.chars} == {0.12}  # and 12 points to the eye
+        assert read_page(page).text == "Script text of the slide"
+
+
+@pytest.mark.parametrize("size, gap", [(0.12, 3), (1.99, 3), (2, 0.4), (8, 1.6), (20, 3)])
+def test_the_gap_between_two_words(size, gap):
+    assert pdfpage._Gap(0.2) * size == pytest.approx(gap)
+    assert size * pdfpage._Gap(0.2) == pytest.approx(gap)
+
+
 def struck(x, y, line, turn=0, again=((-0.6, 0.5),)):
     # local helper: ``line`` at size 10, each character printed again at once, at each shift of ``again``
     prints = []

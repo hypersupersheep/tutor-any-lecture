@@ -466,12 +466,15 @@ def test_the_object_says_which_pages_to_read(tmp_path, capsys):
     assert json.loads(out) == {
         "status": "ok", "pages": 4, "labelled": 0, "has_picture": [2, 3], "words_in_picture": [2, 3],
         "pictures": str(slides_dir(unit)), "path": str(UnitPaths(unit).pages),
-        "warning": "2 of 4 pages have their words only inside a picture, so their text is missing here: " + GIVE_TEXT,
+        "warning": (
+            "2 of 4 pages have their words only inside a picture, or in a font that does not say which letters "
+            "it prints, so their text is missing here: " + GIVE_TEXT),
     }
     one = make_pdf_from_streams(tmp_path, [words(T1), scan(1), words(T1)], "one.pdf")
     printed = json.loads(run_pdf(one, tmp_path / "one", capsys)[1])
     assert printed["warning"] == (
-        "1 of 3 pages has its words only inside a picture, so its text is missing here: " + GIVE_TEXT)
+        "1 of 3 pages has its words only inside a picture, or in a font that does not say which letters "
+        "it prints, so its text is missing here: " + GIVE_TEXT)
 
 
 # ---- T1 to T3. slides text on such pages, one or a run ----

@@ -34,11 +34,23 @@ _DOWNWARD = {"line_dir": "rtl", "line_dir_rotated": "rtl", "char_dir": "ttb", "c
 _PAPERS = ((595, 842), (612, 792), (612, 1008), (842, 1191))
 
 
+# The gap that parts two words for pdfplumber at every size, in points.
+_FIXED_GAP = 3.0
+# No text that anyone reads is smaller than this, in points. A size below it is the font's own unit: that of
+# a bitmap font can be one pixel, and pdfplumber then calls letters of 12 points 0.12 high.
+_LEAST_SIZE = 2
+
+
 class _Gap(float):
-    """pdfplumber multiplies this by the letters' size: a share of the size, but never more than 3 points."""
+    """pdfplumber multiplies this by the letters' size: a share of the size, but never more than 3 points.
+
+    A size too small to be true tells nothing of the letters, so the gap is then 3 points.
+    """
 
     def __mul__(self, size):
-        return min(3.0, float(self) * size)
+        if size < _LEAST_SIZE:
+            return _FIXED_GAP
+        return min(_FIXED_GAP, float(self) * size)
 
     __rmul__ = __mul__
 
@@ -46,6 +58,7 @@ class _Gap(float):
 # Two words are parted by a gap of this share of the letters' size, or of 3 points where that is less.
 # pdfplumber's own gap of 3 points at every size runs small words together: a line of 8 points on a
 # slide typeset with LaTeX, a shrunken slide on a handout. The share alone does so with large ones.
+# Turned lines keep the gap of 3 points: pdfplumber's size of a turned letter is its own width.
 _WORD_GAP = {"x_tolerance_ratio": _Gap(0.2)}
 
 

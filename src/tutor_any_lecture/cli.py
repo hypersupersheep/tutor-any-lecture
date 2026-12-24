@@ -359,10 +359,14 @@ def _not_drawn_line(numbers: list[int], name: str) -> str:
 
 
 def _words_in_picture_warning(count: int, total: int) -> str:
-    """What to do about ``count`` pages whose words stand only in a picture: for the agent, not the learner."""
+    """What to do about ``count`` pages whose words the PDF does not give: for the agent, not the learner.
+
+    They stand only in a picture, or their font does not say which letters it prints.
+    """
     has, its = ("has", "its") if count == 1 else ("have", "their")
     return (
-        f"{count} of {total} pages {has} {its} words only inside a picture, so {its} text is missing here: "
+        f"{count} of {total} pages {has} {its} words only inside a picture, or in a font that does not say "
+        f"which letters it prints, so {its} text is missing here: "
         "look at page-NNN.png of each page in words_in_picture and give it the text you read with slides text, "
         "or, if you cannot view images, tell the learner which pages you could not read"
     )
