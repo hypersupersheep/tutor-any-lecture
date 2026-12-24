@@ -226,6 +226,19 @@ def test_miss_cards_built_from_items(tmp_path):
     assert len(load_cards(UnitPaths(u).cards_json)) == 5
 
 
+@pytest.mark.parametrize("scores, added", [((0, 1), 0), ((1, 0), 1)])
+def test_a_corrected_line_makes_no_miss_card(tmp_path, scores, added):
+    u, _ = unit_with_misses(tmp_path, misses=0)
+    ws = tmp_path / "one item"
+    for score in scores:
+        log_attempt(Attempt(ts="2026-11-20T10:00:00+00:00", course="C", unit="U1", item_id="c1-A", variant="A",
+                            concept="c1", phase="post", score=score, confidence=2, citation="(slide 1)",
+                            exposure="unknown"), ws)
+    assert add_misses(u, "C", ws) == added
+    ids = [c.id for c in load_cards(UnitPaths(u).cards_json)]
+    assert ids == ["k1", "k2", "c1-A|miss"][: 2 + added]
+
+
 def test_add_misses_rejects_other_course(tmp_path):
     u, ws = unit_with_misses(tmp_path, misses=3)
     with pytest.raises(ValueError):

@@ -292,6 +292,26 @@ def _day(a: Attempt) -> date:
     return datetime.fromisoformat(a.ts).date()
 
 
+def counting_attempts(attempts) -> list[Attempt]:
+    """The attempts every score is made from, in input order.
+
+    Of the attempts at one item in one phase of a unit, one counts: the last in input order
+    among those of the earliest day. So a line logged wrongly is corrected by logging the item
+    again for the same day, and a repeat on a later day changes no score. Every practice
+    attempt is kept.
+    """
+    attempts = list(attempts)
+    counts: dict[tuple[str, str, str], int] = {}  # unit, phase and item: the index of the attempt that counts
+    for n, a in enumerate(attempts):
+        if a.phase == "practice":
+            continue
+        key = (a.unit, a.phase, a.item_id)
+        if key not in counts or _day(a) <= _day(attempts[counts[key]]):
+            counts[key] = n
+    kept = set(counts.values())
+    return [a for n, a in enumerate(attempts) if a.phase == "practice" or n in kept]
+
+
 @dataclass
 class _PhaseState:
     """What the log holds for one unit and one phase."""
@@ -351,12 +371,12 @@ def _partial(states, unit: str, phase: str) -> bool:
 
 def unit_scores(attempts) -> dict[str, dict[str, float]]:
     """For each unit, the mean score of each complete phase: the mean over concepts of each
-    concept's mean there. Practice attempts and partial phases are left out, and so is a unit
-    with no complete phase.
+    concept's mean there, over the attempts that count (``counting_attempts``). Practice
+    attempts and partial phases are left out, and so is a unit with no complete phase.
     """
     states = _phase_states(attempts)
     by_unit: dict[str, dict[str, dict[str, list[float]]]] = {}
-    for a in attempts:
+    for a in counting_attempts(attempts):
         if a.phase != "practice":
             by_unit.setdefault(a.unit, {}).setdefault(a.phase, {}).setdefault(a.concept, []).append(a.score)
     out: dict[str, dict[str, float]] = {}
@@ -374,12 +394,13 @@ def unit_scores(attempts) -> dict[str, dict[str, float]]:
 def paired_scores(attempts, first: str, second: str) -> dict[str, dict[str, float]]:
     """For each unit, the mean ``first`` and ``second`` scores over the concepts attempted in both phases.
 
-    A concept's score in a phase is the mean of its attempts there. A unit with no such concept,
-    or with either phase partial, is left out.
+    A concept's score in a phase is the mean of its attempts there that count
+    (``counting_attempts``). A unit with no such concept, or with either phase partial, is
+    left out.
     """
     states = _phase_states(attempts)
     by_unit: dict[str, dict[str, dict[str, list[float]]]] = {}
-    for a in attempts:
+    for a in counting_attempts(attempts):
         if a.phase in (first, second):
             by_unit.setdefault(a.unit, {}).setdefault(a.concept, {}).setdefault(a.phase, []).append(a.score)
     out: dict[str, dict[str, float]] = {}
@@ -484,8 +505,8 @@ def due(attempts, today: date) -> list[dict]:
 
 
 def confident_but_wrong(attempts) -> list[Attempt]:
-    """Attempts answered with confidence 3 and scored 0, in input order."""
-    return [a for a in attempts if a.confidence == 3 and a.score == 0]
+    """Attempts that count (``counting_attempts``), answered with confidence 3 and scored 0, in input order."""
+    return [a for a in counting_attempts(attempts) if a.confidence == 3 and a.score == 0]
 
 
 # ---- the page ----------------------------------------------------------------
@@ -594,13 +615,13 @@ def _tracked_units(attempts) -> list[str]:
 
 def _concept_rows(attempts, unit: str, plan) -> list[tuple[str, dict[str, float]]]:
     """Each concept of ``unit`` with an attempt in pre, post or d7: its label and the mean
-    of its attempts in each of those phases.
+    of its attempts that count (``counting_attempts``) in each of those phases.
 
     Concepts come in the plan's order, then the rest by id; the label is the plan's name,
     else the id.
     """
     by_concept: dict[str, list[Attempt]] = {}
-    for a in attempts:
+    for a in counting_attempts(attempts):
         if a.unit == unit and a.phase in TRACKED_PHASES:
             by_concept.setdefault(a.concept, []).append(a)
     names = _concept_names(plan)

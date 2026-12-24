@@ -476,6 +476,21 @@ def test_cli_render_follows_the_newest_unit(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["lang"] == "zh"
 
 
+def test_page_and_chart_follow_a_corrected_line(tmp_path):
+    """A score logged wrongly and logged again the same day: the page and the chart are those of the right one alone."""
+    wrong = attempt(score=0, confidence=3, prompt="What grows?")
+    right = attempt(score=1, confidence=3, prompt="What grows?")
+    texts = []
+    for name, attempts in (("right", [right]), ("corrected", [wrong, right])):
+        ws = tmp_path / name
+        write_attempts(ws, attempts)
+        page = render_progress("C", ws, date(2026, 11, 20))
+        texts.append((page.read_text(encoding="utf-8"), page.with_suffix(".svg").read_text(encoding="utf-8")))
+    assert texts[0] == texts[1]
+    assert "| c1 | — | 100 | — |" in texts[1][0].splitlines()
+    assert "your post quiz average is 100" in texts[1][0] and "What grows?" not in texts[1][0]
+
+
 def test_documents_name_the_language_flag_and_the_chart():
     skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
     teaching = (SKILL_DIR / "references" / "teaching.md").read_text(encoding="utf-8")

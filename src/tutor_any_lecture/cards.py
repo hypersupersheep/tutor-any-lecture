@@ -17,7 +17,7 @@ from pathlib import Path
 from .checks import CheckResult
 from .items import find_item, load_items
 from .plan import load_plan, read_json
-from .progress import load_attempts
+from .progress import counting_attempts, load_attempts
 from .textstats import DISPLAY_MATH_RE, INLINE_CODE_RE, INLINE_MATH_RE, char_jaccard, fenced_lines
 from .unit import UnitPaths
 
@@ -298,10 +298,11 @@ def add_misses(unit: Path, course: str, workspace: Path) -> int:
     except FileNotFoundError:
         cards = []
 
-    # Item ids missed in a post-lecture phase of this unit, in order of first appearance.
+    # Item ids missed in a post-lecture phase of this unit, in order of first appearance,
+    # by the lines that count: a corrected score makes no card.
     candidates = dict.fromkeys(
         a.item_id
-        for a in load_attempts(course, workspace)
+        for a in counting_attempts(load_attempts(course, workspace))
         if a.unit == plan.unit and a.phase in MISS_PHASES and a.score < 1
     )
 

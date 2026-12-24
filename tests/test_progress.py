@@ -10,6 +10,7 @@ from tutor_any_lecture.profile import set_value
 from tutor_any_lecture.progress import (
     Attempt,
     confident_but_wrong,
+    counting_attempts,
     due,
     load_attempts,
     log_attempt,
@@ -827,8 +828,8 @@ def test_optional_d21_lapses_after_two_weeks():
 
 def test_unit_score_averages_concepts():
     att = [
-        attempt(concept="c1", score=0),
-        attempt(concept="c1", score=1),
+        attempt(item_id="c1-A", variant="A", concept="c1", score=0),
+        attempt(item_id="c1-B", concept="c1", score=1),
         attempt(item_id="c2-B", concept="c2", score=1),
     ]
     assert unit_scores(att) == {"u1": {"post": 0.75}}
@@ -1015,3 +1016,51 @@ def test_log_from_the_earlier_code_works_everywhere(tmp_path, capsys):
     code, out = run(["cards", "add-misses", "--unit", str(u)])
     assert code == 0
     assert json.loads(out)["added"] == 1
+
+
+# ---- of one item's lines in one phase, one counts (M2a Task 18b) ---
+
+
+def test_a_second_line_on_the_same_day_corrects_the_first():
+    wrong = attempt(score=0, confidence=3)
+    right = attempt(ts="2026-11-20T10:05:00+00:00", score=1, confidence=2)
+    assert unit_scores([wrong, right]) == {"u1": {"post": 1}}
+    assert confident_but_wrong([wrong, right]) == []
+    # the file's order decides, not the time of day in ts
+    assert unit_scores([right, wrong]) == {"u1": {"post": 0}}
+    assert confident_but_wrong([right, wrong]) == [wrong]
+    assert confident_but_wrong([wrong, right, wrong]) == [wrong]
+    assert counting_attempts([wrong, right]) == [right]
+
+
+def test_a_repeat_on_a_later_day_changes_no_score():
+    first = attempt(score=0.5)
+    repeat = attempt(ts="2026-11-22T10:00:00+00:00", score=1)
+    assert unit_scores([first, repeat]) == {"u1": {"post": 0.5}}
+    assert [(e["phase"], e["due"]) for e in due([first, repeat], date(2026, 11, 27))] == [("d7", "2026-11-27")]
+    late = attempt(ts="2026-11-20T18:00:00+00:00", score=0)
+    assert unit_scores([first, repeat, late]) == {"u1": {"post": 0}}
+    pre = attempt(item_id="c1-A", variant="A", phase="pre", score=0)
+    assert paired_scores([pre, first, repeat], "pre", "post") == {"u1": {"pre": 0, "post": 0.5}}
+
+
+def test_two_items_of_one_concept_are_still_averaged():
+    att = [
+        attempt(item_id="c1-A", variant="A", score=0),
+        attempt(item_id="c1-B", variant="B", ts="2026-11-22T10:00:00+00:00", score=1),
+    ]
+    assert unit_scores(att) == {"u1": {"post": 0.5}}
+    assert counting_attempts(att) == att
+
+
+def test_every_practice_line_counts_and_other_units_and_phases_stand_alone():
+    p = attempt(item_id="p1", variant=None, phase="practice", score=0, confidence=3)
+    assert confident_but_wrong([p, p]) == [p, p]
+    others = [attempt(), attempt(unit="u2", score=0), attempt(phase="d7", score=0)]
+    assert counting_attempts(others) == others
+
+
+def test_load_attempts_still_returns_a_corrected_line(tmp_path):
+    att = [attempt(score=0, confidence=3), attempt(score=1)]
+    write_attempts(tmp_path, att)
+    assert load_attempts("C", tmp_path) == att
