@@ -886,3 +886,4 @@ def test_documents_name_the_subtitle_rung():
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     entry = changelog.split("\n## ", 2)[1]   # the newest version's entry
     assert "subtitle track inside a video file" in entry
+    assert "a video link's audio too, once you also allow its download" in entry

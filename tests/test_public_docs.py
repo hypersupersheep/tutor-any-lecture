@@ -312,6 +312,17 @@ def test_readme_quick_start_runs_selftest(path):
     assert "tutor-any-lecture selftest" in section(path, "Quick start")
 
 
+def test_readmes_route_a_names_the_choice():
+    for path, choice, old in (
+        (README, "which of the three skills", "This copies the skill into your agent's skills folder."),
+        (README_ZH, "三个 skill", "这条命令把 skill 复制到 agent 的 skills 文件夹。"),
+    ):
+        text = read(path)
+        route = text.split("### " + INSTALL_ROUTES[path][0], 1)[1].split("\n### ", 1)[0]
+        assert choice in route and "Global" in route, path.name
+        assert old not in text, path.name
+
+
 # ---- R5. optional extras ----
 
 @pytest.mark.parametrize("path", READMES, ids=lambda p: p.name)

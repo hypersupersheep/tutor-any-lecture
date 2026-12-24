@@ -53,7 +53,7 @@ Tutor Any Lecture 由一个 agent skill 和一个命令行工具组成,两者都
 npx skills add hypersupersheep/tutor-any-lecture
 ```
 
-这条命令把 skill 复制到 agent 的 skills 文件夹。怎样算成功:agent 列出的 skill 里有 `tutor-any-lecture`。命令行工具在第一次使用时安装:skill 的第 0 步运行 `tutor-any-lecture doctor --json --skill <skill folder> --vision-word WORD`,找不到命令时,它会提出运行 skill 自带的安装脚本 `skills/tutor-any-lecture/scripts/install.sh`(Windows 上是 `skills/tutor-any-lecture/scripts/install.ps1`),并加上 `--cli-only`(`-CliOnly`),因为 skill 已经装好了。
+在终端里,它会问你装三个 skill 中的哪几个:三个都选。问到安装范围(scope)时选 Global,在任何文件夹里都能用到它们;它的第一个选项 Project 只装进当前文件夹。怎样算成功:agent 列出的 skill 里有 `tutor-any-lecture`。命令行工具在第一次使用时安装:skill 的第 0 步运行 `tutor-any-lecture doctor --json --skill <skill folder> --vision-word WORD`,找不到命令时,它会提出运行 skill 自带的安装脚本 `skills/tutor-any-lecture/scripts/install.sh`(Windows 上是 `skills/tutor-any-lecture/scripts/install.ps1`),并加上 `--cli-only`(`-CliOnly`),因为 skill 已经装好了。
 
 ### 方式二:Claude Code 插件
 

@@ -53,7 +53,7 @@ This is part of the note of the bundled synthetic sample, a fourteen-minute mini
 npx skills add hypersupersheep/tutor-any-lecture
 ```
 
-This copies the skill into your agent's skills folder. Success check: your agent lists `tutor-any-lecture` among its skills. The command-line tool is installed on first use: the skill's Step 0 runs `tutor-any-lecture doctor --json --skill <skill folder> --vision-word WORD`, and when the command is missing it offers to run the installer that ships inside the skill, `skills/tutor-any-lecture/scripts/install.sh` (on Windows `skills/tutor-any-lecture/scripts/install.ps1`), with `--cli-only` (`-CliOnly`), since the skill is already in place.
+In a terminal it asks which of the three skills to install: take all three. When it asks for the scope, take Global to have them in every folder; Project, its first choice, puts them into the current folder alone. Success check: your agent lists `tutor-any-lecture` among its skills. The command-line tool is installed on first use: the skill's Step 0 runs `tutor-any-lecture doctor --json --skill <skill folder> --vision-word WORD`, and when the command is missing it offers to run the installer that ships inside the skill, `skills/tutor-any-lecture/scripts/install.sh` (on Windows `skills/tutor-any-lecture/scripts/install.ps1`), with `--cli-only` (`-CliOnly`), since the skill is already in place.
 
 ### B. Claude Code plugin
 
