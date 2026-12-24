@@ -1049,7 +1049,8 @@ def build_parser() -> argparse.ArgumentParser:
     iv = items_sub.add_parser("validate", help="check items.json against plan.json and explanation.md")
     iv.add_argument("--unit", type=_path, required=True, help="the unit folder")
     iv.set_defaults(func=_cmd_items_validate)
-    ia = items_sub.add_parser("assign", help="assign variants A/B/C to pre/post/d7 (reuses assignment.json)")
+    ia = items_sub.add_parser("assign", help="draw at random which form (A, B or C) of each question is asked before the "
+                                              "note, after it and a week later; run it once, after items validate")
     ia.add_argument("--unit", type=_path, required=True, help="the unit folder")
     ia.add_argument("--force", action="store_true", help="replace an existing assignment.json")
     ia.set_defaults(func=_cmd_items_assign)

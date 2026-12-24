@@ -85,12 +85,13 @@ def verified_section(text: str) -> list[str]:
 
 
 def names_a_real_run(lines: list[str]) -> bool:
-    """Whether the section begins with who ran the steps on a real lecture and in which month (YYYY-MM).
+    """Whether the section begins with who ran the steps on a real lecture and then in which month (YYYY-MM).
 
-    The two lines of an adapter written from public pages do not count, though the second holds a date."""
+    A line that begins by saying that nobody has, or that the steps were written from public pages, does not count,
+    though it may hold a month too."""
     first = lines[0] if lines else ""
-    return bool(re.search(r"\b[0-9]{4}-(0[1-9]|1[0-2])\b", first)) and not first.startswith(
-        ("experimental", "Written from public documentation"))
+    return bool(re.search(r"[^\W\d_].*\b[0-9]{4}-(0[1-9]|1[0-2])\b", first)) and not first.casefold().startswith(
+        ("experimental", "not ", "written "))
 
 
 # ---- A1. the template's headings, and whether it was verified ----
@@ -115,6 +116,17 @@ def test_the_verified_section_takes_two_forms():
                   "\nWritten from public documentation read on 2026-11-26; not yet run on a real lecture:\n"):
         assert not names_a_real_run(verified_section(heading + other)), other
     assert "Written from public documentation read on YYYY-MM-DD" in after_last_h2(read(TEMPLATE))
+
+
+def test_what_counts_as_a_real_run():
+    for first in ("Experimental, 2026-11", "Not run yet; pages read 2026-11", "experimental"):
+        assert not names_a_real_run([first]), first
+    extraction = verified_section(read(ADAPTERS / "panopto.md"))[0]
+    assert extraction.startswith("The v1 extraction path ")
+    assert "was used on real lecture recordings at one institution from 2026-10" in extraction
+    for first in ("a contributor, 2026-11", extraction):
+        assert names_a_real_run([first]), first
+    assert not names_a_real_run(["2026-11"]) and not names_a_real_run(["2026-11, a contributor"])
 
 
 # ---- A2. a platform's name is its file name and its profile key ----
@@ -156,7 +168,7 @@ def test_browser_adapters_hold_the_sign_in_advice():
     for path in new_adapters():
         steps = h2_section(read(path), "Read-only steps")
         assert STAY in steps and PWM in steps, path.name
-    for path in [ADAPTERS / "moodle.md", ADAPTERS / "panopto.md"] + new_adapters():
+    for path in [TEMPLATE, ADAPTERS / "moodle.md", ADAPTERS / "panopto.md"] + new_adapters():
         assert "Verify you are human" in h2_section(read(path), "Read-only steps"), path.name
 
 

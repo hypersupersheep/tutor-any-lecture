@@ -623,13 +623,14 @@ def test_changelog_tells_version_1_users_what_to_remove():
 
 
 def test_generic_install_names_all_three_skills():
-    for note in ("claude-code", "codex", "generic"):
-        install = section(read(REFERENCES / "agents" / f"{note}.md"), "Install")
+    installs = {note: section(read(REFERENCES / "agents" / f"{note}.md"), "Install")
+                for note in ("claude-code", "codex", "generic")}
+    for note, install in installs.items():
         for s in ("copies the three skills", "`tutor-any-lecture`", "`handwritten-notes-pdf`",
                   "`excalidraw-concept-map`"):
             assert s in install, (note, s)
-    assert "copy those three folders" in install  # generic.md, the last of them
-    assert "copy the folder `tutor-any-lecture`" not in install
+    assert "copy those three folders" in installs["generic"]
+    assert "copy the folder `tutor-any-lecture`" not in installs["generic"]
 
 
 # ---- the pictures of a note (M2a Task 17c) ----
