@@ -16,11 +16,21 @@ from pathlib import Path
 
 from tutor_any_lecture import __version__, asr, slides
 
-from ..ffmpeg import TEXT_SUBTITLE_CODECS, extract_audio, media_duration, media_streams, subtitle_vtt
+from ..ffmpeg import TEXT_SUBTITLE_CODECS, Stream, extract_audio, media_duration, media_streams, subtitle_vtt
 from ..profile import Profile
 from ..rolling import is_rolling, unroll
 from ..source import SourceInfo, sha256_file, slide_digests
-from ..transcript import NO_SPEECH, AcquireError, EmptyTranscript, Health, Segment, Transcript, health, parse_vtt
+from ..transcript import (
+    NO_SPEECH,
+    AcquireError,
+    EmptyTranscript,
+    Health,
+    Segment,
+    Transcript,
+    health,
+    parse_vtt,
+    primary_subtag,
+)
 from ..unit import UnitPaths, refuse_overwrite
 
 # The tool's temporary folders sit under one parent in the system temp folder: on POSIX
@@ -164,18 +174,31 @@ def acquire_local(
     force: bool,
     budget_minutes: float | None = None,
 ) -> Health:
-    """Write ``file``'s first healthy text subtitle track into the unit as its transcript.
+    """Write ``file``'s first healthy text subtitle track into the unit as its transcript;
+    tracks in the profile's lecture language are tried first.
 
     Without one, extract ``file``'s audio to a temp folder, transcribe it into the unit and
-    delete the audio. ``budget_minutes`` matters only then.
+    delete the audio. ``budget_minutes`` matters only then. A file without sound raises
+    ``AcquireError`` before a speech-recognition backend is looked for.
     """
     refuse_overwrite(unit, force)
     file = Path(file)
     _require_file(file)
     duration = media_duration(file)
-    h = _embedded_track_into_unit(file, duration, unit)
+    streams = media_streams(file)
+    h = _embedded_track_into_unit(file, streams, duration, unit, profile.lecture_language)
     if h is not None:
         return h
+    # Before the backend: installing speech recognition would not help a file without sound.
+    if not any(s.kind == "audio" for s in streams):
+        if _has_picture(streams):
+            raise AcquireError(
+                f"{file.name} has no sound: import a transcript (acquire import), or take key frames (keyframes)"
+            )
+        raise AcquireError(
+            f"{file.name} cannot be read as a video or audio file: it is another kind of file, or damaged; "
+            "a transcript or caption file goes to acquire import"
+        )
     # Before the extraction, so a missing backend costs no audio work.
     backend, model = asr.resolve_backend()
     # Removed also when transcription fails or the command is stopped.
@@ -185,20 +208,32 @@ def acquire_local(
         return _transcribe_into_unit(wav, file, duration, unit, profile, budget_minutes, backend, model)
 
 
-def _embedded_track_into_unit(file: Path, duration: float | None, unit: Path) -> Health | None:
-    """Write the first healthy text subtitle track of ``file``, in file order; None when there is none.
+def _has_picture(streams: list[Stream]) -> bool:
+    """Whether a recording has a video stream; a cover picture is none."""
+    return any(s.kind == "video" and not s.attached_pic for s in streams)
+
+
+def _embedded_track_into_unit(
+    file: Path, streams: list[Stream], duration: float | None, unit: Path, lecture_language: str
+) -> Health | None:
+    """Write the first healthy text subtitle track of ``file``; None when there is none.
+
+    The tracks in ``lecture_language`` come first (none do when it is "auto"), then the
+    others, each group in file order.
 
     Only a file with audio, or with a video stream that is not a cover picture, has its
     tracks read: a bare subtitle file is one ``subrip`` stream to ffmpeg. A track ffmpeg
     cannot convert, an empty one and an unhealthy one are skipped, and nothing is written
     for them.
     """
-    streams = media_streams(file)
-    if not any(s.kind == "audio" or (s.kind == "video" and not s.attached_pic) for s in streams):
+    if not any(s.kind == "audio" for s in streams) and not _has_picture(streams):
         return None
-    for stream in streams:
-        if stream.kind != "subtitle" or stream.codec not in TEXT_SUBTITLE_CODECS:
-            continue
+    tracks = [s for s in streams if s.kind == "subtitle" and s.codec in TEXT_SUBTITLE_CODECS]
+    wanted = primary_subtag(_bcp47(lecture_language))
+    if wanted is not None:
+        # The sort is stable, so each group keeps the file's order.
+        tracks.sort(key=lambda s: primary_subtag(_bcp47(s.language)) != wanted)
+    for stream in tracks:
         text = subtitle_vtt(file, stream.index)
         if text is None:
             continue

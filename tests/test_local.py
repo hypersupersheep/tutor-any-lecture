@@ -1,5 +1,6 @@
 import json
 import os
+import random
 import shutil
 import signal
 import stat
@@ -863,11 +864,102 @@ def test_local_reads_no_track_from_a_file_without_audio_or_video(monkeypatch, tm
     unit = tmp_path / "课程 资料" / "第1周"
     monkeypatch.setattr(local, "media_streams", lambda path: [Stream(0, "subtitle", "subrip", None, False)])
     calls = record_vtt(monkeypatch, {0: "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nhello there\n"})
-    fake = install_fake_asr(monkeypatch)
-    acquire_local(src, unit, Profile(), False)
-    assert calls == []
-    assert len(fake.calls) == 1
-    assert json.loads(UnitPaths(unit).source.read_text(encoding="utf-8"))["acquisition"] == "asr"
+    monkeypatch.setattr(asr, "resolve_backend", refuse("asr.resolve_backend"))
+    with pytest.raises(AcquireError) as exc:
+        acquire_local(src, unit, Profile(), False)
+    assert str(exc.value) == NO_RECORDING.format(name="tone.wav")
+    assert calls == [] and not unit.exists()
+
+
+def make_silent_video(folder):
+    """Local helper: a 2 s test picture without sound in ``folder``."""
+    folder.mkdir(parents=True, exist_ok=True)
+    video = folder / "screen.mp4"
+    subprocess.run([ffmpeg_exe(), "-f", "lavfi", "-i", "testsrc=duration=2:size=160x120:rate=10",
+                    "-c:v", "mpeg4", str(video)], check=True, capture_output=True)
+    return video
+
+
+def acquire_local_error(monkeypatch, capsys, file, unit):
+    """Local helper: ``acquire local`` ends in one error object; its message. No backend is looked for."""
+    monkeypatch.setattr(asr, "resolve_backend", refuse("asr.resolve_backend"))
+    assert main(["acquire", "local", "--file", str(file), "--unit", str(unit)]) == 1
+    captured = capsys.readouterr()
+    (line,) = captured.out.splitlines()
+    result = json.loads(line)
+    assert set(result) == {"status", "message"} and result["status"] == "error"
+    assert captured.err == "" and not unit.exists()
+    return result["message"]
+
+
+NO_SOUND = "{name} has no sound: import a transcript (acquire import), or take key frames (keyframes)"
+NO_RECORDING = (
+    "{name} cannot be read as a video or audio file: it is another kind of file, or damaged; "
+    "a transcript or caption file goes to acquire import"
+)
+
+
+def test_a_silent_video_says_it_has_no_sound(monkeypatch, tmp_path, tmp_cfg, capsys):
+    video = make_silent_video(tmp_path / "课程 资料")
+    message = acquire_local_error(monkeypatch, capsys, video, tmp_path / "课程 资料" / "第1周")
+    assert message == NO_SOUND.format(name="screen.mp4")
+
+
+def test_a_file_that_is_no_recording_says_so(monkeypatch, tmp_path, tmp_cfg, capsys):
+    unit = tmp_path / "课程 资料" / "第1周"
+    captions, noise = tmp_path / "lecture.srt", tmp_path / "noise.mp4"
+    captions.write_text("1\n00:00:00,000 --> 00:00:02,000\nhello there\n", encoding="utf-8", newline="\n")
+    noise.write_bytes(random.Random(1).randbytes(1000))
+    for file in (captions, noise):
+        message = acquire_local_error(monkeypatch, capsys, file, unit)
+        assert "acquire import" in message
+        assert message == NO_RECORDING.format(name=file.name)
+
+
+def test_a_cover_picture_is_no_video(monkeypatch, tmp_path, tmp_cfg, capsys):
+    # As for the subtitle tracks and the key frames: a cover alone gives nothing to look at.
+    file = tmp_path / "cover.m4a"
+    file.write_bytes(b"synthetic")
+    monkeypatch.setattr(local, "media_duration", lambda path: None)
+    monkeypatch.setattr(local, "media_streams", lambda path: [Stream(0, "video", "mjpeg", None, True)])
+    message = acquire_local_error(monkeypatch, capsys, file, tmp_path / "unit")
+    assert message == NO_RECORDING.format(name="cover.m4a")
+
+
+FRENCH, ENGLISH = "bonjour tout le monde", "hello there"
+
+
+def two_tracks(monkeypatch, texts, tags=("fre", "eng")):
+    """Local helper: a recording whose streams 1 and 2 are subtitle tracks with these tags."""
+    monkeypatch.setattr(local, "media_streams", lambda path: [
+        Stream(0, "audio", "pcm_s16le", None, False),
+        *(Stream(n, "subtitle", "subrip", tag, False) for n, tag in enumerate(tags, 1)),
+    ])
+    return record_vtt(monkeypatch, {
+        n: f"WEBVTT\n\n00:00:00.000 --> 00:00:0{end}.000\n{text}\n" for n, (text, end) in enumerate(texts, 1)
+    })
+
+
+@pytest.mark.parametrize("wanted, text, language", [
+    ("auto", FRENCH, "fr"), ("en", ENGLISH, "en"), ("en-GB", ENGLISH, "en"), ("fr", FRENCH, "fr"), ("de", FRENCH, "fr"),
+])
+def test_local_prefers_the_track_in_the_lecture_language(monkeypatch, tmp_path, wanted, text, language):
+    src = make_tone(tmp_path / "课程 资料")
+    unit = tmp_path / "课程 资料" / "第1周"
+    two_tracks(monkeypatch, [(FRENCH, 2), (ENGLISH, 2)])
+    assert acquire_local(src, unit, Profile(lecture_language=wanted), False).ok
+    assert [s.text for s in Transcript.from_json(UnitPaths(unit).transcript).segments] == [text]
+    assert json.loads(UnitPaths(unit).source.read_text(encoding="utf-8"))["lecture_language"] == language
+
+
+def test_local_uses_another_language_when_the_wanted_track_is_unhealthy(monkeypatch, tmp_path):
+    src = make_tone(tmp_path / "课程 资料")
+    unit = tmp_path / "课程 资料" / "第1周"
+    # A 2 s recording: the English track ends 7 s after it, so it belongs to another one.
+    calls = two_tracks(monkeypatch, [(FRENCH, 2), (ENGLISH, 9)])
+    assert acquire_local(src, unit, Profile(lecture_language="en"), False).ok
+    assert calls == [2, 1]
+    assert [s.text for s in Transcript.from_json(UnitPaths(unit).transcript).segments] == [FRENCH]
 
 
 def test_local_guard_fires_before_any_probe(monkeypatch, tmp_path):
@@ -902,6 +994,9 @@ def test_documents_name_the_subtitle_rung():
     refs = root / "skills" / "tutor-any-lecture" / "references"
     adapter = (refs / "adapters" / "local.md").read_text(encoding="utf-8")
     assert '"acquisition": "embedded"' in adapter and "PGS" in adapter
+    assert "(SubRip, ASS, WebVTT, mov_text; those in the profile's `lecture_language` first, then in file order)" in adapter
+    error = next(line for line in adapter.splitlines() if line.startswith('   - `{"status": "error"'))
+    assert "the file has no sound or is no recording" in error
     assert '"embedded"' in (refs / "commands.md").read_text(encoding="utf-8")
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     entry = changelog.split("\n## ", 2)[1]   # the newest version's entry
