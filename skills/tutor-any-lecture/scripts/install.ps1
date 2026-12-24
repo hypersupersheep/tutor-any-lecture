@@ -243,30 +243,114 @@ if ($CliOnly) {
     }
 }
 
+# ---- the Python for speech recognition -------------------------------------
+# The first Python that is too new for speech recognition on Windows: a package it
+# needs (onnxruntime) has no ready-made files for that version yet. Looked up on
+# 2026-12-24; to look again, with X the version and FILE a file that holds the line
+# faster-whisper:
+#   uv pip compile --only-binary :all: --python-version X --python-platform windows FILE
+# (install.sh has the numbers of the other systems.)
+function Get-AsrTooNew {
+    return '3.15'
+}
+
+# The Pythons uv may take: it uses an installed one that fits, and else fetches the
+# newest that fits. Empty when any will do, and when UV_PYTHON is set: somebody has
+# chosen.
+function Get-UvRange {
+    if ($WithAsr -and [string]::IsNullOrEmpty($env:UV_PYTHON)) {
+        return ('>=3.11,<' + (Get-AsrTooNew))
+    }
+    return ''
+}
+
 # ---- install method --------------------------------------------------------
-function Test-Python([string]$Exe, [string[]]$Prefix) {
-    if (-not (Get-Command $Exe -CommandType Application -ErrorAction SilentlyContinue)) {
+# Put an environment variable back to a saved value; $null removes it.
+# ($Value has no type, so $null stays $null instead of becoming ''.)
+function Restore-EnvVar([string]$Name, $Value) {
+    if ($null -eq $Value) {
+        Remove-Item -LiteralPath ('Env:' + $Name) -ErrorAction SilentlyContinue
+    } else {
+        Set-Item -LiteralPath ('Env:' + $Name) -Value $Value
+    }
+}
+
+# The last line that a Python prints for a piece of code; '' when it does not start or
+# fails. The code holds no double quotes: Windows PowerShell 5.1 would lose them.
+function Get-PythonAnswer([string]$Exe, [string[]]$Prefix, [string]$Code) {
+    $ErrorActionPreference = 'Continue'
+    try {
+        $answer = & $Exe @Prefix -c $Code 2>$null
+    } catch {
+        return ''
+    }
+    if ($LASTEXITCODE -ne 0) {
+        return ''
+    }
+    return ([string](@($answer) | Select-Object -Last 1)).Trim()
+}
+
+# True when a Python starts and its version meets the condition.
+function Test-Python([string]$Exe, [string[]]$Prefix, [string]$Condition) {
+    $ErrorActionPreference = 'Continue'
+    $probe = 'import sys; raise SystemExit(0 if ' + $Condition + ' else 1)'
+    try {
+        & $Exe @Prefix -c $probe *> $null
+    } catch {
         return $false
     }
-    $ErrorActionPreference = 'Continue'
-    $probe = 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'
-    & $Exe @Prefix -c $probe *> $null
     return ($LASTEXITCODE -eq 0)
 }
 
+$VersionCode = "import sys; print(sys.version_info[0], sys.version_info[1], sep='.')"
 $Method = ''
 $PyExe = ''
 $PyPrefix = @()
+# The first Python found that is too new for speech recognition: its version and path.
+$NewVersion = ''
+$NewPath = ''
 if (Get-Command 'uv' -CommandType Application -ErrorAction SilentlyContinue) {
     $Method = 'uv'
-} elseif (Test-Python 'py' @('-3')) {
-    $Method = 'venv'
-    $PyExe = 'py'
-    $PyPrefix = @('-3')
-} elseif (Test-Python 'python' @()) {
-    $Method = 'venv'
-    $PyExe = 'python'
-    $PyPrefix = @()
+} else {
+    # Python's launchers can fetch a Python that is not installed, the new one by itself
+    # and the older one when PYLAUNCHER_ALLOW_INSTALL is set. A search must not, the dry
+    # run's least of all. Both variables get their earlier values back.
+    $savedAutomatic = [Environment]::GetEnvironmentVariable('PYTHON_MANAGER_AUTOMATIC_INSTALL')
+    $savedAllow = [Environment]::GetEnvironmentVariable('PYLAUNCHER_ALLOW_INSTALL')
+    try {
+        $env:PYTHON_MANAGER_AUTOMATIC_INSTALL = 'false'
+        Restore-EnvVar 'PYLAUNCHER_ALLOW_INSTALL' $null
+        # The first one that is new enough. The order is the same with and without
+        # -WithAsr, so that adding speech recognition later finds the same Python.
+        foreach ($candidate in @('py -3.13', 'py -3.12', 'py -3.14', 'py -3.11', 'py -3', 'python')) {
+            $words = $candidate.Split(' ')
+            $exe = $words[0]
+            $prefix = @($words | Select-Object -Skip 1)
+            if (-not (Get-Command $exe -CommandType Application -ErrorAction SilentlyContinue)) {
+                continue
+            }
+            if (-not (Test-Python $exe $prefix 'sys.version_info >= (3, 11)')) {
+                continue
+            }
+            if ($WithAsr -and -not (Test-Python $exe $prefix ('sys.version_info < (' + (Get-AsrTooNew).Replace('.', ', ') + ')'))) {
+                if ($NewPath -eq '') {
+                    $NewVersion = Get-PythonAnswer $exe $prefix $VersionCode
+                    $NewPath = Get-PythonAnswer $exe $prefix 'import sys; print(sys.executable)'
+                }
+                continue
+            }
+            $Method = 'venv'
+            $PyExe = $exe
+            $PyPrefix = $prefix
+            break
+        }
+    } finally {
+        Restore-EnvVar 'PYTHON_MANAGER_AUTOMATIC_INSTALL' $savedAutomatic
+        Restore-EnvVar 'PYLAUNCHER_ALLOW_INSTALL' $savedAllow
+    }
+}
+if (($Method -eq '') -and ($NewPath -ne '')) {
+    Fail ('install.ps1: speech recognition has no packages for Python ' + $NewVersion + ' on this computer yet, and ' + $NewPath + ' is the only Python found; install uv (https://docs.astral.sh/uv/getting-started/installation/), which brings a Python that fits, or install Python 3.13, then run this installer again') 3
 }
 if ($Method -eq '') {
     [Console]::Error.WriteLine('tutor-any-lecture needs uv or Python 3.11 or newer, and found neither on PATH.')
@@ -288,16 +372,6 @@ if ($Method -eq '') {
 }
 
 # ---- the release tag -------------------------------------------------------
-# Put an environment variable back to a saved value; $null removes it.
-# ($Value has no type, so $null stays $null instead of becoming ''.)
-function Restore-EnvVar([string]$Name, $Value) {
-    if ($null -eq $Value) {
-        Remove-Item -LiteralPath ('Env:' + $Name) -ErrorAction SilentlyContinue
-    } else {
-        Set-Item -LiteralPath ('Env:' + $Name) -Value $Value
-    }
-}
-
 # A release tag that cannot be fetched ends the script here, in the dry run too,
 # before any plan line. GitHub answers 401 for a missing repository, and Git
 # Credential Manager would then open a sign-in window: the empty credential.helper
@@ -344,6 +418,18 @@ $VenvPy = $Venv + '\Scripts\python.exe'
 $VenvCli = $Venv + '\Scripts\tutor-any-lecture.exe'
 $script:Cli = ''
 
+# The tool's own environment may stand from an earlier install, on another Python or on
+# one that is gone, and 'python -m venv' would keep that one. Then the environment is
+# made anew with --clear, which empties $Venv and nothing else.
+$VenvArgs = @('-m', 'venv')
+if (($Method -eq 'venv') -and (Test-Path -LiteralPath $Venv -PathType Container)) {
+    $venvVersion = Get-PythonAnswer $VenvPy @() $VersionCode
+    if (($venvVersion -eq '') -or ($venvVersion -ne (Get-PythonAnswer $PyExe $PyPrefix $VersionCode))) {
+        $VenvArgs += '--clear'
+    }
+}
+$VenvArgs += $Venv
+
 # ---- steps: each takes 'plan' (print a PLAN: line) or 'run' (do it) ---------
 # The dry run, the confirmation prompt and the real run all go through these
 # functions, so the printed plan and the real run cannot drift apart.
@@ -384,11 +470,18 @@ function Show-Options {
 # rebuild, so a reinstall from an updated checkout never keeps the old build.
 function Install-Cli([string]$Mode) {
     if ($Method -eq 'uv') {
+        $uvArgs = @('tool', 'install', '--force', '--reinstall')
+        $shown = 'uv tool install --force --reinstall'
+        $range = Get-UvRange
+        if ($range -ne '') {
+            $uvArgs += @('--python', $range)
+            $shown += ' --python "' + $range + '"'
+        }
         if ($Mode -eq 'plan') {
-            Say ('PLAN: uv tool install --force --reinstall "' + $InstallSpec + '"')
+            Say ('PLAN: ' + $shown + ' "' + $InstallSpec + '"')
             return
         }
-        Invoke-Native "'uv tool install --force --reinstall $InstallSpec'" 'uv' @('tool', 'install', '--force', '--reinstall', $InstallSpec)
+        Invoke-Native "'$shown $InstallSpec'" 'uv' ($uvArgs + @($InstallSpec))
         $ErrorActionPreference = 'Continue'
         # uv prints UTF-8; read it as UTF-8 so a non-ASCII user folder survives.
         $saved = [Console]::OutputEncoding
@@ -406,11 +499,11 @@ function Install-Cli([string]$Mode) {
         $script:Cli = $binDir + '\tutor-any-lecture.exe'
     } else {
         if ($Mode -eq 'plan') {
-            Say "PLAN: python -m venv $Venv"
+            Say ('PLAN: python ' + ($VenvArgs -join ' '))
             Say ('PLAN: ' + $VenvPy + ' -m pip install --upgrade --force-reinstall "' + $InstallSpec + '"')
             return
         }
-        Invoke-Native "creating the venv at $Venv" $PyExe ($PyPrefix + @('-m', 'venv', $Venv))
+        Invoke-Native "creating the venv at $Venv" $PyExe ($PyPrefix + $VenvArgs)
         Invoke-Native "'pip install --upgrade --force-reinstall $InstallSpec'" $VenvPy @('-m', 'pip', 'install', '--upgrade', '--force-reinstall', $InstallSpec)
         $script:Cli = $VenvCli
     }

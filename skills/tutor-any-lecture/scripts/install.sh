@@ -286,20 +286,80 @@ else
   done
 fi
 
+# ---- the Python for speech recognition -------------------------------------
+# asr_too_new prints the first Python that is too new for speech recognition on this
+# computer, or nothing when none is: a package it needs (onnxruntime on Windows and
+# Linux) has no ready-made files for that version yet. For 3.11 to 3.13 every computer
+# has them. Looked up on 2026-12-24; to look again, with X the version and FILE a file
+# that holds the line faster-whisper (mlx-whisper for Apple Silicon):
+#   uv pip compile --only-binary :all: --python-version X --python-platform windows FILE
+# When uname or sw_vers fails, the answer is the lower number.
+asr_too_new() {
+  local machine macos
+  case "$OS_NAME" in
+    Darwin)
+      machine="$(uname -m 2>/dev/null)" || machine=""
+      macos="$(sw_vers -productVersion 2>/dev/null)" || macos=""
+      macos="${macos%%.*}"
+      case "$macos" in
+        "" | *[!0-9]*) macos=0 ;;
+      esac
+      if [ "$machine" = "arm64" ] && [ "$macos" -ge 14 ]; then
+        return 0
+      fi
+      say "3.14"
+      ;;
+    "") say "3.14" ;;
+    *) say "3.15" ;;
+  esac
+}
+ASR_TOO_NEW=""
+if [ "$WITH_ASR" -eq 1 ]; then
+  ASR_TOO_NEW="$(asr_too_new)"
+fi
+
+# The Pythons uv may take: it uses an installed one that fits, and else fetches the
+# newest that fits. Empty when any will do, and when UV_PYTHON is set: somebody has
+# chosen.
+UV_RANGE=""
+if [ -n "$ASR_TOO_NEW" ] && [ -z "${UV_PYTHON:-}" ]; then
+  UV_RANGE=">=3.11,<$ASR_TOO_NEW"
+fi
+
 # ---- install method --------------------------------------------------------
+# python_meets EXE CONDITION: true when EXE starts and its version meets CONDITION.
+python_meets() {
+  "$1" -c "import sys; raise SystemExit(0 if $2 else 1)" >/dev/null 2>&1
+}
+
+# python_version EXE prints its version as 3.13, or fails when EXE does not start.
+python_version() {
+  "$1" -c "import sys; print(sys.version_info[0], sys.version_info[1], sep='.')" 2>/dev/null
+}
+
+# Without uv, the first Python in the list below that is new enough. The order is the
+# same with and without --with-asr, so that adding speech recognition later finds the
+# same Python. NEW_PY is the first one found that is too new for speech recognition.
 METHOD=""
 PY=""
+NEW_PY=""
 if find_tool uv >/dev/null; then
   METHOD="uv"
 else
-  for candidate in python3.13 python3.12 python3.11 python3 python; do
+  for candidate in python3.13 python3.12 python3.14 python3.11 python3 python; do
     found="$(find_tool "$candidate")" || continue
-    if "$found" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" >/dev/null 2>&1; then
-      PY="$found"
-      METHOD="venv"
-      break
+    python_meets "$found" "sys.version_info >= (3, 11)" || continue
+    if [ -n "$ASR_TOO_NEW" ] && ! python_meets "$found" "sys.version_info < (${ASR_TOO_NEW/./, })"; then
+      NEW_PY="${NEW_PY:-$found}"
+      continue
     fi
+    PY="$found"
+    METHOD="venv"
+    break
   done
+fi
+if [ -z "$METHOD" ] && [ -n "$NEW_PY" ]; then
+  die "install.sh: speech recognition has no packages for Python $(python_version "$NEW_PY") on this computer yet, and $NEW_PY is the only Python found; install uv (https://docs.astral.sh/uv/getting-started/installation/), which brings a Python that fits, or install Python 3.13, then run this installer again" 3
 fi
 if [ -z "$METHOD" ]; then
   cat >&2 <<'EOF'
@@ -347,6 +407,17 @@ VENV_PY="$VENV/bin/python"
 VENV_CLI="$VENV/bin/tutor-any-lecture"
 CLI=""
 
+# The tool's own environment may stand from an earlier install, on another Python or on
+# one that is gone, and "python -m venv" would keep that one's bin/python. Then the
+# environment is made anew with --clear, which empties $VENV and nothing else.
+VENV_CLEAR=""
+if [ "$METHOD" = "venv" ] && [ -d "$VENV" ]; then
+  venv_version="$(python_version "$VENV_PY")" || venv_version=""
+  if [ -z "$venv_version" ] || [ "$venv_version" != "$(python_version "$PY")" ]; then
+    VENV_CLEAR="--clear"
+  fi
+fi
+
 # ---- steps: each takes "plan" (print a PLAN: line) or "run" (do it) ---------
 # The dry run, the confirmation prompt and the real run all go through these
 # functions, so the printed plan and the real run cannot drift apart.
@@ -390,21 +461,22 @@ plan_options() {
 # rebuild, so a reinstall from an updated checkout never keeps the old build.
 install_cli() {
   if [ "$METHOD" = "uv" ]; then
+    uv_shown="uv tool install --force --reinstall${UV_RANGE:+ --python \"$UV_RANGE\"}"
     if [ "$1" = "plan" ]; then
-      say "PLAN: uv tool install --force --reinstall \"$INSTALL_SPEC\""
+      say "PLAN: $uv_shown \"$INSTALL_SPEC\""
       return 0
     fi
-    uv tool install --force --reinstall "$INSTALL_SPEC" ||
-      die "install.sh: 'uv tool install --force --reinstall $INSTALL_SPEC' failed" 1
+    uv tool install --force --reinstall ${UV_RANGE:+--python "$UV_RANGE"} "$INSTALL_SPEC" ||
+      die "install.sh: '$uv_shown $INSTALL_SPEC' failed" 1
     bin_dir="$(uv tool dir --bin)" || die "install.sh: 'uv tool dir --bin' failed" 1
     CLI="$bin_dir/tutor-any-lecture"
   else
     if [ "$1" = "plan" ]; then
-      say "PLAN: python -m venv $VENV"
+      say "PLAN: python -m venv ${VENV_CLEAR:+$VENV_CLEAR }$VENV"
       say "PLAN: $VENV_PY -m pip install --upgrade --force-reinstall \"$INSTALL_SPEC\""
       return 0
     fi
-    "$PY" -m venv "$VENV" || die "install.sh: could not create the venv at $VENV" 1
+    "$PY" -m venv ${VENV_CLEAR:+"$VENV_CLEAR"} "$VENV" || die "install.sh: could not create the venv at $VENV" 1
     "$VENV_PY" -m pip install --upgrade --force-reinstall "$INSTALL_SPEC" ||
       die "install.sh: 'pip install --upgrade --force-reinstall $INSTALL_SPEC' failed" 1
     CLI="$VENV_CLI"

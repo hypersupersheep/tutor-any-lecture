@@ -551,12 +551,15 @@ def lowest_pythons() -> dict[str, list[str]]:
     (advice,) = [check.fix for check in CHECKS if check.name == "python"]
     or_newer = r"Python (\d+\.\d+) or (?:newer|later)"
     with_plus = r"Python (\d+\.\d+)\+"
+    for_uv = r">=(\d+\.\d+),<"
     return {
         "pyproject.toml": re.findall(r'^requires-python = ">=(\d+\.\d+)"$', text("pyproject.toml"), re.M),
         "install.sh, probe": tuples(f"{scripts}/install.sh"),
         "install.sh, message": re.findall(or_newer, text(f"{scripts}/install.sh")),
+        "install.sh, range for uv": re.findall(for_uv, text(f"{scripts}/install.sh")),
         "install.ps1, probe": tuples(f"{scripts}/install.ps1"),
         "install.ps1, message": re.findall(or_newer, text(f"{scripts}/install.ps1")),
+        "install.ps1, range for uv": re.findall(for_uv, text(f"{scripts}/install.ps1")),
         "doctor, check": tuples("src/tutor_any_lecture/doctor.py"),
         "doctor, advice": re.findall(or_newer, advice),
         "SKILL.md": re.findall(with_plus, text(skill)),

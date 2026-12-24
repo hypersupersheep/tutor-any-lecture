@@ -1,4 +1,5 @@
 import itertools
+import json
 import os
 import re
 import shlex
@@ -1056,6 +1057,402 @@ def test_ps1_plan_asks_doctor_about_this_skill(tmp_path):
     assert proc.returncode == 0, proc.stderr
     skill = ROOT / "skills" / "tutor-any-lecture"
     assert f'PLAN: run tutor-any-lecture doctor --json --skill "{skill}"' in proc.stdout.splitlines()
+
+
+# ---- which Python ----------------------------------------------------------------
+
+# What stands behind a fake Python: the real one, which says that it is another version. It writes
+# down every call that is no `-c`, and `-m venv` leaves a Python of its own version in the folder.
+FAKE_PYTHON = r"""
+import json, os, shutil, sys
+
+path, version, log, *argv = sys.argv[1:]
+if argv[0] == "-c":
+    sys.version_info = tuple(int(part) for part in version.split(".")) + (0, "final", 0)
+    sys.executable = path
+    exec(argv[1])
+else:
+    with open(log, "a", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps([os.path.basename(path), *argv]) + "\n")
+    if argv[:2] == ["-m", "venv"]:
+        if "--clear" in argv:
+            shutil.rmtree(argv[-1], ignore_errors=True)
+        folder = os.path.join(argv[-1], "bin")
+        os.makedirs(folder, exist_ok=True)
+        for name in ("python", "tutor-any-lecture"):
+            with open(path, encoding="utf-8") as f, open(os.path.join(folder, name), "w", encoding="utf-8") as g:
+                g.write(f.read().replace(path, os.path.join(folder, name)))
+            os.chmod(os.path.join(folder, name), 0o755)
+"""
+
+
+def fake_python(folder, name, version, log):
+    """A Python of ``version`` (``3.13``) under ``name``, its calls written to ``log``."""
+    helper = log.parent / "fake_python.py"
+    helper.write_text(FAKE_PYTHON, encoding="utf-8", newline="\n")
+    path = folder / (f"{name}.cmd" if sys.platform == "win32" else name)
+    words = [str(w) for w in (sys.executable, helper, path, version, log)]
+    return fake_tool(
+        folder,
+        name,
+        "exec " + " ".join(map(shlex.quote, words)) + ' "$@"',
+        " ".join(f'"{w}"' for w in words) + " %*",
+    )
+
+
+def calls(log):
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+
+def only_fakes(tmp_path, *tools):
+    """An environment whose PATH holds tmp_path/fakes and the named real tools, and no Python and no uv."""
+    env = home(tmp_path / "h")
+    (tmp_path / "h").mkdir(exist_ok=True)
+    env.pop("UV_PYTHON", None)
+    env["PATH"] = str(tmp_path / "fakes") + os.pathsep + str(tool_dir(tmp_path, *tools))
+    return env
+
+
+def fake_uv(tmp_path, log):
+    """A uv that writes the arguments of `tool install` down, one on a line, and has an empty command to show."""
+    bin_dir = tmp_path / "uv bin"
+    fake_tool(bin_dir, "tutor-any-lecture", *exits(0))
+    fake_tool(
+        tmp_path / "fakes",
+        "uv",
+        f"if [ \"$2\" = dir ]; then echo '{bin_dir}'; else printf '%s\\n' \"$@\" >'{log}'; fi",
+        "exit /b 1",
+    )
+
+
+def fake_computer(tmp_path, system, machine="", macos=""):
+    """uname and sw_vers of another computer; an empty answer is a command that fails."""
+    folder = tmp_path / "fakes"
+    answers = f"-s) answer='{system}' ;; -m) answer='{machine}' ;; *) answer='' ;;"
+    fake_tool(folder, "uname", f'case "$1" in {answers} esac\n[ -n "$answer" ] && echo "$answer"', "exit /b 1")
+    fake_tool(folder, "sw_vers", f"[ -n '{macos}' ] && echo '{macos}'", "exit /b 1")
+
+
+def uv_plan(out):
+    (line,) = [ln for ln in out.splitlines() if ln.startswith("PLAN: uv tool install ")]
+    return line
+
+
+COMPUTERS = {
+    "linux": (("Linux", "x86_64"), ">=3.11,<3.15"),
+    "apple-silicon-26": (("Darwin", "arm64", "26.1"), None),
+    "apple-silicon-14": (("Darwin", "arm64", "14.0"), None),
+    "apple-silicon-13": (("Darwin", "arm64", "13.7"), ">=3.11,<3.14"),
+    "intel": (("Darwin", "x86_64", "26.1"), ">=3.11,<3.14"),
+    "sw_vers-fails": (("Darwin", "arm64", ""), ">=3.11,<3.14"),
+    "uname-m-fails": (("Darwin", "", "26.1"), ">=3.11,<3.14"),
+    "uname-fails": (("",), ">=3.11,<3.14"),
+}
+
+
+def sh_uv_install(tmp_path, *args, **variables):
+    """The plan line of a dry run and the arguments that uv gets in the real run, with a fake uv."""
+    log = tmp_path / "uv.log"
+    fake_uv(tmp_path, log)
+    env = {**only_fakes(tmp_path, "dirname", "mkdir"), **variables}
+    plan = run_rc([*canonical_sh(), *args], env)
+    assert plan.returncode == 0, plan.stderr
+    assert not log.exists() and snapshot(tmp_path / "h") == []
+    real = run_rc([a for a in canonical_sh() if a != "--dry-run"] + ["--yes", "--cli-only", *args], env)
+    assert real.returncode == 0, real.stderr
+    return uv_plan(plan.stdout), log.read_text(encoding="utf-8").splitlines()
+
+
+@needs_bash
+@pytest.mark.parametrize("computer", COMPUTERS)
+def test_sh_with_asr_chooses_a_python(tmp_path, computer):
+    facts, range_ = COMPUTERS[computer]
+    fake_computer(tmp_path, *facts)
+    plan, args = sh_uv_install(tmp_path, "--with-asr")
+    spec = "tutor-any-lecture[asr] @ file://" + quote(str(ROOT.resolve()))
+    chosen = [] if range_ is None else ["--python", range_]
+    assert args == ["tool", "install", "--force", "--reinstall", *chosen, spec]
+    shown = "" if range_ is None else f'--python "{range_}" '
+    assert plan == f'PLAN: uv tool install --force --reinstall {shown}"{spec}"'
+
+
+@needs_bash
+def test_sh_uv_python_wins(tmp_path):
+    fake_computer(tmp_path, "Linux", "x86_64")
+    plan, args = sh_uv_install(tmp_path, "--with-asr", UV_PYTHON="3.12")
+    assert "[asr]" in plan and "--python" not in plan and "--python" not in args
+
+
+@needs_bash
+def test_sh_an_empty_uv_python_chooses_nothing(tmp_path):
+    fake_computer(tmp_path, "Linux", "x86_64")
+    plan, args = sh_uv_install(tmp_path, "--with-asr", UV_PYTHON="")
+    assert '--python ">=3.11,<3.15"' in plan and args[4:6] == ["--python", ">=3.11,<3.15"]
+
+
+@needs_bash
+def test_sh_without_asr_uv_chooses(tmp_path):
+    fake_computer(tmp_path, "Linux", "x86_64")
+    plan, args = sh_uv_install(tmp_path)
+    assert plan == f'PLAN: uv tool install --force --reinstall "{ROOT.resolve()}"'
+    assert args == ["tool", "install", "--force", "--reinstall", str(ROOT.resolve())]
+
+
+SH_ORDER = ["python3.13", "python3.12", "python3.14", "python3.11", "python3", "python"]
+
+
+def sh_venv_install(tmp_path, env, *args):
+    """The venv plan line of a dry run, and the calls of `-m venv` in the real run after it."""
+    log = tmp_path / "python.log"
+    before = content(tmp_path / "h")
+    plan = run_rc([*canonical_sh(), *args], env)
+    assert plan.returncode == 0, plan.stderr
+    assert plan.stderr == "" and calls(log) == [] and content(tmp_path / "h") == before
+    (line,) = [ln for ln in plan.stdout.splitlines() if ln.startswith("PLAN: python -m venv ")]
+    real = run_rc([a for a in canonical_sh() if a != "--dry-run"] + ["--yes", "--cli-only", *args], env)
+    assert real.returncode == 0, real.stderr
+    return line, [c for c in calls(log) if c[1:3] == ["-m", "venv"]]
+
+
+@needs_bash
+@pytest.mark.parametrize("asr", [[], ["--with-asr"]], ids=["plain", "with-asr"])
+def test_sh_order_of_pythons(tmp_path, asr):
+    fakes, log = tmp_path / "fakes", tmp_path / "python.log"
+    fake_computer(tmp_path, "Linux", "x86_64")
+    env = only_fakes(tmp_path, "dirname", "mkdir")
+    # Pythons that all are too old: each is asked, in this order.
+    asked = tmp_path / "asked.log"
+    for name in sorted(SH_ORDER):
+        fake_tool(fakes, name, f"echo {name} >>'{asked}'\nexit 1", "exit /b 1")
+    assert run_rc([*canonical_sh(), *asr], env).returncode == 3
+    assert asked.read_text(encoding="utf-8").split() == SH_ORDER
+    for name in SH_ORDER:
+        (fakes / name).unlink()
+    for name, version in {"python3": "3.15", "python3.12": "3.12", "python3.13": "3.13"}.items():
+        fake_python(fakes, name, version, log)
+    venv = tmp_path / "h" / ".tutor-any-lecture" / "venv"
+    line, made = sh_venv_install(tmp_path, env, *asr)
+    assert line == f"PLAN: python -m venv {venv}"
+    assert made == [["python3.13", "-m", "venv", str(venv)]]
+
+
+def asr_refusal(script, path):
+    return (
+        f"{script}: speech recognition has no packages for Python 3.15 on this computer yet, and {path} is the only "
+        "Python found; install uv (https://docs.astral.sh/uv/getting-started/installation/), which brings a Python "
+        "that fits, or install Python 3.13, then run this installer again"
+    )
+
+
+@needs_bash
+def test_sh_asr_refuses_a_python_that_is_too_new(tmp_path):
+    fake_computer(tmp_path, "Linux", "x86_64")
+    env = only_fakes(tmp_path, "dirname", "mkdir")
+    log = tmp_path / "python.log"
+    newest = fake_python(tmp_path / "fakes", "python3", "3.15", log)
+    fake_python(tmp_path / "fakes", "python", "3.15", log)
+    for args in (canonical_sh(), [a for a in canonical_sh() if a != "--dry-run"] + ["--yes"]):
+        proc = run_rc([*args, "--with-asr"], env)
+        assert proc.returncode == 3
+        assert proc.stderr.splitlines() == [asr_refusal("install.sh", newest)]
+        assert proc.stdout == "" and calls(log) == [] and snapshot(tmp_path / "h") == []
+    # Without speech recognition the same Python is taken.
+    line, made = sh_venv_install(tmp_path, env)
+    assert "--clear" not in line and [c[0] for c in made] == ["python3"]
+
+
+@needs_bash
+def test_sh_asr_passes_over_a_python_that_is_too_new(tmp_path):
+    # An Intel Mac: 3.14 is too new there, and 3.11 behind it in the order is not.
+    fake_computer(tmp_path, "Darwin", "x86_64", "26.1")
+    env = only_fakes(tmp_path, "dirname", "mkdir")
+    for minor in ("14", "11"):
+        fake_python(tmp_path / "fakes", f"python3.{minor}", f"3.{minor}", tmp_path / "python.log")
+    _, made = sh_venv_install(tmp_path, env, "--with-asr")
+    assert [c[0] for c in made] == ["python3.11"]
+
+
+@needs_bash
+@pytest.mark.parametrize("old, clear", [("3.12", True), ("3.13", False), (None, True), ("gone", True)])
+def test_sh_an_environment_on_another_python_is_made_anew(tmp_path, old, clear):
+    fake_computer(tmp_path, "Linux", "x86_64")
+    env = only_fakes(tmp_path, "dirname", "mkdir")
+    log = tmp_path / "python.log"
+    fake_python(tmp_path / "fakes", "python3.13", "3.13", log)
+    venv = tmp_path / "h" / ".tutor-any-lecture" / "venv"
+    if old is None:
+        fake_tool(venv / "bin", "python", *exits(1))
+    elif old == "gone":  # what Homebrew leaves behind: a link to a Python that it removed
+        (venv / "bin").mkdir(parents=True)
+        (venv / "bin" / "python").symlink_to(tmp_path / "no" / "python3.12")
+    else:
+        fake_python(venv / "bin", "python", old, log)
+    line, made = sh_venv_install(tmp_path, env)
+    flag = ["--clear"] if clear else []
+    assert line == " ".join(["PLAN: python -m venv", *flag, str(venv)])
+    assert made == [["python3.13", "-m", "venv", *flag, str(venv)]]
+
+
+# ---- which Python, install.ps1 -----------------------------------------------------
+
+PS_UV_FUNCTIONS = ["Exit-Installer", "Say", "Fail", "Invoke-Native", "Get-AsrTooNew", "Get-UvRange", "Install-Cli"]
+
+
+def ps_uv_install(tmp_path, *args, **variables):
+    """The plan line of a dry run with a fake uv on PATH, and the arguments that install.ps1's own
+    install step gives uv: there uv is a function of the driver, so it works on every system."""
+    fake_tool(tmp_path / "fakes", "uv", *exits(0))
+    env = home(tmp_path / "h")
+    env.pop("UV_PYTHON", None)
+    env.update(variables)
+    env["PATH"] = str(tmp_path / "fakes")
+    plan = run_rc(canonical_ps("-DryRun", *args), env)
+    assert plan.returncode == 0, plan.stderr
+    driver = tmp_path / "driver.ps1"
+    driver.write_text(
+        "\ufeff"
+        "$ErrorActionPreference = 'Stop'\n"
+        "$script:SavedOut = $null\n$script:SavedOutputEncoding = $null\n$script:Cli = ''\n"
+        f"$Method = 'uv'\n$InstallSpec = 'a spec'\n$WithAsr = ${'true' if '-WithAsr' in args else 'false'}\n"
+        + shell_functions("install.ps1", r"^function %s\b.*?^\}$", PS_UV_FUNCTIONS)
+        + "function uv {\n"
+        "    $global:LASTEXITCODE = 0\n"
+        "    if ($args[1] -eq 'dir') { return 'bin' }\n"
+        "    foreach ($a in $args) { [Console]::Out.WriteLine([string]$a) }\n"
+        "}\n"
+        "Install-Cli 'run'\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    real = run_rc(ps(script=driver), env)
+    assert real.returncode == 0, real.stderr
+    return uv_plan(plan.stdout), real.stdout.splitlines()
+
+
+@needs_ps
+def test_ps1_with_asr_chooses_a_python(tmp_path):
+    plan, args = ps_uv_install(tmp_path, "-WithAsr")
+    start = 'PLAN: uv tool install --force --reinstall --python ">=3.11,<3.15" "tutor-any-lecture[asr] @ file:///'
+    assert plan.startswith(start)
+    assert args == ["tool", "install", "--force", "--reinstall", "--python", ">=3.11,<3.15", "a spec"]
+
+
+@needs_ps
+def test_ps1_uv_python_wins(tmp_path):
+    plan, args = ps_uv_install(tmp_path, "-WithAsr", UV_PYTHON="3.12")
+    assert "[asr]" in plan and "--python" not in plan
+    assert args == ["tool", "install", "--force", "--reinstall", "a spec"]
+
+
+@needs_ps
+def test_ps1_without_asr_uv_chooses(tmp_path):
+    plan, args = ps_uv_install(tmp_path)
+    assert "--python" not in plan
+    assert args == ["tool", "install", "--force", "--reinstall", "a spec"]
+
+
+def fake_py(tmp_path, *versions):
+    """Windows' launcher `py` with these Pythons, the newest behind `py -3`; every call is logged
+    as its first argument and the variable that lets Python's new launcher fetch one."""
+    folder, asked = tmp_path / "fakes", tmp_path / "asked.log"
+    sh = [f"echo \"$1 $PYTHON_MANAGER_AUTOMATIC_INSTALL\" >>'{asked}'", 'which="$1"; shift', 'case "$which" in']
+    cmd = [f'>>"{asked}" echo %1 %PYTHON_MANAGER_AUTOMATIC_INSTALL%']
+    newest = max(versions, key=lambda v: int(v.split(".")[1]), default=None)
+    for flag, version in [*((f"-{v}", v) for v in versions), *([("-3", newest)] if newest else [])]:
+        real = fake_python(tmp_path / "pythons", f"python{version}", version, tmp_path / "python.log")
+        sh.append(f"{flag}) exec '{real}' \"$@\" ;;")
+        # %* would still hold the first argument: the probe is `-c "code"`, the second and the third.
+        cmd.append(f'if "%~1"=="{flag}" goto v{flag[1:].replace(".", "_")}')
+    sh += ["esac", "exit 103"]
+    cmd.append("exit /b 103")
+    for flag, version in [*((f"-{v}", v) for v in versions), *([("-3", newest)] if newest else [])]:
+        cmd += [f":v{flag[1:].replace('.', '_')}", f'call "{tmp_path / "pythons" / f"python{version}.cmd"}" %2 %3', "exit /b %ERRORLEVEL%"]
+    fake_tool(folder, "py", "\n".join(sh), "\r\n".join(cmd))
+    return asked
+
+
+def flags_asked(asked):
+    """The launcher's flags in the order of the calls, a flag that is asked twice in a row once."""
+    flags = [line.split()[0] for line in asked.read_text(encoding="utf-8").splitlines()]
+    return [flag for flag, _ in itertools.groupby(flags)]
+
+
+def ps_env(tmp_path):
+    env = home(tmp_path / "h")
+    env.pop("UV_PYTHON", None)
+    env["PATH"] = str(tmp_path / "fakes")
+    return env
+
+
+@needs_ps
+@pytest.mark.parametrize("asr", [[], ["-WithAsr"]], ids=["plain", "with-asr"])
+def test_ps1_order_of_pythons(tmp_path, asr):
+    asked = fake_py(tmp_path)
+    fake_tool(tmp_path / "fakes", "python", f"echo python >>'{asked}'\nexit 1", f'>>"{asked}" echo python\r\nexit /b 1')
+    assert run_rc(canonical_ps("-DryRun", *asr), ps_env(tmp_path)).returncode == 3
+    assert flags_asked(asked) == ["-3.13", "-3.12", "-3.14", "-3.11", "-3", "python"]
+    asked.unlink()
+    fake_py(tmp_path, "3.15", "3.12", "3.13")
+    proc = run_rc(canonical_ps("-DryRun", *asr), ps_env(tmp_path))
+    assert proc.returncode == 0, proc.stderr
+    assert "PLAN: python -m venv " in proc.stdout
+    assert flags_asked(asked) == ["-3.13"]
+
+
+@needs_ps
+def test_ps1_asr_refuses_a_python_that_is_too_new(tmp_path):
+    fake_py(tmp_path, "3.15")
+    env = ps_env(tmp_path)
+    before = snapshot(tmp_path / "h") if (tmp_path / "h").exists() else []
+    proc = run_rc(canonical_ps("-DryRun", "-WithAsr"), env)
+    assert proc.returncode == 3
+    newest = tmp_path / "pythons" / ("python3.15.cmd" if sys.platform == "win32" else "python3.15")
+    assert proc.stderr.splitlines() == [asr_refusal("install.ps1", newest)]
+    assert proc.stdout == "" and calls(tmp_path / "python.log") == []
+    assert new_paths(tmp_path / "h", before) == []
+    proc = run_rc(canonical_ps("-DryRun"), env)
+    assert proc.returncode == 0, proc.stderr
+    assert "PLAN: python -m venv " in proc.stdout
+
+
+@needs_ps
+@pytest.mark.parametrize("old", ["true", None], ids=["set", "unset"])
+def test_ps1_probes_fetch_no_python(tmp_path, old):
+    asked = fake_py(tmp_path)
+    script = str(ROOT / CANON / "install.ps1").replace("'", "''")
+    driver = tmp_path / "driver.ps1"
+    driver.write_text(
+        "\ufeff"
+        f"& '{script}' -DryRun\n"
+        "[Console]::Out.WriteLine('[' + $env:PYTHON_MANAGER_AUTOMATIC_INSTALL + '][' + "
+        "(Test-Path -LiteralPath Env:PYTHON_MANAGER_AUTOMATIC_INSTALL) + '][' + $env:PYLAUNCHER_ALLOW_INSTALL + ']')\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    env = ps_env(tmp_path)
+    env.pop("PYTHON_MANAGER_AUTOMATIC_INSTALL", None)
+    env["PYLAUNCHER_ALLOW_INSTALL"] = "1"
+    if old is not None:
+        env["PYTHON_MANAGER_AUTOMATIC_INSTALL"] = old
+    proc = run_rc(ps(script=driver), env)
+    lines = [line.split() for line in asked.read_text(encoding="utf-8").splitlines()]
+    assert len(lines) == 5 and {tuple(line[1:]) for line in lines} == {("false",)}
+    assert proc.stdout.splitlines()[-1] == ("[true][True][1]" if old else "[][False][1]"), proc.stderr
+
+
+@needs_ps
+@pytest.mark.skipif(sys.platform != "win32", reason="the environment's path is a Windows path")
+@pytest.mark.parametrize("python", [b"not a program", None], ids=["does-not-start", "gone"])
+def test_ps1_a_broken_environment_is_made_anew(tmp_path, python):
+    fake_py(tmp_path, "3.13")
+    env = ps_env(tmp_path)
+    venv = Path(env["LOCALAPPDATA"]) / "tutor-any-lecture" / "venv"
+    (venv / "Scripts").mkdir(parents=True)
+    if python is not None:
+        (venv / "Scripts" / "python.exe").write_bytes(python)
+    proc = run_rc(canonical_ps("-DryRun"), env)
+    assert proc.returncode == 0, proc.stderr
+    assert f"PLAN: python -m venv --clear {venv}" in proc.stdout.splitlines()
 
 
 # ---- packaging ------------------------------------------------------------------
