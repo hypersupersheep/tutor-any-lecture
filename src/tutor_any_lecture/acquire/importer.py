@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .. import __version__, ffmpeg
 from ..office import docx_lines
+from ..rolling import is_rolling, unroll
 from ..source import SourceInfo, sha256_file, slide_digests
 from ..transcript import (
     AcquireError,
@@ -34,6 +35,8 @@ IMPORT_ACCEPTS = (
     "and .docx (a Teams transcript)"
 )
 _SUFFIXES = (".srt", ".vtt", ".json", ".txt", ".docx")
+# The kinds that may hold captions a video site rolls: each line shown again in the next cue.
+_CAPTION_SUFFIXES = (".srt", ".vtt", ".txt")
 
 
 def _media_seconds(media: Path) -> float:
@@ -91,6 +94,8 @@ def import_transcript(
         segments = parse_meeting_export(docx_lines(file), duration)
     else:
         segments = _parse_text(file, suffix, duration)
+    if suffix in _CAPTION_SUFFIXES and is_rolling(segments):
+        segments = unroll(segments)
     if not segments:
         raise EmptyTranscript(no_times_message(file.name))
 

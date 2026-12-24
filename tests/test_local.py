@@ -742,6 +742,26 @@ def test_local_reads_an_ass_track_without_hard_spaces_or_drawings(monkeypatch, t
     assert json.loads(UnitPaths(unit).source.read_text(encoding="utf-8"))["acquisition"] == "embedded"
 
 
+def test_local_unrolls_a_rolling_track(monkeypatch, tmp_path):
+    src = make_tone(tmp_path / "课程 资料")
+    unit = tmp_path / "课程 资料" / "第1周"
+    monkeypatch.setattr(local, "media_streams", lambda path: [
+        Stream(0, "audio", "pcm_s16le", None, False),
+        Stream(1, "subtitle", "webvtt", None, False),
+    ])
+    record_vtt(monkeypatch, {
+        1: "WEBVTT\n\n"
+           "00:00:00.000 --> 00:00:00.800\nhello and welcome\n\n"
+           "00:00:00.800 --> 00:00:01.400\nhello and welcome\ntoday we study graphs\n\n"
+           "00:00:01.400 --> 00:00:02.000\ntoday we study graphs\nfirst the shortest path\n",
+    })
+    fake = install_fake_asr(monkeypatch)
+    assert acquire_local(src, unit, Profile(), False).ok
+    assert fake.calls == []
+    segments = Transcript.from_json(UnitPaths(unit).transcript).segments
+    assert [s.text for s in segments] == ["hello and welcome", "today we study graphs", "first the shortest path"]
+
+
 _ASS_CHECK = """
 from tutor_any_lecture.acquire.local import _clean_ass
 from tutor_any_lecture.transcript import Segment

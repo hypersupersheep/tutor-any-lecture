@@ -13,8 +13,7 @@ from tutor_any_lecture.acquire.importer import import_transcript
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.slides import extract_pdf
 from tutor_any_lecture.source import SourceInfo, sha256_file
-from tutor_any_lecture.transcript import AcquireError
-from tutor_any_lecture.transcript import Transcript
+from tutor_any_lecture.transcript import AcquireError, Segment, Transcript, parse_vtt
 from tutor_any_lecture.unit import UnitPaths
 
 
@@ -378,3 +377,90 @@ def test_cli_import_json_messages(tmp_path, capsys):
         "status": "error", "message": f"extract.json holds no Whisper segments: {IMPORT_ACCEPTS}",
     }
     assert not UnitPaths(unit).transcript.exists()
+
+
+# ---- Rolling captions ------------------------------------------------------------
+
+# YouTube automatic-caption shape: a single-space payload line, <c> and
+# timestamp tags, 10 ms filler cues, two-line rolling cues. Built from a list
+# so the single-space lines survive editors.
+YT_AUTO_VTT = "\n".join([
+    "WEBVTT",
+    "Kind: captions",
+    "Language: en",
+    "",
+    "00:00:00.160 --> 00:00:02.389 align:start position:0%",
+    " ",
+    "hello<00:00:00.480><c> and</c><00:00:00.960><c> welcome</c><00:00:01.440><c> back</c>",
+    "",
+    "00:00:02.389 --> 00:00:02.399 align:start position:0%",
+    "hello and welcome back",
+    " ",
+    "",
+    "00:00:02.399 --> 00:00:04.710 align:start position:0%",
+    "hello and welcome back",
+    "today<00:00:02.880><c> we</c><00:00:03.360><c> study</c><00:00:03.840><c> graphs</c>",
+    "",
+    "00:00:04.710 --> 00:00:04.720 align:start position:0%",
+    "today we study graphs",
+    " ",
+    "",
+    "00:00:04.720 --> 00:00:07.000 align:start position:0%",
+    "today we study graphs",
+    "first<00:00:05.200><c> the</c><00:00:05.680><c> shortest</c><00:00:06.160><c> path</c>",
+    "",
+    "00:00:07.000 --> 00:00:07.010 align:start position:0%",
+    "first the shortest path",
+    " ",
+    "",
+])
+
+
+def texts_of(tmp_path, name, content, **options):
+    """Local helper: the texts of ``content``, imported as the file ``name``."""
+    file = tmp_path / name
+    file.write_text(content, encoding="utf-8", newline="\n")
+    import_transcript(file, tmp_path / "unit", None, True, **options)
+    return [s.text for s in Transcript.from_json(UnitPaths(tmp_path / "unit").transcript).segments]
+
+
+def as_srt(segments):
+    """Local helper: ``segments`` written as an SRT file."""
+    def at(seconds):
+        ms = round(seconds * 1000)
+        return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+    return "\n".join(f"{n}\n{at(s.start)} --> {at(s.end)}\n{s.text}\n" for n, s in enumerate(segments, 1))
+
+
+@pytest.mark.parametrize("name, content", [
+    ("captions.vtt", YT_AUTO_VTT),
+    ("captions.srt", as_srt(parse_vtt(YT_AUTO_VTT))),
+    ("vtt.txt", YT_AUTO_VTT),
+    ("srt.txt", as_srt(parse_vtt(YT_AUTO_VTT))),
+])
+def test_rolling_captions_are_unrolled_on_import(tmp_path, name, content):
+    assert texts_of(tmp_path, name, content) == [
+        "hello and welcome back", "today we study graphs", "first the shortest path",
+    ]
+
+
+def srt_of(*texts):
+    """Local helper: an SRT file with one cue of 3 s for each text."""
+    return as_srt([Segment(3.0 * i, 3.0 * i + 3, text) for i, text in enumerate(texts)])
+
+
+def test_a_plain_srt_keeps_its_repeats(tmp_path):
+    texts = ["we go on", "we go on", "on the slide", "the end"]
+    assert texts_of(tmp_path, "captions.srt", srt_of(*texts)) == texts
+
+
+def test_a_loop_of_equal_cues_stays_and_is_unhealthy(tmp_path):
+    texts = ["Thank you."] * 9
+    assert texts_of(tmp_path, "captions.srt", srt_of(*texts)) == texts
+    assert SourceInfo.read(UnitPaths(tmp_path / "unit").source).health["loop"] is True
+
+
+def test_rolling_whisper_json_is_left_alone(tmp_path):
+    segments = [{"start": s.start, "end": s.end, "text": s.text} for s in parse_vtt(YT_AUTO_VTT)]
+    assert len(texts_of(tmp_path, "whisper.json", json.dumps(segments))) == 6

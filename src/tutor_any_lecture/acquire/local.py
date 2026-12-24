@@ -18,6 +18,7 @@ from tutor_any_lecture import __version__, asr, slides
 
 from ..ffmpeg import TEXT_SUBTITLE_CODECS, extract_audio, media_duration, media_streams, subtitle_vtt
 from ..profile import Profile
+from ..rolling import is_rolling, unroll
 from ..source import SourceInfo, sha256_file, slide_digests
 from ..transcript import NO_SPEECH, AcquireError, EmptyTranscript, Health, Segment, Transcript, health, parse_vtt
 from ..unit import UnitPaths, refuse_overwrite
@@ -204,6 +205,8 @@ def _embedded_track_into_unit(file: Path, duration: float | None, unit: Path) ->
         segments = parse_vtt(text)
         if stream.codec in ("ass", "ssa"):
             segments = _clean_ass(segments)
+        if is_rolling(segments):
+            segments = unroll(segments)
         if not segments:
             continue
         h = health(segments, duration)
