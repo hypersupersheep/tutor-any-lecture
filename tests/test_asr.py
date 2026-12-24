@@ -554,6 +554,54 @@ def test_fetch_model_turns_telemetry_off_before_the_library(monkeypatch, tmp_pat
     assert seen and all(call == ("huggingface_hub", "1") for call in seen)
 
 
+# Stands in for ctranslate2, which loads huggingface_hub: that library reads both variables
+# once, at its import, so what they are at this moment is what the download uses.
+CTRANSLATE2 = """
+import os
+
+at_import = (os.environ.get("HF_HUB_DISABLE_TELEMETRY"), os.environ.get("HF_ENDPOINT"))
+
+
+def get_cuda_device_count():
+    return 0
+"""
+
+
+@pytest.mark.parametrize("endpoint, cleaned", [
+    (" https://mirror.example/ ", "https://mirror.example"),
+    (" ", "https://huggingface.co"),
+    (None, None),
+])
+@pytest.mark.parametrize("through", ["resolve_backend", "transcribe"])
+def test_the_library_is_set_up_before_the_device_is_asked_for(
+    monkeypatch, tmp_path, capsys, through, endpoint, cleaned
+):
+    hub = install_hub(monkeypatch, tmp_path / "snapshot")
+    (tmp_path / "ctranslate2.py").write_text(CTRANSLATE2, encoding="utf-8", newline="\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    # Set, then deleted: afterwards monkeypatch takes away what the code under test left.
+    monkeypatch.setitem(sys.modules, "ctranslate2", None)
+    monkeypatch.delitem(sys.modules, "ctranslate2")
+    monkeypatch.setenv("HF_HUB_DISABLE_TELEMETRY", "0")
+    monkeypatch.delenv("HF_HUB_DISABLE_TELEMETRY")
+    if endpoint is not None:
+        monkeypatch.setenv("HF_ENDPOINT", endpoint)
+    monkeypatch.setattr(asr, "_installed", lambda module: True)
+    if through == "resolve_backend":
+        backend, model = asr.resolve_backend("faster")
+        assert (backend, model) == ("faster", "small")
+        asr.fetch_model(backend, model)
+    else:
+        reply = ("ok", Transcript([Segment(0.0, 1.0, "x")], "en"))
+        monkeypatch.setattr(asr, "_run_child", lambda *args: reply)
+        # A named model: the device is then asked for by transcribe itself.
+        transcribe(Path("unused.wav"), None, "", budget_minutes=1, backend="faster", model="small")
+    assert sys.modules["ctranslate2"].at_import == ("1", cleaned)
+    assert hub.downloads == ["small"]
+    # The line names the server that the library read.
+    assert capsys.readouterr().err.splitlines()[0].endswith(f"from {cleaned or 'https://huggingface.co'}")
+
+
 def test_fetch_model_has_nothing_to_do(monkeypatch, tmp_path, capsys):
     hub = install_hub(monkeypatch, tmp_path / "snapshot")
     own = tmp_path / "课程 资料" / "own model"

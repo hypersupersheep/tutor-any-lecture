@@ -209,6 +209,7 @@ def select_model(backend: str) -> str:
 
 
 def resolve_backend(backend: str | None = None, model: str | None = None) -> tuple[str, str | None]:
+    _prepare_model_library()  # first: choosing the device imports ctranslate2
     name = select_backend() if backend is None else backend
     if name not in BACKENDS:
         raise BackendMissing(f"unknown ASR backend {name!r}; choose one of: {', '.join(sorted(BACKENDS))}")
@@ -285,6 +286,18 @@ def _model_server() -> str:
     return os.environ.get("HF_ENDPOINT", "").strip().rstrip("/") or _MODEL_SERVER
 
 
+def _prepare_model_library() -> None:
+    """Turn huggingface_hub's telemetry off and clean HF_ENDPOINT, before anything imports it.
+
+    The library reads both variables once, at its import, and ctranslate2 and faster_whisper
+    import it too. It takes HF_ENDPOINT as it stands: spaces or an empty value would send it
+    to another address than the one ``_model_server`` names.
+    """
+    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+    if "HF_ENDPOINT" in os.environ:
+        os.environ["HF_ENDPOINT"] = _model_server()
+
+
 def _is_unknown_model(error: Exception) -> bool:
     # A bare ValueError is faster-whisper's unknown size. Its subclasses are not taken for one:
     # in some versions the library's connection error is a ValueError as well.
@@ -316,13 +329,9 @@ def fetch_model(backend: str, model: str | None) -> None:
     computer and a model that is cached. Raises ``ModelUnavailable`` when the model cannot be
     fetched and ``AcquireError`` when the server knows no model of that name.
     """
+    _prepare_model_library()
     if backend not in CACHE_LOOKUP or model is None or os.path.isdir(model):
         return
-    # The library reads both once, at its import, and HF_ENDPOINT as it stands: spaces and
-    # an empty value would send it to another address than the one named here.
-    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
-    if "HF_ENDPOINT" in os.environ:
-        os.environ["HF_ENDPOINT"] = _model_server()
     # The command's stdout carries one JSON object; whatever the library prints goes to stderr.
     with contextlib.redirect_stdout(sys.stderr):
         try:
@@ -462,7 +471,7 @@ def transcribe(
     ``faster`` backend is retried once on the CPU, within the same budget. The result records
     the device that produced it.
     """
-    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+    _prepare_model_library()
     name, model = resolve_backend(backend, model)
     fn = BACKENDS[name]
     lang = primary_subtag(language)
