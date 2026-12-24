@@ -434,6 +434,8 @@ def test_legend_names_the_kinds_that_occur(tmp_path, capsys):
     assert [e["text"] for e in legend_of(unit) if e["type"] == "text"] == english
     write_plan(unit, "zh")
     assert [e["text"] for e in legend_of(unit) if e["type"] == "text"] == ["定义", "例子"]
+    write_plan(unit, "de")
+    assert [e["text"] for e in legend_of(unit) if e["type"] == "text"] == ["Definition", "Beispiel"]
     write_plan(unit, "ja")
     assert [e["text"] for e in legend_of(unit) if e["type"] == "text"] == english
     (unit / "plan.json").unlink()
@@ -471,6 +473,7 @@ def test_legend_names_every_kind_once():
 
     assert names("en") == ["definition", "theorem or result", "method", "example", "pitfall"]
     assert names("zh") == ["定义", "定理或结论", "方法", "例子", "易错点"]
+    assert names("pt-BR") == ["definição", "teorema ou resultado", "método", "exemplo", "erro comum"]
     shapes = [e for e in legend(build_scene(m)) if e["type"] != "text"]
     assert [style(e) for e in shapes] == list(KIND_STYLES.values())
 

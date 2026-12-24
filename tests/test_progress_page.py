@@ -1,9 +1,7 @@
 import json
 import re
-import string
 import xml.etree.ElementTree as ET
 from datetime import date
-from importlib import resources
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +11,7 @@ from tutor_any_lecture.cli import main
 from tutor_any_lecture.palette import load_palette
 from tutor_any_lecture.progress import Attempt, log_attempt, page_language, render_progress
 from tutor_any_lecture.unit import find_unit
+from tutor_any_lecture.words import languages, words
 
 # ---- local helpers ---------------------------------------------------------
 
@@ -80,32 +79,6 @@ def render_lines(ws, today, **kw):
     return render_progress("C", ws, today, **kw).read_text(encoding="utf-8").splitlines()
 
 
-def tables():
-    text = resources.files("tutor_any_lecture").joinpath("data", "progress_strings.json").read_text(encoding="utf-8")
-    return json.loads(text)
-
-
-def fields(template):
-    return {name for _, name, _, _ in string.Formatter().parse(template) if name is not None}
-
-
-# ---- L1 --------------------------------------------------------------------
-
-
-def test_tables_have_the_same_keys_and_placeholders():
-    t = tables()
-    assert set(t) == {"en", "zh"}
-    assert set(t["en"]) == set(t["zh"])
-    for key in t["en"]:
-        assert fields(t["en"][key]) == fields(t["zh"][key]), key
-
-
-def test_chinese_strings_hold_no_english():
-    for key, value in tables()["zh"].items():
-        bare = re.sub(r"\{[^{}]*\}", "", value)
-        assert not re.search(r"[A-Za-z]", bare), key
-
-
 # ---- L2 --------------------------------------------------------------------
 
 
@@ -115,6 +88,7 @@ def test_lang_flag_wins_and_is_normalised():
     assert page_language("zh", att, plans) == ("zh", None)
     assert page_language("ZH-cn", att, plans) == ("zh", None)
     assert page_language("en_GB", att, plans) == ("en", None)
+    assert page_language("es-MX", att, plans) == ("es", None)
 
 
 def test_unknown_language_falls_back_once():
@@ -167,16 +141,16 @@ def test_chinese_page_has_no_english(tmp_path):
     lines = page.splitlines()
     assert lines[0] == "# 学习进度 — 课程"
     assert "已答 1/2" in page
-    partial_note = tables()["zh"]["partial_note"]
+    partial_note = words("progress", "zh")["partial_note"]
     assert partial_note in lines
     assert any(line.startswith("- 第1周") and line.endswith("，已答 1/2") for line in lines)
     shown = [line for line in lines if not line.startswith("![")]
     assert [line for line in shown if re.search(r"[A-Za-z]", line)] == []
     root = svg_root(page_path.with_suffix(".svg"))
-    words = [el.text or "" for el in root.iter() if el.tag in (f"{SVG}text", f"{SVG}title")]
-    words += [child.tail or "" for el in root.iter() for child in el if el.tag == f"{SVG}text"]
-    assert len(words) > 10
-    assert [w for w in words if re.search(r"[A-Za-z]", w)] == []
+    shown = [el.text or "" for el in root.iter() if el.tag in (f"{SVG}text", f"{SVG}title")]
+    shown += [child.tail or "" for el in root.iter() for child in el if el.tag == f"{SVG}text"]
+    assert len(shown) > 10
+    assert [w for w in shown if re.search(r"[A-Za-z]", w)] == []
 
 
 # ---- N1 --------------------------------------------------------------------
@@ -317,6 +291,34 @@ def test_chinese_sentence(tmp_path):
     write_attempts(tmp_path)
     lines = render_lines(tmp_path, date(2026, 11, 27), lang="zh")
     assert lines[2] == "共 1 节课：读讲解前平均 20 分，读完后 90 分，标准化增益 88%；一周后保持了课后分数的 78%。"
+
+
+@pytest.mark.parametrize("lang, gain, averages", [
+    ("es", "En 2 unidades: tu puntuación pasó de 25 antes de leer los apuntes a 100 después, una ganancia normalizada de "
+           "100% (datos de 1 de las 2 unidades); una semana después conservabas el 50% de tu puntuación del test "
+           "posterior (datos de 1 de las 2 unidades).",
+     "En 1 unidad: tu media en el test previo es de 100; tu media en el test posterior es de 100."),
+    ("fr", "Sur 2 unités\u00a0: votre score est passé de 25 avant la lecture des notes à 100 après, soit un gain normalisé de "
+           "100% (pour 1 des 2 unités); une semaine plus tard, vous aviez conservé 50% de votre score au post-test "
+           "(pour 1 des 2 unités).",
+     "Sur 1 unité\u00a0: votre moyenne au prétest est de 100; votre moyenne au post-test est de 100."),
+    ("de", "Dein Stand in 2 Einheiten: vor dem Lesen 25, danach 100, ein normierter Zuwachs von 100% (aus 1 von 2 "
+           "Einheiten); nach einer Woche noch 50% deines Ergebnisses im Nachtest (aus 1 von 2 Einheiten).",
+     "Dein Stand in 1 Einheit: im Vortest durchschnittlich 100; im Nachtest durchschnittlich 100."),
+    ("pt", "Em 2 unidades: sua nota passou de 25 antes de ler as anotações para 100 depois, um ganho normalizado de 100% "
+           "(dados de 1 das 2 unidades); uma semana depois, você ainda mantinha 50% da sua nota do pós-teste "
+           "(dados de 1 das 2 unidades).",
+     "Em 1 unidade: sua média no pré-teste é 100; sua média no pós-teste é 100."),
+    ("it", "In 2 unità: il tuo punteggio è passato da 25 prima di leggere gli appunti a 100 dopo, un guadagno normalizzato "
+           "di 100% (1 unità su 2); una settimana dopo conservavi una quota del tuo punteggio nel post-test pari a 50% "
+           "(1 unità su 2).",
+     "In 1 unità: la tua media nel pre-test è 100; la tua media nel post-test è 100."),
+])
+def test_the_sentence_in_the_other_languages(tmp_path, lang, gain, averages):
+    write_attempts(tmp_path / "a", mk(unit="u1", pre=[0.5, 0], post=[1, 1], d7=[1, 0]) + mk(unit="u2", pre=[0]))
+    assert render_lines(tmp_path / "a", date(2026, 11, 27), lang=lang)[2] == gain
+    write_attempts(tmp_path / "b", mk(unit="u1", pre=[1], post=[1]))
+    assert render_lines(tmp_path / "b", date(2026, 11, 20), lang=lang)[2] == averages
 
 
 # ---- Y1 --------------------------------------------------------------------
@@ -568,3 +570,17 @@ def test_documents_name_the_language_flag_and_the_chart():
     assert "<course>.svg` (a # or % of the course's name as ＃ or ％)" in quizzing
     (writes,) = [line for line in commands.splitlines() if line.startswith("**Commands that write a file**")]
     assert "`progress render`, the page and its chart, with `lang`" in writes
+
+
+NAMES = {"en": "English", "zh": "Chinese", "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese", "it": "Italian"}
+
+
+def test_documents_name_the_languages_that_have_words():
+    assert set(NAMES) == set(languages())
+    teaching = (SKILL_DIR / "references" / "teaching.md").read_text(encoding="utf-8")
+    quizzing = (SKILL_DIR / "references" / "quizzing.md").read_text(encoding="utf-8")
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    listed = list(NAMES.values())
+    assert f"{', '.join(listed[:-1])} and {listed[-1]} have page text" in quizzing
+    assert f"when the tool has its words ({', '.join(listed)})" in teaching
+    assert f"your note language ({', '.join(listed[:-1])} or {listed[-1]})" in changelog

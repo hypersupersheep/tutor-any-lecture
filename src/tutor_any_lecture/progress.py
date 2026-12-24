@@ -9,8 +9,6 @@ import sys
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from functools import lru_cache
-from importlib import resources
 from pathlib import Path
 
 from . import items as itembank
@@ -19,6 +17,7 @@ from .plan import load_plan, safe_name
 from .progress_svg import ChartRow, write_chart
 from .textstats import INLINE_CODE_RE, INLINE_MATH_RE, hide_escaped_dollars
 from .unit import UnitPaths, find_unit
+from .words import DEFAULT_LANGUAGE, language, words
 
 PHASES = ("pre", "post", "d1", "d7", "d21", "practice")
 SCORES = (0, 0.5, 1)
@@ -33,8 +32,6 @@ REVIEWS = (("d1", 1, True), ("d7", 7, False), ("d21", 21, True))
 D21_LAPSE_DAYS = 14
 # The order of entries due on the same day: the post quiz first, then the reviews.
 DUE_ORDER = {"post": 0, **{phase: n for n, (phase, _, _) in enumerate(REVIEWS, start=1)}}
-# The page's language when neither the flag nor a unit's plan names one with a table.
-DEFAULT_LANGUAGE = "en"
 # How much of an item's prompt (and of the learner's answer) the confident-but-wrong list shows.
 PROMPT_SHOWN = 60
 
@@ -577,18 +574,11 @@ def confident_but_wrong(attempts) -> list[Attempt]:
 # ---- the page ----------------------------------------------------------------
 
 
-@lru_cache(maxsize=None)
-def _tables() -> dict[str, dict[str, str]]:
-    """The page's fixed text by language, from data/progress_strings.json."""
-    text = resources.files("tutor_any_lecture").joinpath("data", "progress_strings.json").read_text(encoding="utf-8")
-    return json.loads(text)
-
-
 class _Text:
     """The page's fixed text in one language; a key ending .one or .other is a plural pair."""
 
     def __init__(self, lang: str) -> None:
-        self._table = _tables()[lang]
+        self._table = words("progress", lang)
 
     def __call__(self, key: str, **values) -> str:
         return self._table[key].format(**values)
@@ -598,11 +588,6 @@ class _Text:
 
     def phase(self, phase: str) -> str:
         return self(f"phase.{phase}")
-
-
-def _language_key(code: str) -> str:
-    """``ZH-cn`` -> ``zh``, ``en_GB`` -> ``en``: stripped, lowercased, the part before the first - or _."""
-    return code.strip().lower().replace("_", "-").split("-")[0]
 
 
 def page_language(lang: str | None, attempts, plans) -> tuple[str, str | None]:
@@ -618,8 +603,8 @@ def page_language(lang: str | None, attempts, plans) -> tuple[str, str | None]:
         lang = next((plans[u].note_language for u in reversed(units) if u in plans), None)
         if lang is None:
             return DEFAULT_LANGUAGE, None
-    key = _language_key(lang)
-    if key in _tables():
+    key = language(lang)
+    if key is not None:
         return key, None
     return DEFAULT_LANGUAGE, f"no progress page text for language '{lang}'; the page is in English"
 

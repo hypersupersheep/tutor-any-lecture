@@ -5,7 +5,7 @@ and the arrows stand: a tree beside the main line. The same map gives the same f
 
 The five kinds differ by shape, stroke width and dash, never by hue; a node with
 ``key: true`` gets the palette's highlight fill. A legend below the drawing names the
-kinds that occur in it, in Chinese when the unit's plan.json has ``note_language`` zh.
+kinds that occur in it, in the ``note_language`` of the unit's plan.json (``words``).
 Every colour comes from ``load_palette()``, called on each render.
 
 The PNG is that same scene drawn by the Excalidraw library in the learner's browser
@@ -27,6 +27,7 @@ from .maplayout import GAP, LINE_HEIGHT, Text, layout
 from .palette import load_palette
 from .plan import load_plan
 from .unit import UnitPaths
+from .words import DEFAULT_LANGUAGE, words
 
 LEGEND_SIZE = 16
 LEGEND_GAP = 90  # between the lowest box or arrow and the legend
@@ -42,12 +43,6 @@ STYLES = {
     "pitfall": ("rectangle", 2, "dashed", None),
 }
 KEY_STYLE = ("rectangle", 2, "solid", None)
-LEGEND_NAMES = {
-    "en": {"definition": "definition", "theorem": "theorem or result", "method": "method",
-           "example": "example", "pitfall": "pitfall", "key": "key idea"},
-    "zh": {"definition": "定义", "theorem": "定理或结论", "method": "方法",
-           "example": "例子", "pitfall": "易错点", "key": "重点"},
-}
 
 # The header and warning the Obsidian Excalidraw plugin writes into a drawing it saves.
 OBSIDIAN_WARNING = (
@@ -124,7 +119,7 @@ def _text_element(element_id: str, text: Text, x, y, ink: str, container: str | 
 
 
 def build_scene(m: dict, view_id: str | None = None, language: str = "en") -> dict:
-    """The Excalidraw scene of the map, or of one view; ``language`` "zh" names the legend in Chinese.
+    """The Excalidraw scene of the map, or of one view; the legend is in ``language``.
 
     Expects a map that passes ``validate_map``. Raises UnknownView for an unknown ``view_id``.
     """
@@ -171,7 +166,7 @@ def build_scene(m: dict, view_id: str | None = None, language: str = "en") -> di
         for end in ("from", "to"):  # two shapes: an edge from a node to itself is not drawn
             shape_of[edge[end]]["boundElements"].append({"type": "arrow", "id": arrow_id})
 
-    names = LEGEND_NAMES["zh" if language == "zh" else "en"]
+    names = words("legend", language)
     kinds = {box.node["type"] for box in drawn.boxes}
     items = [(STYLES[kind], "transparent", names[kind]) for kind in NODE_TYPES if kind in kinds]
     if any(box.node.get("key") is True for box in drawn.boxes):
@@ -279,14 +274,14 @@ def obsidian_md(scene: dict) -> str:
 
 
 def legend_language(unit: Path) -> str:
-    """"zh" when the unit's plan.json has note_language zh, else "en"; a missing plan.json means "en".
+    """The note_language of the unit's plan.json, English when there is no plan.json.
 
     A malformed plan.json raises what ``load_plan`` raises.
     """
     path = UnitPaths(unit).plan
     if not path.exists():
-        return "en"
-    return "zh" if load_plan(path).note_language == "zh" else "en"
+        return DEFAULT_LANGUAGE
+    return load_plan(path).note_language
 
 
 def render_map(unit: Path, view_id: str | None = None, obsidian: bool = False,

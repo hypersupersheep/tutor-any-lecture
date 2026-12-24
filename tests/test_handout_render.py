@@ -349,6 +349,24 @@ def test_a_problem_after_measuring_means_no_pdf(unit, passes, capsys):
     assert (unit / "handout.pdf").read_bytes() == b"written on" and pdfs(unit) == ["handout.pdf"]
 
 
+NO_WORDS = "the words the tool adds are in English: there are none for 'sv' yet\n"
+
+
+@pytest.mark.parametrize("tag, line", [("sv", NO_WORDS), ("sv-FI", NO_WORDS.replace("sv", "sv-FI")), ("es", ""), ("zh-Hant", "")])
+def test_a_language_without_words_is_said(unit, passes, capsys, tag, line):
+    write_handout(unit, f"@lang {tag}\n{CLEAN}")
+    assert render(unit) == 0
+    captured = capsys.readouterr()
+    assert captured.err == line
+    assert json.loads(captured.out)["warnings"] == 0
+
+
+def test_an_invalid_handout_says_nothing_of_its_words(unit, passes, capsys):
+    write_handout(unit, f"@lang sv\n{CLEAN}text\n")
+    assert render(unit) == 1
+    assert "the words the tool adds" not in capsys.readouterr().err
+
+
 def test_warnings_do_not_stop_the_render(unit, passes, capsys):
     write_handout(unit, CLEAN + LONG_NOTE)
     assert render(unit) == 0

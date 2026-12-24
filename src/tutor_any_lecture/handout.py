@@ -189,7 +189,7 @@ class Handout:
 
     @property
     def chinese(self) -> bool:
-        """Whether the words that the pages add (Definition, Proof) are Chinese."""
+        """Whether the pages have the fonts and the line breaks of Chinese."""
         return self.lang.lower().startswith("zh")
 
     def blocks(self) -> list[Block]:

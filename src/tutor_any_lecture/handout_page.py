@@ -23,6 +23,7 @@ from .handout import (Block, Code, Display, Figure, Handout, Item, MapSection, P
                       Table, Text)
 from .markup import FORMULA_RE, Node, code_points
 from .sheet import FONTS, KATEX_CSS, KATEX_JS, RED_PEN, SHEET_ASSETS
+from .words import words
 
 # ---- the fonts --------------------------------------------------------------------------
 
@@ -197,16 +198,6 @@ def _figure_svg(file: Path, prefix: str) -> str:
 
 # ---- the pages --------------------------------------------------------------------------
 
-_WORDS = {
-    "en": {"definition": "Definition", "theorem": "Theorem", "method": "Method", "example": "Example",
-           "pitfall": "Pitfall", "of": "of {}", "algorithm": "Algorithm", "proof": "Proof", "solution": "Solution",
-           "key": "Key", "exam": "Exam", "note": "Note", "page": "p.\u00a0{}", "slides": "slides", "slide": "slide",
-           "source comma": ", ", "colon": ": "},
-    "zh": {"definition": "定义", "theorem": "定理", "method": "方法", "example": "例题",
-           "pitfall": "易错", "of": "（{}）", "algorithm": "算法", "proof": "证明", "solution": "解",
-           "key": "要点", "exam": "考点", "note": "注意", "page": "第 {} 页", "slides": "课件", "slide": "课件",
-           "source comma": "，", "colon": "："},
-}
 _TAGS = {"term": "em", "strong": "b", "hl": "mark"}
 _GLUED = ",.;:!?)’”，。；：）"  # never starts a line: it stays with the formula before it
 _QUOTES_RE = re.compile("[‘’“”]+")
@@ -274,7 +265,7 @@ class _Writer:
 
     def __init__(self, doc: Handout, m: dict | None, unit: Path) -> None:
         self.doc, self.map, self.unit = doc, m, unit
-        self.words = _WORDS["zh" if doc.chinese else "en"]
+        self.words = words("handout", doc.lang)
         self.maps = _map_sections(doc, m)
         self.places = {name: (number, item) for number, page in enumerate(doc.pages, len(self.maps) + 1)
                        for item in page.items if isinstance(item, Block) for name in item.ids}  # id -> page and block
@@ -593,7 +584,7 @@ def build_html(doc: Handout, m: dict | None, unit: Path, theme: str, assets: dic
     needed = faces(theme, pages.html, doc.lang, pages.pen)
     parts = {
         "__LANG__": html.escape(doc.lang),
-        "__TITLE__": _running_title(doc, _WORDS["zh" if doc.chinese else "en"]["colon"]),
+        "__TITLE__": _running_title(doc, words("handout", doc.lang)["colon"]),
         "__KATEX_CSS__": _uri(assets[KATEX_CSS]),
         "__KATEX_JS__": _uri(assets[KATEX_JS]),
         "__FACES__": "\n".join(_face_rule(face, assets[face.file]) for face in needed),

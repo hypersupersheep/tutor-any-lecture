@@ -24,6 +24,7 @@ from .markup import DISPLAY_RE, FORMULA_RE, LINK_RE, Mark, Node, code_points, co
 from .palette import load_palette
 from .plan import load_plan, read_text
 from .unit import UnitPaths
+from .words import words
 
 SHEET = "review-sheet.md"
 BROWSER_TIMEOUT_S = 120  # for each pass; a page that fails says so long before
@@ -405,7 +406,7 @@ def _uri(path: Path) -> str:
 
 
 def _answers_heading(lang: str) -> str:
-    return "答案" if lang.lower().startswith("zh") else "Answers"
+    return words("sheet", lang)["answers"]
 
 
 def build_html(text: str, *, cloze: bool, palette: dict[str, str], assets: dict[str, Path],

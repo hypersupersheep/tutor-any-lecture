@@ -345,7 +345,8 @@ def test_plain_sheet_shows_answers_unmarked(build):
     assert '<span class="blank"' not in page and '<div class="answers">' not in page
 
 
-@pytest.mark.parametrize("lang, heading", [("zh-CN", "答案"), ("ZH", "答案"), ("en", "Answers"), ("ja", "Answers")])
+@pytest.mark.parametrize("lang, heading", [("zh-CN", "答案"), ("ZH", "答案"), ("en", "Answers"), ("ja", "Answers"),
+                                           ("fr-CA", "Réponses")])
 def test_answers_heading_follows_the_note_language(build, lang, heading):
     page, _ = build("[[x]]", cloze=True, lang=lang)
     assert f'<div class="answers">\n<div class="row h2">{heading}</div>' in page
@@ -585,7 +586,7 @@ def test_cloze_render_writes_the_cloze_pdf(unit, passes, capsys):
     assert '<div class="answers">' in passes.calls[0][1]
 
 
-@pytest.mark.parametrize("language, heading", [("zh", "答案"), ("en", "Answers"), (None, "Answers")])
+@pytest.mark.parametrize("language, heading", [("zh", "答案"), ("en", "Answers"), ("de", "Lösungen"), (None, "Answers")])
 def test_render_takes_the_language_from_the_plan(unit, passes, language, heading):
     if language:
         plan = json.loads(fx("units", "ok", "plan.json").read_text(encoding="utf-8"))

@@ -296,6 +296,24 @@ def test_a_chinese_handout_uses_chinese_words():
     assert 'class="cq' not in pages_of(CHINESE.replace("@lang zh", "@lang en")).html
 
 
+@pytest.mark.parametrize("lang, printed", [
+    ("es-MX", ["Definición", "Demostración", "Teorema 1, pág.\u00a01", "(diapositiva 3)", "diapositivas 3–9, 04:10",
+               "Lección 1: Crecimiento"]),
+    ("fr", ["Définition", "Démonstration", "Teorema 1, p.\u00a01", "(diapo 3)", "diapos 3–9, 04:10",
+            "Lección 1\u00a0: Crecimiento"]),
+    ("sv", ["Definition", "Proof", "Teorema 1, p.\u00a01", "(slide 3)", "slides 3–9, 04:10", "Lección 1: Crecimiento"]),
+])
+def test_a_handout_uses_the_words_of_its_language(lang, printed):
+    page = page_of(f"@lang {lang}\n@label Lección 1\n# Crecimiento (slides 1-3)\n## Una página (slides 3-9, 04:10)\n"
+                   "::: theorem Teorema 1 | Crece {#b}\nx\n:::\n::: proof\nx\n:::\n"
+                   "::: definition Conjunto\nVéase [Teorema 1](#b) (slide 3).\n:::\n")
+    definition, proof, link, cited, source, title = printed
+    for fragment in (f'<span class="kind">{definition}</span>', f'<span class="kind">{proof}</span>', f">{link}</a>",
+                     f'<span class="ref">{cited}</span>', f'<span class="src">{source}</span>', f"<title>{title}</title>",
+                     f'<div class="foot"><span>{title}</span>'):
+        assert fragment in page
+
+
 MAP = {
     "nodes": [{"id": "a", "label": "Set", "type": "definition", "order": 1},
               {"id": "b", "label": "It grows", "type": "theorem", "order": 2},
@@ -405,6 +423,8 @@ x
             "f": "Algorithm", "g": "Claim 1"}),
     ("zh", {"a": "Claim 1", "b": "定义", "c": "例题||（Claim 1）", "d": "易错", "e": "方法", "f": "算法",
             "g": "Claim 1"}),
+    ("fr", {"a": "Claim 1", "b": "Définition", "c": "Exemple||(Claim 1)", "d": "Piège", "e": "Méthode",
+            "f": "Algorithme", "g": "Claim 1"}),
 ])
 def test_the_top_line_names_the_block(lang, words):
     types = {"a": "example", "b": "example", "c": "theorem", "d": "pitfall", "e": "method", "f": "theorem", "g": "definition"}

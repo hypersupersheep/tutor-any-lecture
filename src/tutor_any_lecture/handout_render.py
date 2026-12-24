@@ -29,6 +29,7 @@ from .plan import read_text
 from .profile import load_profile
 from .sheet import BROWSER_TIMEOUT_S
 from .unit import UnitPaths
+from .words import language
 
 _STATUS_RE = re.compile(r'<div id="status">(.*?)</div>', re.DOTALL)
 _DONE_RE = re.compile(r"done pages=[0-9]+ problems=[0-9]+")  # applied with fullmatch
@@ -221,6 +222,8 @@ def render_handout(unit: Path, theme: str | None, force: bool, results: list[Che
     theme = theme or load_profile().handout_theme
     text = read_text(paths.handout, HANDOUT)
     doc, _ = read_handout(text)
+    if language(doc.lang) is None:
+        print(f"the words the tool adds are in English: there are none for '{doc.lang}' yet", file=sys.stderr)
     m = load_map(paths.map) if paths.map.exists() else None
     page = _build(doc, m, paths.root, theme)
     with headless.temp_folder() as work:
