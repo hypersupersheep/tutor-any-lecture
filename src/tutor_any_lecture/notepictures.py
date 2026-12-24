@@ -362,7 +362,7 @@ _ONE_LINE_BLOCK_RE = re.compile(r"#{1,6}(?:[ \t]|$)|```|~~~|(?:-[ \t]*)+$|(?:\*[
 _UNDERLINE_RE = re.compile(r"=+$")
 _HTML_BLOCK_RE = re.compile(
     r"<!--|</?(?:blockquote|details|div|figure|h[1-6]|hr|li|ol|p|pre|summary|table|ul)(?=[\s/>]|$)", re.IGNORECASE)
-_TABLE_RULE_RE = re.compile(r"(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?$")
+TABLE_RULE_RE = re.compile(r"(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?$")
 
 
 def _paragraph_numbers(lines: list[str]) -> list[int]:
@@ -395,7 +395,7 @@ def _paragraph_numbers(lines: list[str]) -> list[int]:
         )
         below = texts[i + 1] if i + 1 < len(texts) else ""
         is_table_head = (
-            _TABLE_RULE_RE.match(below) is not None and text.strip("|").count("|") == below.strip("|").count("|")
+            TABLE_RULE_RE.match(below) is not None and text.strip("|").count("|") == below.strip("|").count("|")
         )
         in_table = is_table_head or in_table and not begins_block
         if not is_open or quotes > depth or begins_block or in_table:

@@ -388,6 +388,14 @@ def test_export_keeps_code_blocks(tmp_path):
     )
 
 
+def test_export_keeps_code_blocks_of_a_list_and_with_fences_inside(tmp_path):
+    back = "- ```py\n  x\n  ```\n````\n```\ny\n```\n````\nDone."
+    assert exported_row(tmp_path, back=back)[1] == (
+        "- <pre><code>  x</code></pre><br><pre><code>```<br>y<br>```</code></pre><br>Done."
+        "<br><small>(slide 1)</small>"
+    )
+
+
 def test_miss_card_citation_appears_once(tmp_path):
     u, ws = unit_with_misses(tmp_path, misses=1)
     path = UnitPaths(u).items

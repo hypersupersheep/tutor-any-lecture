@@ -11,6 +11,7 @@ from tutor_any_lecture.textstats import (
     cjk_runs,
     cjk_script,
     containment,
+    fenced_lines,
     join_lines,
     ngrams,
     units,
@@ -29,6 +30,24 @@ def test_units_cjk_vs_en():
 def test_units_excludes_latex_code_urls():
     # counted words: The, rate, is, 5, at, b
     assert units("The rate $r$ is 5% at https://example.org/a b `x = 1`", "en") == 6
+
+
+@pytest.mark.parametrize("text, fenced", [
+    ("a\n```python\nx\n```\nb", "01110"),
+    ("- ```python\n  x\n  ```\nb", "1110"),
+    ("1. ```\n   x\n   ```\nb", "1110"),
+    ("- 1) ~~~\nx\n~~~\nb", "1110"),
+    ("````\n```\nx\n```\n````\nb", "111110"),
+    ("```\nx\n`````\nb", "1110"),
+    ("~~~\n```\n~~~\nb", "1110"),
+    ("```\nx\n``` text\n```\nb", "11110"),
+    ("```a`b```\nb", "00"),
+    ("-```\nb", "00"),
+    ("a\n```\nx", "011"),
+], ids=["plain", "bullet", "number", "two-marks", "longer-round-shorter", "longer-closes", "tildes-round-backticks",
+        "text-behind-does-not-close", "inline-code", "no-list-mark", "never-closed"])
+def test_the_fence_rule(text, fenced):
+    assert fenced_lines(text.split("\n")) == [c == "1" for c in fenced]
 
 
 def test_ngrams_and_containment():

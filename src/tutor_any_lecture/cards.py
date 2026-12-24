@@ -20,7 +20,15 @@ from .checks import CheckResult
 from .items import find_item, load_items
 from .plan import load_plan, read_json
 from .progress import counting_attempts, load_attempts
-from .textstats import DISPLAY_MATH_RE, INLINE_CODE_RE, INLINE_MATH_RE, char_jaccard, fenced_lines, strip_code
+from .textstats import (
+    DISPLAY_MATH_RE,
+    FENCE_OPEN_RE,
+    INLINE_CODE_RE,
+    INLINE_MATH_RE,
+    char_jaccard,
+    fenced_blocks,
+    strip_code,
+)
 from .unit import UnitPaths
 
 KINDS = ("core", "miss")
@@ -233,32 +241,17 @@ def _field(text: str) -> str:
     outside code, $$…$$ and $…$ become MathJax delimiters; then line breaks and tabs become <br>.
     """
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    fenced = fenced_lines(lines)
     pieces: list[str] = []
-    i = 0
-    while i < len(lines):
-        j = i
-        while j < len(lines) and fenced[j] == fenced[i]:
-            j += 1
-        if not fenced[i]:
-            pieces.append(_prose("\n".join(lines[i:j])))
-        else:
-            # A run of fenced lines may hold several blocks: each opens on a fence line
-            # and closes on the next line that starts with the same fence.
-            block: list[str] = []
-            fence = None
-            for line in lines[i:j]:
-                stripped = line.lstrip()
-                if fence is None:
-                    fence = stripped[:3]
-                elif stripped.startswith(fence):
-                    pieces.append(_code_block(block))
-                    block, fence = [], None
-                else:
-                    block.append(line)
-            if fence is not None:  # never closed: the block runs to the end of the field
-                pieces.append(_code_block(block))
-        i = j
+    done = 0
+    for start, end, closed in fenced_blocks(lines):
+        if done < start:
+            pieces.append(_prose("\n".join(lines[done:start])))
+        mark = lines[start][: FENCE_OPEN_RE.match(lines[start]).start("fence")].strip()  # of the list item it opens in
+        block = _code_block(lines[start + 1 : end - 1 if closed else end])
+        pieces.append(f"{mark} {block}" if mark else block)
+        done = end
+    if done < len(lines):
+        pieces.append(_prose("\n".join(lines[done:])))
     return "\n".join(pieces).replace("\n", "<br>").replace("\t", "<br>")
 
 

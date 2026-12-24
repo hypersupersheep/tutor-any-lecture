@@ -27,7 +27,7 @@ UNSPACED_RANGES = ((0x3001, 0x303F), (0xFF01, 0xFF65))
 WORD_RE = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*")
 ALNUM_RE = re.compile(r"[^\W_]")
 
-_FENCE_OPEN_RE = re.compile(r"^\s*(```|~~~)")
+FENCE_OPEN_RE = re.compile(r"^\s*(?:(?:[-*+]|\d{1,9}[.)])\s+)*(?P<fence>`{3,}(?=[^`]*$)|~{3,})")
 INLINE_CODE_RE = re.compile(r"(`+).+?\1")
 
 DISPLAY_MATH_RE = re.compile(r"\$\$.*?\$\$", re.DOTALL)
@@ -148,25 +148,34 @@ def unsegmented(text: str) -> bool:
     return counted > 0 and other * 2 > counted
 
 
-def fenced_lines(lines: list[str]) -> list[bool]:
-    """For each line, whether it belongs to a fenced code block (its fences included).
+def fenced_blocks(lines: list[str]) -> list[tuple[int, int, bool]]:
+    """(start, end, closed) of each fenced code block: ``lines[start]`` opens it, and ``lines[end - 1]`` closes it
+    when it is closed.
 
-    The one fence rule of the package: a fence opens on a line matching ^\\s*(```|~~~)
-    and closes on the next line that, after its leading whitespace, starts with the same
-    three characters (an indented or longer fence closes it too), or at the end of the text.
+    The one fence rule of the package: a fence opens on a line that holds, behind blanks and list marks, at least
+    three backticks with no backtick after them on the line, or at least three tildes. It closes on the next line
+    that, stripped, consists only of the same character, at least as many as opened it, or at the end of the text.
     """
-    out: list[bool] = []
-    fence: str | None = None
-    for line in lines:
-        if fence is not None:
-            out.append(True)
-            if line.lstrip().startswith(fence):
-                fence = None
-            continue
-        m = _FENCE_OPEN_RE.match(line)
-        if m:
-            fence = m.group(1)
-        out.append(m is not None)
+    out: list[tuple[int, int, bool]] = []
+    start, fence = 0, ""
+    for i, line in enumerate(lines):
+        if fence:
+            text = line.strip()
+            if len(text) >= len(fence) and not text.strip(fence[0]):
+                out.append((start, i + 1, True))
+                fence = ""
+        elif m := FENCE_OPEN_RE.match(line):
+            start, fence = i, m["fence"]
+    if fence:
+        out.append((start, len(lines), False))
+    return out
+
+
+def fenced_lines(lines: list[str]) -> list[bool]:
+    """For each line, whether it belongs to a fenced code block (``fenced_blocks``), its fences included."""
+    out = [False] * len(lines)
+    for start, end, _ in fenced_blocks(lines):
+        out[start:end] = [True] * (end - start)
     return out
 
 
