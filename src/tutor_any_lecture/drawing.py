@@ -4,9 +4,9 @@ The editable file is pure Python: no browser, no network. ``maplayout`` says whe
 and the arrows stand: a tree beside the main line. The same map gives the same file byte for byte.
 
 The five kinds differ by shape, stroke width and dash, never by hue; a node with
-``key: true`` gets the palette's highlight fill. A legend below the nodes names the
-kinds, in Chinese when the unit's plan.json has ``note_language`` zh. Every colour comes
-from ``load_palette()``, called on each render.
+``key: true`` gets the palette's highlight fill. A legend below the drawing names the
+kinds that occur in it, in Chinese when the unit's plan.json has ``note_language`` zh.
+Every colour comes from ``load_palette()``, called on each render.
 
 The PNG is that same scene drawn by the Excalidraw library in the learner's browser
 (``headless``), from files cached on this machine (``render_assets``).
@@ -17,21 +17,19 @@ from __future__ import annotations
 import base64
 import html
 import json
-import math
 import re
 from importlib import resources
 from pathlib import Path
 
 from . import headless, render_assets
 from .conceptmap import NODE_TYPES, UnknownView, load_checked_map, view_file
-from .maplayout import GAP, LINE_HEIGHT, VERB_LIMIT, VERB_SIZE, Box, Text, layout
+from .maplayout import GAP, LINE_HEIGHT, Text, layout
 from .palette import load_palette
 from .plan import load_plan
 from .unit import UnitPaths
 
 LEGEND_SIZE = 16
-LEGEND_GAP = 90       # between the drawing and its legend
-LANE_X, LANE_STEP = -60, 40
+LEGEND_GAP = 90  # between the lowest box or arrow and the legend
 LEGEND_W, LEGEND_H = 48, 32
 LEGEND_TEXT_DX, LEGEND_TEXT_DY, LEGEND_ITEM_GAP = 12, 6, 40
 
@@ -45,9 +43,9 @@ STYLES = {
 }
 KEY_STYLE = ("rectangle", 2, "solid", None)
 LEGEND_NAMES = {
-    "en": {"definition": "definition", "theorem": "theorem", "method": "method",
+    "en": {"definition": "definition", "theorem": "theorem or result", "method": "method",
            "example": "example", "pitfall": "pitfall", "key": "key idea"},
-    "zh": {"definition": "定义", "theorem": "定理", "method": "方法",
+    "zh": {"definition": "定义", "theorem": "定理或结论", "method": "方法",
            "example": "例子", "pitfall": "易错点", "key": "重点"},
 }
 
@@ -125,17 +123,6 @@ def _text_element(element_id: str, text: Text, x, y, ink: str, container: str | 
     return element
 
 
-def _arrow_points(src: Box, dst: Box, lane: float | None) -> list[tuple[float, float]]:
-    if lane is not None:
-        return [(src.x - GAP, src.cy), (lane, src.cy), (lane, dst.cy), (dst.x - GAP, dst.cy)]
-    dx, dy = dst.cx - src.cx, dst.cy - src.cy
-    length = math.hypot(dx, dy)
-    dx, dy = dx / length, dy / length
-    start = src.reach(dx, dy) + GAP
-    end = dst.reach(dx, dy) + GAP
-    return [(src.cx + dx * start, src.cy + dy * start), (dst.cx - dx * end, dst.cy - dy * end)]
-
-
 def build_scene(m: dict, view_id: str | None = None, language: str = "en") -> dict:
     """The Excalidraw scene of the map, or of one view; ``language`` "zh" names the legend in Chinese.
 
@@ -144,39 +131,25 @@ def build_scene(m: dict, view_id: str | None = None, language: str = "en") -> di
     palette = load_palette()
     ink, highlight = palette["ink"], palette["highlight"]
     nodes, edges = _view_of(m, view_id)
-    boxes = layout(nodes, edges)
+    drawn = layout(nodes, edges)
 
     elements: list[dict] = []
     shape_of: dict[str, dict] = {}
-    box_of: dict[str, Box] = {}
-    for k, box in enumerate(boxes, 1):
+    for k, box in enumerate(drawn.boxes, 1):
         shape_id = f"node-{k}"
         style = STYLES[box.node["type"]]
         fill = highlight if box.node.get("key") is True else "transparent"
         shape = _base(shape_id, style[0], box.x, box.y, box.w, box.h, ink, style, fill)
         shape["boundElements"] = [{"type": "text", "id": f"{shape_id}-text"}]
-        shape["customData"] = {"node": box.node["id"]}
+        shape["customData"] = {"node": box.id}
         text = _text_element(f"{shape_id}-text", box.text, box.cx - box.text.width / 2,
                              box.cy - box.text.height / 2, ink, shape_id)
         elements += [shape, text]
-        shape_of[box.node["id"]] = shape
-        box_of[box.node["id"]] = box
+        shape_of[box.id] = shape
 
-    main_rank = {b.node["id"]: n for n, b in enumerate(
-        sorted((b for b in boxes if "order" in b.node), key=lambda b: b.node["order"]), 1)}
-    leftmost = min((b.x for b in boxes), default=0.0)
-    skips = 0
-    drawn = [e for e in edges if e["from"] != e["to"]]
-    for j, edge in enumerate(drawn, 1):
+    for j, link in enumerate(drawn.arrows, 1):
         arrow_id = f"edge-{j}"
-        src, dst = box_of[edge["from"]], box_of[edge["to"]]
-        lane = None
-        if edge["from"] in main_rank and edge["to"] in main_rank \
-                and abs(main_rank[edge["from"]] - main_rank[edge["to"]]) >= 2:
-            lane = LANE_X - LANE_STEP * skips
-            skips += 1
-        points = _arrow_points(src, dst, lane)
-        leftmost = min([leftmost, *(p[0] for p in points)])
+        edge, points = link.edge, link.path
         x0, y0 = points[0]
         xs = [p[0] - x0 for p in points]
         ys = [p[1] - y0 for p in points]
@@ -192,21 +165,20 @@ def build_scene(m: dict, view_id: str | None = None, language: str = "en") -> di
             "endArrowhead": "arrow",
             "customData": {"from": edge["from"], "to": edge["to"]},
         })
-        middle = (len(points) - 1) // 2
-        (ax, ay), (bx, by) = points[middle], points[middle + 1]
-        verb = Text(edge["verb"], VERB_SIZE, VERB_LIMIT)
-        label = _text_element(f"{arrow_id}-text", verb, (ax + bx) / 2 - verb.width / 2,
-                              (ay + by) / 2 - verb.height / 2, ink, arrow_id)
+        left, top, _, _ = link.verb_rect()
+        label = _text_element(f"{arrow_id}-text", link.verb, left, top, ink, arrow_id)
         elements += [arrow, label]
         for end in ("from", "to"):  # two shapes: an edge from a node to itself is not drawn
             shape_of[edge[end]]["boundElements"].append({"type": "arrow", "id": arrow_id})
 
     names = LEGEND_NAMES["zh" if language == "zh" else "en"]
-    items = [(STYLES[kind], "transparent", names[kind]) for kind in NODE_TYPES]
-    if any(b.node.get("key") is True for b in boxes):
+    kinds = {box.node["type"] for box in drawn.boxes}
+    items = [(STYLES[kind], "transparent", names[kind]) for kind in NODE_TYPES if kind in kinds]
+    if any(box.node.get("key") is True for box in drawn.boxes):
         items.append((KEY_STYLE, highlight, names["key"]))
-    top = max((b.y + b.h for b in boxes), default=0.0) + LEGEND_GAP
-    x = leftmost
+    corners = [(box.x, box.y + box.h) for box in drawn.boxes] + [point for link in drawn.arrows for point in link.path]
+    x = min((x for x, _ in corners), default=0.0)
+    top = max((y for _, y in corners), default=0.0) + LEGEND_GAP
     for i, (style, fill, name) in enumerate(items, 1):
         item_id = f"legend-{i}"
         elements.append(_base(item_id, style[0], x, top, LEGEND_W, LEGEND_H, ink, style, fill))

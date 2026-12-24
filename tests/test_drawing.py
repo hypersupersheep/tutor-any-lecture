@@ -275,13 +275,16 @@ def test_skip_edges_go_round_the_column():
     }
     scene = build_scene(m)
     skip = next(a for a in arrows(scene) if a["customData"] == {"from": "p", "to": "r"})
-    assert len(skip["points"]) == 4
-    absolute_x = [skip["x"] + px for px, _ in skip["points"]]
-    assert absolute_x[1] == approx(-60) and absolute_x[2] == approx(-60)
-    assert absolute_x[0] == approx(shape(scene, "p")["x"] - 6)
-    assert absolute_x[3] == approx(shape(scene, "r")["x"] - 6)
+    x = [skip["x"] + px for px, _ in skip["points"]]
+    y = [skip["y"] + py for _, py in skip["points"]]
+    p, r = shape(scene, "p"), shape(scene, "r")
+    leftmost = min(s["x"] for s in node_shapes(scene))
+    assert (x[0], x[-1]) == (approx(p["x"] - 6), approx(r["x"] - 6))  # out and in on the left side
+    assert p["y"] < y[0] < bottom(p) and r["y"] < y[-1] < bottom(r)
     label = by_id(scene, skip["boundElements"][0]["id"])
-    assert centre(label)[0] == approx(-60)
+    lane = centre(label)[0]
+    assert lane == approx(min(x)) and right(label) < leftmost
+    assert all(px == approx(lane) for px in x[1:-1])
     plain = next(a for a in arrows(scene) if a["customData"] == {"from": "p", "to": "q"})
     assert len(plain["points"]) == 2
 
@@ -417,7 +420,7 @@ def test_render_checks_the_map_like_mermaid(tmp_path, capsys, m):
         assert list(unit.glob("*.excalidraw*")) == [] and list(unit.glob("*.mmd")) == []
 
 
-def test_legend_names_the_five_kinds(tmp_path, capsys):
+def test_legend_names_the_kinds_that_occur(tmp_path, capsys):
     m = {"nodes": [node("a", order=1), node("x", "example", label="A long example label to wrap")],
          "edges": [edge("x", "a")]}
 
@@ -427,11 +430,10 @@ def test_legend_names_the_five_kinds(tmp_path, capsys):
 
     unit = unit_at(tmp_path)
     write_map(unit, m)
-    english = ["definition", "theorem", "method", "example", "pitfall"]
-    items = legend_of(unit)
-    assert [e["text"] for e in items if e["type"] == "text"] == english
+    english = ["definition", "example"]
+    assert [e["text"] for e in legend_of(unit) if e["type"] == "text"] == english
     write_plan(unit, "zh")
-    assert [e["text"] for e in legend_of(unit) if e["type"] == "text"] == ["定义", "定理", "方法", "例子", "易错点"]
+    assert [e["text"] for e in legend_of(unit) if e["type"] == "text"] == ["定义", "例子"]
     write_plan(unit, "ja")
     assert [e["text"] for e in legend_of(unit) if e["type"] == "text"] == english
     (unit / "plan.json").unlink()
@@ -440,7 +442,8 @@ def test_legend_names_the_five_kinds(tmp_path, capsys):
     items = legend_of(unit)
     assert [e["text"] for e in items if e["type"] == "text"] == [*english, "key idea"]
     shapes = [e for e in items if e["type"] != "text"]
-    assert [style(e) for e in shapes] == [*KIND_STYLES.values(), ("rectangle", 2, "solid", None)]
+    assert [style(e) for e in shapes] == [
+        KIND_STYLES["definition"], KIND_STYLES["example"], ("rectangle", 2, "solid", None)]
     assert shapes[-1]["backgroundColor"] == load_palette()["highlight"]
     assert all(e["backgroundColor"] == "transparent" for e in shapes[:-1])
     assert all(e["boundElements"] == [] for e in shapes)
@@ -458,6 +461,32 @@ def test_legend_names_the_five_kinds(tmp_path, capsys):
     leftmost = min([e["x"] for e in node_shapes(scene)]
                    + [a["x"] + px for a in arrows(scene) for px, _ in a["points"]])
     assert shapes[0]["x"] == approx(leftmost)
+
+
+def test_legend_names_every_kind_once():
+    m = {"nodes": [node(kind[:3] + twice, kind) for twice in "ab" for kind in reversed(KIND_STYLES)], "edges": []}
+
+    def names(language):
+        return [e["text"] for e in legend(build_scene(m, language=language)) if e["type"] == "text"]
+
+    assert names("en") == ["definition", "theorem or result", "method", "example", "pitfall"]
+    assert names("zh") == ["定义", "定理或结论", "方法", "例子", "易错点"]
+    shapes = [e for e in legend(build_scene(m)) if e["type"] != "text"]
+    assert [style(e) for e in shapes] == list(KIND_STYLES.values())
+
+
+def test_legend_stands_clear_of_the_arrows():
+    m = {"nodes": [node(i, order=n) for n, i in enumerate("pqr", 1)],
+         "edges": [edge("p", "q"), edge("p", "r", "leads to")]}
+    scene = build_scene(m)
+    lane = min(a["x"] + x for a in arrows(scene) for x, _ in a["points"])
+    assert lane < min(s["x"] for s in node_shapes(scene))
+    assert legend(scene)[0]["x"] == approx(lane)
+
+
+def test_a_view_without_nodes_has_no_legend():
+    m = {"nodes": [node("a")], "edges": [], "views": [{"id": "v", "nodes": []}]}
+    assert build_scene(m, "v")["elements"] == []
 
 
 def test_malformed_plan_ends_in_one_line(tmp_path, capsys):
