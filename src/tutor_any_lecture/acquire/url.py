@@ -18,6 +18,7 @@ import yt_dlp
 
 from tutor_any_lecture import asr, ffmpeg
 
+from ..citations import time_link_platform
 from ..profile import PUBLIC_VIDEO_AUDIO_NOTICE, ConsentRequired, Profile, has_audio_consent
 from ..rolling import is_rolling, unroll
 from ..slides import load_pages, slide_terms
@@ -287,7 +288,10 @@ def _asr_from_audio(
 
 
 def _metadata(url: str) -> dict:
-    """The video page's metadata, read without downloading anything; a playlist is refused."""
+    """The video page's metadata, read without downloading anything; a playlist and a file are refused."""
+    # yt-dlp refuses a file address too, with advice that this command cannot follow.
+    if url.strip().lower().startswith("file:"):
+        raise AcquireError("this is a file on this computer, not a video page: use acquire local --file with its path")
     try:
         # "in_playlist": a playlist page comes back with its entries unresolved, so the
         # refusal below costs one request. Only this call; the downloads never list entries.
@@ -295,7 +299,9 @@ def _metadata(url: str) -> dict:
         # caption tracks only when asked to; with download=False nothing is written.
         with yt_dlp.YoutubeDL(_opts(extract_flat="in_playlist", writesubtitles=True)) as ydl:
             info = ydl.extract_info(url, download=False)
-    except yt_dlp.utils.DownloadError as e:
+    except (yt_dlp.utils.YoutubeDLError, ValueError) as e:
+        # Wider than DownloadError: yt-dlp passes on, as they are, an address it has no handler
+        # for (a RequestError) and one that cannot be split (a ValueError).
         raise AcquireError(f"could not read the video page: {_reason(e)}") from e
     # Before any caption or audio download: one unit holds one video.
     if info.get("_type") == "playlist" or "entries" in info:
@@ -319,6 +325,19 @@ def url_info(url: str) -> dict:
     }
 
 
+def _stored_url(url: str, info: dict) -> str | None:
+    """The address for source.json: the learner's, or the watch page's when only that one takes a time.
+
+    A capture platform's address may carry an access token: it is stored cleaned.
+    """
+    if is_capture_platform(url, info):
+        return url_without_tokens(url)
+    page = info.get("webpage_url")
+    if page and time_link_platform(url) is None and time_link_platform(page) is not None:
+        return page
+    return url
+
+
 def acquire_url(
     url: str, unit: Path, profile: Profile, force: bool, budget_minutes: float | None = None
 ) -> Health:
@@ -328,9 +347,7 @@ def acquire_url(
 
     info = _metadata(url)
     duration = info.get("duration")
-    capture = is_capture_platform(url, info)
-    # A capture platform's address may carry an access token: it is stored cleaned.
-    stored_url = url_without_tokens(url) if capture else url
+    stored_url = _stored_url(url, info)
 
     # Caption rungs: the picked track, then (after a broken manual track) the
     # original-language automatic track. Each tried track is (kind, lang, segments, health).

@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -146,7 +147,8 @@ def url_without_tokens(url) -> str | None:
     (``RECORDING_ID_PARAMS``, compared without letter case, so Kaltura's ``entryId`` is
     one; each kept name as written, with the first value of each name compared without
     case, in address order): tokens, other parameters, a user name in the host and the
-    fragment are dropped. ``None`` for an empty or non-text value.
+    fragment are dropped. So is a Kaltura session in the path, ``/ks/<value>`` (the name
+    compared without letter case). ``None`` for an empty or non-text value.
     """
     if not isinstance(url, str) or not url.strip():
         return None
@@ -158,4 +160,5 @@ def url_without_tokens(url) -> str | None:
             kept[key] = (name, value)
     query = urlencode(list(kept.values()))
     host = parts.netloc.rpartition("@")[2]
-    return urlunsplit((parts.scheme, host, parts.path, query, ""))
+    path = re.sub(r"/ks/[^/]*", "", parts.path, flags=re.IGNORECASE)
+    return urlunsplit((parts.scheme, host, path, query, ""))

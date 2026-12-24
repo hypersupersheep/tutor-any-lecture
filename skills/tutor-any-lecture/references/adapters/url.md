@@ -37,7 +37,7 @@ A healthy track is used at once. Rolling repeats in automatic captions are remov
    - enable `public_video_audio` in the profile: show the consent notice through `tutor-any-lecture profile set public_video_audio on` (see [profile](../profile.md)); only after the learner agrees, rerun it with `--i-understand`, then rerun `acquire url`. Never turn it on for them.
 6. With a transcript, run `tutor-any-lecture slides suspects --unit DIR`.
 
-source.json keeps `"kind": "url"` and the `url`. Write plain `(mm:ss)` citations, then always run `tutor-any-lecture cite link --unit DIR`, again after every edit: on an address with a time form (YouTube, Bilibili, Vimeo, a Panopto viewer) it links every time to that second of the video; on any other address it changes nothing and says why (see [gate](../gate.md), Time links).
+source.json keeps `"kind": "url"` and the `url` (the watch page's, when the link given has no time form, such as `youtube.com/live/…`). Write plain `(mm:ss)` citations, then always run `tutor-any-lecture cite link --unit DIR`, again after every edit: on an address with a time form (YouTube, Bilibili, Vimeo, a Panopto viewer) it links every time to that second of the video; on any other address it changes nothing and says why (see [gate](../gate.md), Time links).
 
 ## Downloads offered?
 

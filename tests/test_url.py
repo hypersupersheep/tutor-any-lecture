@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 import yt_dlp
+from yt_dlp.networking.exceptions import RequestError
 
 from tutor_any_lecture import asr
 from tutor_any_lecture.acquire import local as local_module
@@ -108,6 +109,7 @@ class _FakeYDL:
     last_opts = None       # == all_opts[-1]
     downloads = []         # paths of audio files written
     caption_requests = []  # (kind, key) of every caption download
+    asked = []             # the address of every call, in order
     folders = []           # every folder a download was asked to write into
 
     def __init__(self, params=None, *args, **kwargs):
@@ -123,12 +125,14 @@ class _FakeYDL:
 
     def extract_info(self, url, download=True, **kwargs):
         assert download is False, "the metadata call must pass download=False"
+        type(self).asked.append(url)
         if type(self).info_error is not None:
             raise type(self).info_error
         return copy.deepcopy(type(self).info)
 
     def download(self, url_list):
         cls = type(self)
+        cls.asked.extend(url_list)
         out = self.params["outtmpl"]
         folder = Path(out["default"] if isinstance(out, dict) else out).parent
         cls.folders.append(folder)
@@ -172,7 +176,7 @@ def _install(monkeypatch, info_dict, captions=None, audio_error=False, info_erro
     Fake.caption_errors = set(caption_errors)
     Fake.audio_error = audio_error
     Fake.all_opts, Fake.downloads, Fake.caption_requests, Fake.folders = [], [], [], []
-    Fake.last_opts = None
+    Fake.last_opts, Fake.asked = None, []
     monkeypatch.setattr(yt_dlp, "YoutubeDL", Fake)
     return Fake
 
@@ -956,6 +960,87 @@ def test_a_machine_made_track_comes_after_the_owners():
     subs = {"ai-zh": [orig()], "zh-CN": [orig()]}
     assert pick_caption(info(subs=subs), "zh")[:2] == ("cc", "zh-CN")
     assert pick_caption(info(subs={"ai-zh": [orig()], "en": [orig()]}), "zh")[:2] == ("cc", "ai-zh")
+
+
+PAGE = "https://www.youtube.com/watch?v=abc"
+
+
+@pytest.mark.parametrize("given, page, stored", [
+    ("https://www.youtube.com/live/abc?si=x", PAGE, PAGE),
+    ("www.youtube.com/watch?v=abc", PAGE, PAGE),
+    ("https://b23.tv/x", "https://www.bilibili.com/video/BV1?p=2", "https://www.bilibili.com/video/BV1?p=2"),
+    ("https://youtu.be/abc?si=x", PAGE, "https://youtu.be/abc?si=x"),
+    ("https://www.example.com/v/1", "https://www.example.com/v/one", "https://www.example.com/v/1"),
+    ("https://www.example.com/v/1", None, "https://www.example.com/v/1"),
+    ("https://x.example/Panopto/Pages/Embed.aspx?id=a&token=S", "https://x.example/Panopto/Pages/Viewer.aspx?id=a&token=S",
+     "https://x.example/Panopto/Pages/Embed.aspx?id=a"),
+], ids=["youtube-live", "no-scheme", "short-bilibili", "youtu.be", "no-time-form", "no-page-address", "panopto"])
+def test_stored_address_is_the_watch_page_when_the_given_one_has_no_time_form(
+    monkeypatch, tmp_path, profile_off, given, page, stored
+):
+    fake = _install(monkeypatch, {**info(subs={"en": [orig()]}, lang="en"), "webpage_url": page},
+                    {("cc", "en"): GOOD_VTT})
+    assert acquire_url(given, tmp_path, profile_off, False).ok
+    assert read_source(tmp_path)["url"] == stored
+    # What yt-dlp is given stays the learner's address.
+    assert fake.asked == [given, given]
+
+
+@pytest.mark.parametrize("url", ["file:///x.mp4", "  FILE:///x.mp4", "file://[x.mp4"])
+def test_file_link_is_an_error_object(tmp_cfg, fake_ydl, tmp_path, capsys, url):
+    for flags in (["--info"], ["--unit", str(tmp_path / "unit")]):
+        assert main(["acquire", "url", "--url", url, *flags]) == 1
+        captured = capsys.readouterr()
+        (line,) = captured.out.splitlines()
+        assert json.loads(line) == {
+            "status": "error",
+            "message": "this is a file on this computer, not a video page: use acquire local --file with its path",
+        }
+        assert captured.err == ""
+    assert fake_ydl.all_opts == []   # yt-dlp was never called
+    assert not (tmp_path / "unit").exists()
+
+
+@pytest.mark.parametrize("error, reason", [
+    (RequestError("no handler"), "no handler"),
+    (ValueError("Invalid IPv6 URL"), "Invalid IPv6 URL"),   # an address yt-dlp cannot split
+], ids=["request-error", "malformed-address"])
+def test_any_ytdlp_error_is_an_error_object(tmp_cfg, monkeypatch, tmp_path, capsys, error, reason):
+    _install(monkeypatch, info(), info_error=error)
+    for flags in (["--info"], ["--unit", str(tmp_path / "unit")]):
+        assert main(["acquire", "url", "--url", "foo://x.example/v", *flags]) == 1
+        captured = capsys.readouterr()
+        (line,) = captured.out.splitlines()
+        assert json.loads(line) == {"status": "error", "message": f"could not read the video page: {reason}"}
+        assert captured.err == ""
+
+
+def test_no_call_lets_ytdlp_open_file_addresses(fake_ydl_no_caps, fake_asr, tmp_path, profile_on):
+    acquire_url("https://y/x", tmp_path, profile_on, False)
+    assert fake_ydl_no_caps.all_opts and all("enable_file_urls" not in o for o in fake_ydl_no_caps.all_opts)
+
+
+def test_cleaner_drops_a_kaltura_session_in_the_path():
+    base = "https://cdnapisec.kaltura.com/p/811/sp/81100/playManifest/entryId/0_abc/format/url"
+    assert url_without_tokens(f"{base}/ks/djJ8SECRET/a.mp4") == f"{base}/a.mp4"
+    assert url_without_tokens(f"{base}/KS/djJ8SECRET") == base
+    # Only a path part that is exactly "ks" names a session.
+    assert url_without_tokens("https://x.example/kaltura/works/ksa/1") == "https://x.example/kaltura/works/ksa/1"
+
+
+def test_url_documents_say_what_is_stored_and_what_stays():
+    references = Path(__file__).resolve().parents[1] / "skills" / "tutor-any-lecture" / "references"
+    adapter = (references / "adapters" / "url.md").read_text(encoding="utf-8")
+    assert (
+        'source.json keeps `"kind": "url"` and the `url` (the watch page\'s, when the link given has no time form, '
+        "such as `youtube.com/live/…`)."
+    ) in adapter
+    commands = (references / "commands.md").read_text(encoding="utf-8")
+    assert (
+        "An existing `sources/transcript.json` without `--force` stops the command before any work (exit 3, one line "
+        "on stderr). With it, `sources/chapters.json` stays: when the new transcript is of another recording than the "
+        "Panopto one before, do not use it."
+    ) in commands
 
 
 def test_url_adapter_says_what_happens_without_a_language():
