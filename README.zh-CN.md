@@ -45,7 +45,7 @@ Tutor Any Lecture 由一个 agent skill 和一个命令行工具组成,两者都
 
 ## 安装
 
-**需要**:一个能加载 skill、能运行 shell 命令的 agent(Claude Code、Codex 等);[uv](https://docs.astral.sh/uv/) 或 Python 3.10+;git,方式三克隆仓库要用,方式一和方式四第一次使用时安装命令也要用;只有用 `npx skills add` 时才需要 Node.js。支持 macOS、Linux 和 x64 的 Windows。
+**需要**:一个能加载 skill、能运行 shell 命令的 agent(Claude Code、Codex 等);[uv](https://docs.astral.sh/uv/) 或 Python 3.11+;git,方式三克隆仓库要用,方式一和方式四第一次使用时安装命令也要用;只有用 `npx skills add` 时才需要 Node.js。支持 macOS、Linux 和 x64 的 Windows。
 
 ### 方式一:npx skills add(推荐)
 
@@ -176,7 +176,7 @@ tutor-any-lecture selftest
 
 ### Windows 需要什么?
 
-x64 的 Windows;用 Windows PowerShell 5.1 或 PowerShell 7 运行 `install.ps1`(`bash install.sh` 不能用于 Windows,Git Bash 里也不行);uv 或 Python 3.10+;方式三,以及方式一和方式四第一次使用时安装命令,还需要 git。
+x64 的 Windows;用 Windows PowerShell 5.1 或 PowerShell 7 运行 `install.ps1`(`bash install.sh` 不能用于 Windows,Git Bash 里也不行);uv 或 Python 3.11+;方式三,以及方式一和方式四第一次使用时安装命令,还需要 git。
 
 ## 升级和卸载
 

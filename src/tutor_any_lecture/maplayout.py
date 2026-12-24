@@ -73,7 +73,7 @@ COST_NO_LINE = 400      # a straight arrow too short for its verb
 COST_LINE_ON_VERB = 300
 COST_DOUBLED = 200      # two arrows lie on each other
 COST_CROSSING = 12
-COST_DIGITS = 6         # decimals that count: beyond them Python 3.10 and 3.12 add floats differently
+COST_DIGITS = 6         # decimals that count: beyond them Python 3.11 and 3.12 add floats differently
 
 # How near is too near, when a route is judged.
 BOX_CLEAR_OF_LINE, BOX_CLEAR_OF_VERB = 6, 4

@@ -118,7 +118,7 @@ def _model_cached(backend: str, model: str) -> bool:
 # --- the checks -------------------------------------------------------------------
 
 def check_python() -> tuple[bool, str]:
-    return sys.version_info >= (3, 10), platform.python_version()
+    return sys.version_info >= (3, 11), platform.python_version()
 
 
 def check_ffmpeg() -> tuple[bool, str]:
@@ -297,7 +297,7 @@ VISION_FIX = (
 
 CHECKS: list[Check] = [
     Check("python", True, check_python,
-          "Install Python 3.10 or newer and reinstall tutor-any-lecture with it."),
+          "Install Python 3.11 or newer and reinstall tutor-any-lecture with it."),
     Check("ffmpeg", True, check_ffmpeg,
           "Reinstall tutor-any-lecture (imageio-ffmpeg bundles ffmpeg), or install ffmpeg and put it on PATH."),
     Check("yt_dlp", True, check_yt_dlp,

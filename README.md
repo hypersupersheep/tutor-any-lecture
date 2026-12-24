@@ -45,7 +45,7 @@ This is part of the note of the bundled synthetic sample, a fourteen-minute mini
 
 ## Install
 
-**Requirements:** an agent that loads skills and runs shell commands (Claude Code, Codex and others); [uv](https://docs.astral.sh/uv/) or Python 3.10+; git, for route C's clone and for the first-use install of routes A and D; Node.js only for `npx skills add`. Works on macOS, Linux and Windows x64.
+**Requirements:** an agent that loads skills and runs shell commands (Claude Code, Codex and others); [uv](https://docs.astral.sh/uv/) or Python 3.11+; git, for route C's clone and for the first-use install of routes A and D; Node.js only for `npx skills add`. Works on macOS, Linux and Windows x64.
 
 ### A. npx skills add (recommended)
 
@@ -176,7 +176,7 @@ Yes: `tutor-any-lecture profile set outputs "[explanation, cards, map]"` leaves 
 
 ### What does Windows need?
 
-Windows x64; Windows PowerShell 5.1 or PowerShell 7 to run `install.ps1` (`bash install.sh` is not for Windows, Git Bash included); uv or Python 3.10+; and git for route C and for the first-use install of routes A and D.
+Windows x64; Windows PowerShell 5.1 or PowerShell 7 to run `install.ps1` (`bash install.sh` is not for Windows, Git Bash included); uv or Python 3.11+; and git for route C and for the first-use install of routes A and D.
 
 ## Upgrading and removing
 

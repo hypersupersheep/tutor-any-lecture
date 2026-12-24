@@ -292,9 +292,9 @@ PY=""
 if find_tool uv >/dev/null; then
   METHOD="uv"
 else
-  for candidate in python3.13 python3.12 python3.11 python3.10 python3 python; do
+  for candidate in python3.13 python3.12 python3.11 python3 python; do
     found="$(find_tool "$candidate")" || continue
-    if "$found" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" >/dev/null 2>&1; then
+    if "$found" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" >/dev/null 2>&1; then
       PY="$found"
       METHOD="venv"
       break
@@ -303,7 +303,7 @@ else
 fi
 if [ -z "$METHOD" ]; then
   cat >&2 <<'EOF'
-tutor-any-lecture needs uv or Python 3.10 or newer, and found neither on PATH.
+tutor-any-lecture needs uv or Python 3.11 or newer, and found neither on PATH.
 Install uv with one of these commands:
   brew install uv
   pipx install uv

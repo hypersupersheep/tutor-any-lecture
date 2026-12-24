@@ -17,7 +17,7 @@ If you would rather ask for an adapter than write one, open an issue with the "P
 
 ## Development setup
 
-You need Python 3.10 or later and git.
+You need Python 3.11 or later and git.
 
 ```bash
 python -m venv .venv

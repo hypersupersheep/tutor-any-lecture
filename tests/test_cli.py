@@ -152,8 +152,7 @@ def test_a_file_given_as_the_unit_is_one_line(tmp_path, capsys, command):
 def test_a_file_given_as_the_unit_is_error_json_on_windows_too(tmp_path, monkeypatch, capsys, command):
     # Windows reports a folder made inside a file as "not found", so Path.mkdir(parents=True)
     # goes on to make the file itself a folder and ends in the system's FileExistsError.
-    # That one is no "rerun with --force" of the tool. (Python 3.10's pathlib does not see
-    # the patch; there the system's own error is what this test reads.)
+    # That one is no "rerun with --force" of the tool.
     real_mkdir = os.mkdir
 
     def windows_mkdir(path, *args, **kwargs):

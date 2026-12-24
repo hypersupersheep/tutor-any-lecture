@@ -249,7 +249,7 @@ function Test-Python([string]$Exe, [string[]]$Prefix) {
         return $false
     }
     $ErrorActionPreference = 'Continue'
-    $probe = 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)'
+    $probe = 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'
     & $Exe @Prefix -c $probe *> $null
     return ($LASTEXITCODE -eq 0)
 }
@@ -269,7 +269,7 @@ if (Get-Command 'uv' -CommandType Application -ErrorAction SilentlyContinue) {
     $PyPrefix = @()
 }
 if ($Method -eq '') {
-    [Console]::Error.WriteLine('tutor-any-lecture needs uv or Python 3.10 or newer, and found neither on PATH.')
+    [Console]::Error.WriteLine('tutor-any-lecture needs uv or Python 3.11 or newer, and found neither on PATH.')
     [Console]::Error.WriteLine('Install uv with one of these commands:')
     [Console]::Error.WriteLine('  winget install astral-sh.uv')
     [Console]::Error.WriteLine('  pipx install uv')
@@ -281,7 +281,7 @@ if ($Method -eq '') {
     if ($alias) {
         $aliasPath = [string]$alias.Path
         if (($aliasPath -like '*\Microsoft\WindowsApps\*') -or ($aliasPath -like '*/Microsoft/WindowsApps/*')) {
-            [Console]::Error.WriteLine("Note: the 'python' on PATH ($aliasPath) is the Microsoft Store alias, not Python; install Python 3.10 or newer with 'winget install Python.Python.3.12', or turn the alias off under Settings, Apps, Advanced app settings, App execution aliases.")
+            [Console]::Error.WriteLine("Note: the 'python' on PATH ($aliasPath) is the Microsoft Store alias, not Python; install Python 3.11 or newer with 'winget install Python.Python.3.12', or turn the alias off under Settings, Apps, Advanced app settings, App execution aliases.")
         }
     }
     Exit-Installer 3

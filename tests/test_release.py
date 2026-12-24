@@ -529,3 +529,45 @@ def test_release_workflow_publishes_after_check_and_tests():
     for part in ("dist/*.zip", "--verify-tag", '--notes-file "$RUNNER_TEMP/notes.md"', "--prerelease"):
         assert part in release[0], part
     assert "secrets." not in text
+
+
+# ---- the lowest Python ----
+
+VERSION_TUPLE = re.compile(r"sys\.version_info >= \((\d+), (\d+)\)")
+
+
+def lowest_pythons() -> dict[str, list[str]]:
+    """The lowest Python, as every place that names it has it: place -> the versions found there."""
+    from tutor_any_lecture.doctor import CHECKS
+
+    def text(name: str) -> str:
+        return (ROOT / name).read_text(encoding="utf-8")
+
+    def tuples(name: str) -> list[str]:
+        return [f"{major}.{minor}" for major, minor in VERSION_TUPLE.findall(text(name))]
+
+    scripts = "skills/tutor-any-lecture/scripts"
+    skill = "skills/tutor-any-lecture/SKILL.md"
+    (advice,) = [check.fix for check in CHECKS if check.name == "python"]
+    or_newer = r"Python (\d+\.\d+) or (?:newer|later)"
+    with_plus = r"Python (\d+\.\d+)\+"
+    return {
+        "pyproject.toml": re.findall(r'^requires-python = ">=(\d+\.\d+)"$', text("pyproject.toml"), re.M),
+        "install.sh, probe": tuples(f"{scripts}/install.sh"),
+        "install.sh, message": re.findall(or_newer, text(f"{scripts}/install.sh")),
+        "install.ps1, probe": tuples(f"{scripts}/install.ps1"),
+        "install.ps1, message": re.findall(or_newer, text(f"{scripts}/install.ps1")),
+        "doctor, check": tuples("src/tutor_any_lecture/doctor.py"),
+        "doctor, advice": re.findall(or_newer, advice),
+        "SKILL.md": re.findall(with_plus, text(skill)),
+        "README.md": re.findall(with_plus, text("README.md")),
+        "README.zh-CN.md": re.findall(with_plus, text("README.zh-CN.md")),
+        "CONTRIBUTING.md": re.findall(or_newer, text("CONTRIBUTING.md")),
+        "ci.yml": [str(load_workflow("ci.yml")["jobs"]["test"]["strategy"]["matrix"]["python"][0])],
+    }
+
+
+def test_one_lowest_python():
+    found = lowest_pythons()
+    assert [place for place, versions in found.items() if not versions] == []
+    assert {place: set(versions) for place, versions in found.items()} == dict.fromkeys(found, {"3.11"})
