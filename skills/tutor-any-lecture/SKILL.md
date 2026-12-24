@@ -132,5 +132,6 @@ Extras are optional and never part of the gate.
 - [claude-code](references/agents/claude-code.md): quoting, browser tools and large script results in Claude Code.
 - [codex](references/agents/codex.md): Codex install path, quoting, running without browser tools.
 - [generic](references/agents/generic.md): other agents, quoting, agents without browser tools, Claude.ai uploads.
+- [cursor](references/agents/cursor.md), [gemini-cli](references/agents/gemini-cli.md), [opencode](references/agents/opencode.md), [copilot-cli](references/agents/copilot-cli.md): where each loads skills, how it runs the command, its browser tools.
 - [markdown](references/output-targets/markdown.md): the unit folder layout and Markdown conventions.
 - [obsidian](references/output-targets/obsidian.md): Obsidian links, highlights and the vault copy.

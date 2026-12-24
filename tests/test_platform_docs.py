@@ -561,3 +561,41 @@ def test_codex_note_says_the_installer_needs_network():
     assert needs == sorted(needs)
     for s in ("PyPI", "GitHub", "--no-png", "every other command works offline"):
         assert s in paragraph, s
+
+
+# B11
+READS_AGENTS = "The agents whose documentation says they read `~/.agents/skills`:"
+NONE_READS_AGENTS = "None of the agents with a note documents `~/.agents/skills`."
+
+
+def linked_notes(text: str) -> set[str]:
+    """The new agent notes that ``text`` links, from the agents folder itself."""
+    return set(re.findall(r"\]\(([a-z-]+)\.md\)", text)) & set(NEW_AGENTS)
+
+
+def test_documents_point_to_the_agent_notes():
+    generic = agent_note("generic")
+    skill = read(ROOT / "skills" / "tutor-any-lecture" / "SKILL.md")
+    for stem in NEW_AGENTS:
+        assert f"[{stem}]({stem}.md)" in generic, stem
+        assert f"[{stem}](references/agents/{stem}.md)" in skill, stem
+    assert "agents without a note of their own" in generic.splitlines()[2]
+
+    install = h2_section(generic, "Install")
+    offered = {stem for stem in NEW_AGENTS if "--agents agents" in h2_section(agent_note(stem), "Install")}
+    named = [line for line in install.splitlines() if READS_AGENTS in line]
+    assert (READS_AGENTS in install) != (NONE_READS_AGENTS in install)
+    if named:
+        sentence = named[0][named[0].index(READS_AGENTS) + len(READS_AGENTS):].split(". ")[0]
+        assert linked_notes(sentence) == offered
+    else:
+        assert offered == set()
+
+    for name, question in (("README.md", "Which agents does it work with?"), ("README.zh-CN.md", "支持哪些 agent?")):
+        answer = faq_answer(read(ROOT / name), question)
+        for agent in NEW_AGENTS.values():
+            assert agent in answer, (name, agent)
+    changelog = read(ROOT / "CHANGELOG.md").split("\n## ")[1]
+    (bullet,) = [line for line in changelog.splitlines() if line.startswith("- Install it on")]
+    assert bullet.endswith(
+        "Notes for Cursor, Gemini CLI, OpenCode and GitHub Copilot CLI say where each one loads skills from.")
