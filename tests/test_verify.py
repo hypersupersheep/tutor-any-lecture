@@ -434,6 +434,28 @@ def test_errata_times(tmp_path, place, words, detail):
         assert r["status"] == ("PASS" if detail is None else "WARN")
 
 
+@pytest.mark.parametrize("sample", ["en", "zh"])
+def test_errata_times_leave_out_what_the_board_shows(tmp_path, sample):
+    from tutor_any_lecture.selftest import run_selftest
+
+    u = tmp_path / "sample"
+    assert run_selftest(u, sample=sample)["ok"] is True
+    note = UnitPaths(u).explanation
+    text = note.read_text(encoding="utf-8")
+    details = {}
+    for place in ("board 12:40", "Board, 12:40", "12:40", "boards 12:40", "aboard 12:40"):
+        at = text.index("|---|---|---|\n", text.index("<!-- tal:errata -->")) + len("|---|---|---|\n")
+        row = f"| {place} | hard work pays | hard work counts |\n"
+        note.write_text(text[:at] + row + text[at:], encoding="utf-8", newline="\n")
+        details[place] = [d for d in entry(run_verify(u), "citations")["details"] if d.startswith("errata_time")]
+    said = "is not in the transcript: copy the words as it has them"
+    assert details == {
+        "board 12:40": [], "Board, 12:40": [], "boards 12:40": [],
+        "12:40": [f"errata_time: errata 12:40: 'hard work pays' {said}"],
+        "aboard 12:40": [f"errata_time: errata aboard 12:40: 'hard work pays' {said}"],
+    }
+
+
 def test_errata_times_come_after_the_links(tmp_path):
     u = copy_fixture("ok", tmp_path)
     set_source(u, "url", YT)

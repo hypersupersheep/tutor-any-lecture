@@ -147,7 +147,8 @@ QUOTE_SHOWN_CHARS = 40
 # errata_time: the words begin this near to the time beside them, in whole seconds.
 ERRATA_REACH_S = 2
 CELL_END_RE = re.compile(r"(?<!\\)\|")
-SLIDE_WORD_RE = re.compile(r"\bslides?\b", re.IGNORECASE)
+# A place that names one of these holds what was seen there, not what was said.
+SEEN_PLACE_RE = re.compile(r"\b(?:slide|board)s?\b", re.IGNORECASE)
 # An insertion inside a word, as in "[T]he" or "rate[s]", is letters in brackets with a letter
 # beside them. A word is letters and digits outside the CJK ranges, joined by inner apostrophes.
 BRACKETED_LETTERS_RE = re.compile(r"\[[^\W\d_]+\]")
@@ -871,7 +872,7 @@ def _check_errata_times(md: str, transcript: Transcript | None) -> CheckResult:
     """WARN: words of the errata table that do not begin at the time beside them.
 
     Read are the words up to the first editorial mark that has words before it, spelled as in
-    ``check_quote_source``. A row that names no time, or a slide, is not read.
+    ``check_quote_source``. A row that names no time, or a slide or the board, is not read.
     """
     rows = _errata_rows(md) if transcript is not None else []
     sources = _QuoteSources(transcript, []) if rows else None
@@ -879,7 +880,7 @@ def _check_errata_times(md: str, transcript: Transcript | None) -> CheckResult:
     for place, words in rows:
         times = [clock_seconds(t) for t in TIME_RE.findall(place)]
         spoken = [part.strip() for part in EDITORIAL_RE.split(words) if _quote_norm(part)]
-        if not times or SLIDE_WORD_RE.search(place) or not spoken or unsegmented(words):
+        if not times or SEEN_PLACE_RE.search(place) or not spoken or unsegmented(words):
             continue
         readings = (EDITORIAL_RE.split(text) for text in _spellings(_quote_text(words)))
         parts = [first for reading in readings if (first := next(filter(None, map(_quote_norm, reading)), None))]
