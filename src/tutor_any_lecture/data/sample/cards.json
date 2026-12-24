@@ -16,7 +16,7 @@
   {
     "id": "c03",
     "concept": "growth_formula",
-    "front": "Balance of deposit $P$ after $n$ years of yearly compounding at rate $r$?",
+    "front": "Balance of a deposit $P$ after $n$ years at the yearly rate $r$, compounded once a year?",
     "back": "$P(1+r)^n$",
     "citation": "(slide 2, 6:02)"
   },
@@ -38,13 +38,13 @@
     "id": "c06",
     "concept": "effective_rate",
     "front": "Accounts that pay on different schedules: which rate do you compare?",
-    "back": "The effective annual rate, not the quoted rate; more frequent payments raise it.",
+    "back": "The effective annual rate, not the quoted rate: at the same quoted rate, more frequent payments raise it.",
     "citation": "(slide 3, 12:04, 12:48)"
   },
   {
     "id": "c07",
     "concept": "growth_formula",
-    "front": "Why is $P(1+nr)$ wrong for an account that compounds?",
+    "front": "A deposit $P$ compounds for $n$ years at the yearly rate $r$. Why is $P(1+nr)$ wrong?",
     "back": "It is simple interest: it pays $r$ on the deposit only and forgets that the interest earns interest.",
     "citation": "(6:48–7:24)"
   }

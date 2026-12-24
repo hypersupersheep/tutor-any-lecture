@@ -11,7 +11,7 @@ growth: $P(1+r)^n$
 frequency: $m$ payments of $r/m$
 effective: $(1+r/m)^m-1$
 quoted: same quote, different pay
-add_nr: $P(1+nr)$ is too small
+add_nr: $P(1+nr)$: too small from year 2
 
 ## Simple and compound interest (slide 1, 0:40-4:39)
 
@@ -95,7 +95,7 @@ A: $1.01^{12}-1\approx12.68\%$.
 B: one payment a year, so $12.5\%$.
 A pays more, although it quotes less.
 :::
-> From monthly to daily adds only about $0.065$ points: the gains get smaller.
+> Account B and the rows for $4$ and $365$ payments are not from the lecture. From monthly to daily adds only about $0.065$ points (tutor).
 
 !! key Compare accounts by “their effective annual rates, not the quoted ones.” (12:48)
 !! note Answer: [after 20 years](#add_nr) compound interest gives $265.33$, simple interest $200$.

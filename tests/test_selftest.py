@@ -266,6 +266,83 @@ def test_pretest_answers_state_result_and_idea(sample):
     assert [a for a in answers if "=" in a] == []
 
 
+# ---- the questions are fair, and both samples follow the contract to the word ----
+
+# What each variant asks about: deposit and rate in per cent; or quoted rate in per cent and payments a year.
+CASES = {
+    "en": {"compound_interest": {"A": (200, 10), "B": (1000, 4), "C": (400, 20)},
+           "growth_formula": {"A": (500, 4), "B": (600, 7), "C": (1000, 2)},
+           "effective_rate": {"A": (8, 4), "B": (6, 2), "C": (24, 12)}},
+    "zh": {"compound_interest": {"A": (2000, 3), "B": (5000, 2), "C": (600, 10)},
+           "growth_formula": {"A": (1500, 3), "B": (400, 8), "C": (2500, 4)},
+           "effective_rate": {"A": (4, 4), "B": (18, 12), "C": (10, 2)}},
+}
+YEARS = 4  # every variant of growth_formula runs as long
+
+
+def shown(x: float) -> str:
+    """A number as the samples write it: whole, or with two decimals."""
+    return f"{x:.0f}" if abs(x - round(x)) < 1e-9 else f"{x:.2f}"
+
+
+def right_and_usual(concept: str, a: float, b: float) -> tuple[list[str], list[str]]:
+    """The right numbers of a variant, and those that the usual mistakes give."""
+    if concept == "compound_interest":  # the interest of the second year; the first year's added to it
+        first, second = a * b / 100, a * (1 + b / 100) * b / 100
+        return [shown(first), shown(second)], [shown(2 * first), shown(first + second)]
+    if concept == "growth_formula":  # simple interest; a year too many
+        growth = 1 + b / 100
+        return [shown(a * growth ** YEARS)], [shown(a * (1 + YEARS * b / 100)), shown(a * growth ** (YEARS + 1))]
+    year = 100 * (1 + a / 100 / b) ** b  # the one not taken away; the quoted rate
+    return [f"{shown(year - 100)}%"], [f"{shown(year)}%", f"{a}%"]
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_sample_variants_are_fair(sample):
+    tracked = sample_json("items.json", sample)["tracked"]
+    assert {cid: list(variants) for cid, variants in tracked.items()} == {c: ["A", "B", "C"] for c in CASES[sample]}
+    for cid, variants in tracked.items():
+        for letter, item in variants.items():
+            right, usual = right_and_usual(cid, *CASES[sample][cid][letter])
+            assert not set(right) & set(usual), item["id"]
+            assert [n for n in right if n not in item["answer"]] == [], item["id"]
+            assert [n for n in right + usual if n not in item["rubric"]] == [], item["id"]
+            answer = without_citations(item["answer"])
+            assert "=" not in answer and len(SENTENCE_END_RE.findall(answer)) <= 2, item["id"]
+            if cid == "growth_formula":
+                assert re.search(rf"\b{YEARS} years|year {YEARS}\b|{YEARS} 年", item["prompt"]), item["id"]
+            if cid == "compound_interest":  # the full score needs a reason, so the prompt asks for it
+                assert re.search("Give a reason for each amount\\.$|各说一句理由。$", item["prompt"]), item["id"]
+    deposits = [set(CASES[sample][cid].values()) for cid in ("compound_interest", "growth_formula")]
+    assert deposits[0] & deposits[1] == set()  # asked in one sitting
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_sample_rubrics_name_the_usual_mistake(sample):
+    bank = sample_json("items.json", sample)
+    items = [it for variants in bank["tracked"].values() for it in variants.values()] + bank["practice"]
+    lines = {"en": ("1: ", "; 0.5: ", "; 0: "), "zh": ("1 分：", "；0.5 分：", "；0 分：")}[sample]
+    assert [it["id"] for it in items if [s for s in lines if s not in it["rubric"]]] == []
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_sample_says_how_to_read_it_in_the_contracts_words(sample):
+    writing = (Path(__file__).resolve().parents[1] / "skills" / "tutor-any-lecture" / "references" / "writing.md")
+    label = {"en": "How to read this note: ", "zh": "阅读说明："}[sample]
+    (contract,) = [line for line in writing.read_text(encoding="utf-8").split("\n") if line.startswith(label + "it follows")
+                   or line.startswith(label + "这份笔记")]
+    # The lecture has no title, no lecturer and no institution: the first sentence goes.
+    rest = contract.split(">", 1)[1][1:].strip()
+    (line,) = [line for line in sample_text(sample, "explanation.md").split("\n") if line.startswith(label)]
+    assert line == label + rest[0].lower() + rest[1:]
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_sample_handout_marks_what_is_the_tutors(sample):
+    (note,) = [line for line in sample_text(sample, "handout.md").split("\n") if line.startswith("> ") and "0.065" in line]
+    assert note.endswith({"en": " (tutor).", "zh": "（助教）。"}[sample])
+
+
 # ---- S5. the worked example fades ----
 
 

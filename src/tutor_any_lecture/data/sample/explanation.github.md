@@ -4,7 +4,7 @@
 
 **In short.** The lecture asks how much a deposit earns once interest earns interest too. In 10 years 100 at 5% grows to 162.89, against 150 when only the deposit earns. An account that pays its 12% in monthly parts really pays about 12.68% a year, so accounts are compared by this second number (slides 2–3, 0:40–1:04, 8:28–8:37, 11:19–12:04, 12:48–12:57).
 
-How to read this note: a citation gives the number of the slide and the time in the recording; at the end of a paragraph it covers the whole paragraph. Words in quotation marks are a speaker's or the slide's own. What ends with (tutor) is not from the lecture: everything after the citation before it, or the whole paragraph or box. The questions and their examples are the tutor's; the citation in an answer names the place that teaches the method. The pretest at the end holds the questions asked before the reading.
+How to read this note: the brackets at the end of a paragraph say where it stands in the lecture: the number of the slide and the time in the recording. What ends with (tutor) is not from the lecture, and neither are the questions.
 
 - [Simple and compound interest](#simple-and-compound-interest)
 - [Growth over n years](#growth-over-n-years)
@@ -88,17 +88,17 @@ The most common mistake in homework and exams is $`P(1+nr)`$ in place of equatio
 ## Pretest
 
 <!-- tal:pretest -->
-1. You put 1000 in an account at 4% a year and leave it for two years. What does the second year pay if interest is simple, and what if it compounds?
+1. You put 1000 in an account at 4% a year and leave it for two years. What does the second year pay if interest is simple, and what if it compounds once a year? Give a reason for each amount.
    <details><summary>Answer</summary>
 
-   40 if simple and 41.60 if it compounds, because compound interest pays the rate on the whole balance, last year's interest included (slide 1, 1:38–2:12).
+   40 if simple, because the rate is paid on the deposit only, and 41.60 if it compounds, because the rate is paid on the whole balance, last year's interest included (slide 1, 1:16–2:12).
 
    </details>
 
 2. One account pays its quoted 6% a year in two instalments. Over a full year, what rate does it really earn, as an effective annual rate?
    <details><summary>Answer</summary>
 
-   About 6.09%, because the second half-year also pays interest on the first half-year's interest (slide 3, 10:45–11:07).
+   About 6.09%, because the second half-year also pays interest on the first half-year's interest (slide 3, 10:33–11:07).
 
    </details>
 
@@ -114,6 +114,7 @@ The most common mistake in homework and exams is $`P(1+nr)`$ in place of equatio
 
 <!-- tal:not-covered -->
 - 0:00–0:40: small talk while people found their seats.
+- 6:26–6:48: the check of equation (1) with one year and with none.
 <!-- /tal:not-covered -->
 
 <!-- tal:errata -->
