@@ -1,10 +1,11 @@
 import dataclasses
 import json
+import re
 from datetime import date, datetime, timedelta
 
 import pytest
 
-from tutor_any_lecture.cli import main
+from tutor_any_lecture.cli import LOG_OPTIONS, main
 from tutor_any_lecture.plan import PlanError
 from tutor_any_lecture.profile import set_value
 from tutor_any_lecture.progress import (
@@ -839,6 +840,36 @@ def test_cli_log_takes_an_answer_with_a_minus_sign(tmp_path, answer):
     assert main(log_argv(u, ws, "c1-B", "post", "--answer", answer, "--date", "2026-11-20")) == 0
     (a,) = load_attempts("C", ws)
     assert (a.answer, a.ts[:10]) == (answer, "2026-11-20")
+
+
+def test_cli_log_does_not_take_an_option_for_the_answer(tmp_path, monkeypatch, capsys):
+    """--answer without its text is a usage error, as before a leading minus sign was allowed."""
+    u = unit_dir(tmp_path)
+    ws = tmp_path / "ws"
+    for form in ([f"--workspace={ws}"], ["--workspace", str(ws)]):
+        with pytest.raises(SystemExit) as stopped:
+            main(log_argv(u, tmp_path / "other", "c1-B", "post", "--answer", *form))
+        assert stopped.value.code == 2
+        assert "argument --answer: expected one argument" in capsys.readouterr().err
+    assert not ws.exists() and not (tmp_path / "other").exists()
+
+
+def test_log_options_are_those_of_the_command(capsys):
+    with pytest.raises(SystemExit):
+        main(["progress", "log", "--help"])
+    assert LOG_OPTIONS == set(re.findall(r"--[a-z]+", capsys.readouterr().out))
+
+
+def test_cli_log_checks_the_day_without_a_date_too(tmp_path, capsys):
+    u = unit_dir(tmp_path)
+    ws = tmp_path / "ws"
+    ahead = date.today() + timedelta(days=30)
+    assert main(log_argv(u, ws, "c1-A", "pre", "--date", ahead.isoformat())) == 0
+    capsys.readouterr()
+    assert main(log_argv(u, ws, "c1-B", "post")) == 1
+    assert re.fullmatch(r"post cannot be on \d{4}-\d\d-\d\d: "
+                        rf"the first pre answer of unit 'U1' is of {ahead.isoformat()}\n", capsys.readouterr().err)
+    assert [a.phase for a in load_attempts("C", ws)] == ["pre"]
 
 
 def test_cli_log_refuses_a_day_before_the_quiz_that_comes_first(tmp_path, capsys):

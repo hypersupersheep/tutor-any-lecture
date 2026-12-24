@@ -21,7 +21,7 @@ Every time the note is copied, copy `figures/` beside it, under the same name: i
 
 Edits belong in the workspace copy. If the vault copy has changed since the last copy (the learner may have annotated it), ask before overwriting it.
 
-`cards.tsv` is not for the vault: hand it over with the sentences of [markdown](markdown.md), Delivering, about Anki's import.
+`cards.tsv` is not for the vault: hand it over as [markdown](markdown.md), Delivering, says.
 
 When a handout was made, copy `handout.pdf` beside the note in the vault after the pretest.
 

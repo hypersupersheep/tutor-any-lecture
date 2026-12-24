@@ -350,6 +350,10 @@ def test_a_unit_never_quizzed_gets_its_post_quiz_before_practice():
     for s in ("has no `post` line in the log", "ask whether they have read the note",
               "run its post quiz before any practice"):
         assert s in reviews[rule:], s
+    # A course where nothing was logged has no log to lead there.
+    which = reviews[reviews.index("**Which course.**"):reviews.index("**What is due.**")]
+    assert ("With no log, or when nothing is due, look at the units under `<workspace>/courses/` too "
+            "(Not quizzed yet, below).") in which
     quiz = section(read(SKILL), "Quiz me and reviews")
     assert quiz.index("has no `post` line in the log") < quiz.index("is practice:")
 
@@ -628,7 +632,12 @@ def test_delivery_says_what_an_import_into_anki_replaces():
     assert "by its English name" in delivering
     # An agent that reads only one of these two files is told it, or where it stands.
     assert "replaces their text and tags" in read(REFERENCES / "teaching.md")
-    assert "`cards.tsv`" in read(REFERENCES / "output-targets" / "obsidian.md")
+    assert ("`cards.tsv` is not for the vault: hand it over as [markdown](markdown.md), Delivering, says."
+            in read(REFERENCES / "output-targets" / "obsidian.md"))
+
+
+def test_a_review_that_is_due_already_is_named_after_the_post_quiz():
+    assert "a review that is due already is not under `next` but in `progress due`" in section(read(QUIZZING), "Post quiz")
 
 
 def test_changelog_names_the_review_sheet():

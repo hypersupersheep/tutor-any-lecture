@@ -17,7 +17,7 @@ from . import items as itembank
 from .items import ASSIGNED_PHASES, OPTIONAL_PHASES, find_item, load_items
 from .plan import load_plan, safe_name
 from .progress_svg import ChartRow, write_chart
-from .textstats import INLINE_CODE_RE, INLINE_MATH_RE
+from .textstats import INLINE_CODE_RE, INLINE_MATH_RE, hide_escaped_dollars
 from .unit import UnitPaths, find_unit
 
 PHASES = ("pre", "post", "d1", "d7", "d21", "practice")
@@ -78,6 +78,17 @@ def _course_file(workspace: Path, course: str, suffix: str) -> Path:
 def log_path(course: str, workspace: Path) -> Path:
     """The course's log file, ``<workspace>/progress/<course>.jsonl``."""
     return _course_file(workspace, course, ".jsonl")
+
+
+def _chart_path(workspace: Path, course: str) -> Path:
+    """The course's chart, ``<workspace>/progress/<course>.svg`` with ＃ for # and ％ for %.
+
+    The page links the chart by this name. In a link # starts a fragment and % an escape, and
+    escaping them does not help everywhere: Obsidian reads the address with decodeURI, which
+    leaves %23 as it is. The full-width signs stand for themselves in every reader.
+    """
+    path = _course_file(workspace, course, ".svg")
+    return path.with_name(path.name.replace("#", "＃").replace("%", "％"))
 
 
 def log_attempt(a: Attempt, workspace: Path) -> Path:
@@ -195,11 +206,10 @@ def _parse_line(line: str) -> Attempt | str:
     return Attempt(**values)
 
 
-def _stamp(day: date | None) -> str:
-    """The local time now, with its UTC offset, moved to ``day`` when one is given."""
-    now = datetime.now()
+def _stamp(day: date) -> str:
+    """The local time now, with its UTC offset, moved to ``day``."""
     # A naive local time made aware by astimezone() gets the offset in force on that day.
-    moment = datetime.combine(day if day is not None else now.date(), now.time())
+    moment = datetime.combine(day, datetime.now().time())
     return moment.astimezone().isoformat(timespec="seconds")
 
 
@@ -273,8 +283,8 @@ def log_from_unit(
 
     ``day`` is the day the answer was given (default: today), for an answer logged later.
     ``answer`` is the learner's answer, kept without surrounding whitespace (empty: None).
-    An item given a phase other than its own, or a ``day`` before the unit's quiz that comes
-    first, raises ValueError and writes nothing.
+    An item given a phase other than its own, or a day (given or today) before the unit's quiz
+    that comes first, raises ValueError and writes nothing.
     """
     paths = UnitPaths(unit)
     plan = load_plan(paths.plan)
@@ -283,8 +293,9 @@ def log_from_unit(
     own, assignment = _own_phase(item, paths)
     if phase != own:
         raise ValueError(f"item {item.id} belongs to phase {own}, not {phase}")
-    if day is not None:
-        _check_day(day, phase, plan.unit, load_attempts(plan.course, workspace))
+    if day is None:
+        day = date.today()
+    _check_day(day, phase, plan.unit, load_attempts(plan.course, workspace))
     answer = answer.strip() if answer is not None else None
     a = Attempt(
         ts=_stamp(day),
@@ -629,13 +640,17 @@ def _percent(x: float | None) -> str:
     return "—" if x is None else f"{_whole(x)}%"
 
 
-# What Markdown (with Obsidian's ==highlight==) would take for markup instead of printing it.
-_MARKUP_RE = re.compile(r"[\\`*_<\[$~&]|=(?==)|(?<==)=")
+# What Markdown (with Obsidian's ==highlight== and %%comment%%) would take for markup instead of printing it.
+_MARKUP_RE = re.compile(r"[\\`*_<\[$~&]|=(?==)|(?<==)=|%(?=%)|(?<=%)%")
+# Stands for the two characters of ``\\$`` while ``_literal`` looks for spans and markup.
+_ESCAPED_DOLLAR = "\ue00a" * 2
 
 
 def _literal(text: str) -> str:
     """``text`` as Markdown that shows it as it is written: ``List<int>`` and ``a*b + c*d``
-    lose nothing. A whole code span or ``$…$`` formula stays one."""
+    lose nothing. A whole code span or ``$…$`` formula stays one, and so does ``\\$``, the
+    currency sign as prompts write it."""
+    text = hide_escaped_dollars(text, _ESCAPED_DOLLAR)
     out: list[str] = []
     pos = 0
     while pos < len(text):
@@ -644,7 +659,7 @@ def _literal(text: str) -> str:
         start, end = span.span() if span else (len(text), len(text))
         out.append(_MARKUP_RE.sub(lambda m: "\\" + m.group(), text[pos:start]) + text[start:end])
         pos = end
-    return "".join(out)
+    return "".join(out).replace(_ESCAPED_DOLLAR, "\\$")
 
 
 def _cell(text: str) -> str:
@@ -826,7 +841,7 @@ def _chart_rows(t: _Text, tracked: list[str], scores, rows_by_unit) -> list[Char
 def render_progress(course: str, workspace: Path, today: date, lang: str | None = None,
                     notices: list[str] | None = None) -> Path:
     """Write the progress page ``<workspace>/progress/<course>.md`` and, beside it, the chart
-    ``<course>.svg`` it embeds; return the page's path.
+    it embeds (``_chart_path``); return the page's path.
 
     The page's language is ``lang``, else the newest unit's note language, else English
     (``page_language``); with ``notices`` a list, the fallback notice is appended to it.
@@ -856,9 +871,7 @@ def write_progress(course: str, workspace: Path, today: date, lang: str | None =
     tracked = _tracked_units(attempts)
     rows_by_unit = {u: _concept_rows(attempts, u, plans.get(u)) for u in tracked}
     page = _course_file(workspace, course, ".md")
-    chart = _course_file(workspace, course, ".svg")
-    # In a link # starts a fragment and % an escape; a course name may hold both.
-    target = chart.name.replace("%", "%25").replace("#", "%23")
+    chart = _chart_path(workspace, course)
 
     blocks = [f"# {t('title', course=course)}", _sentence(t, tracked, scores, gains, retained)]
     if tracked:
@@ -867,7 +880,7 @@ def write_progress(course: str, workspace: Path, today: date, lang: str | None =
         table += [_unit_row(t, u, scores.get(u, {}), states[u], gains, retained) for u in tracked]
         partial = any(_partial(states, u, p) for u in tracked for p in TRACKED_PHASES)
         blocks += [
-            f"![{t('chart_alt')}](<{target}>)",
+            f"![{t('chart_alt')}](<{chart.name}>)",
             f"## {t('units_heading')}",
             "\n".join(table),
             t("scale_note"),

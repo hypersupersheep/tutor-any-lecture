@@ -6,7 +6,6 @@ from datetime import date
 from importlib import resources
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import unquote, urlsplit
 
 import pytest
 
@@ -300,6 +299,20 @@ def test_wrong_answers_are_shown_as_they_were_given(tmp_path):
     assert "\\`vector" in second and second.endswith('…"')
 
 
+@pytest.mark.parametrize("prompt, shown", [
+    # a currency sign is written \$, and a formula beside it stays a formula
+    (r"A textbook costs \$20 and a pen \$5 (=$p$). Total?", r"A textbook costs \$20 and a pen \$5 (=$p$). Total?"),
+    (r"A textbook costs \$20 and a pen \$5.", r"A textbook costs \$20 and a pen \$5."),
+    ("A pen costs $5 today.", r"A pen costs \$5 today."),
+    # Obsidian hides what stands between two %%
+    ("What do %%time and %%timeit print?", r"What do \%\%time and \%\%timeit print?"),
+    ("Is 5% of 20 1?", "Is 5% of 20 1?"),
+])
+def test_currency_and_percent_signs_of_a_prompt(tmp_path, prompt, shown):
+    write_attempts(tmp_path, [attempt(score=0, confidence=3, prompt=prompt)])
+    assert f'"{shown}"' in render_lines(tmp_path, date(2026, 11, 20))[-1]
+
+
 def test_chinese_sentence(tmp_path):
     write_attempts(tmp_path)
     lines = render_lines(tmp_path, date(2026, 11, 27), lang="zh")
@@ -317,16 +330,21 @@ def test_image_line_survives_spaces(tmp_path):
     assert (page.parent / "CS 101 - Intro.svg").is_file()
 
 
-@pytest.mark.parametrize("course", ["C# Programming", "100% Stats", "50%23 #1"])
-def test_image_link_finds_the_chart(tmp_path, course):
+@pytest.mark.parametrize("course, chart", [
+    ("C# Programming", "C＃ Programming.svg"), ("100% Stats", "100％ Stats.svg"), ("50%23 #1", "50％23 ＃1.svg"),
+])
+def test_image_link_finds_the_chart(tmp_path, capsys, course, chart):
+    """No reader has anything to decode in the link; the log and the page keep the course's own name."""
     write_attempts(tmp_path, [attempt(course=course)])
-    page = render_progress(course, tmp_path, date(2026, 11, 20))
-    (image,) = [x for x in page.read_text(encoding="utf-8").splitlines() if x.startswith("![")]
-    target = image[image.index("](<") + 3 : -2]
-    parts = urlsplit(target)
-    assert (parts.query, parts.fragment) == ("", "")
-    assert unquote(parts.path) == f"{course}.svg"
-    assert (page.parent / unquote(parts.path)).is_file()
+    assert main(["progress", "render", "--course", course, "--date", "2026-11-20", "--workspace", str(tmp_path)]) == 0
+    folder = tmp_path / "progress"
+    page = folder / f"{course}.md"
+    assert json.loads(capsys.readouterr().out)["paths"] == [str(page), str(folder / chart)]
+    assert sorted(p.name for p in folder.iterdir()) == sorted([f"{course}.jsonl", f"{course}.md", chart])
+    lines = page.read_text(encoding="utf-8").splitlines()
+    assert course in lines[0]
+    (image,) = [x for x in lines if x.startswith("![")]
+    assert image.endswith(f"](<{chart}>)")
 
 
 def test_notices_collect_the_fallback(tmp_path):
@@ -547,5 +565,6 @@ def test_documents_name_the_language_flag_and_the_chart():
     commands = (SKILL_DIR / "references" / "commands.md").read_text(encoding="utf-8")
     assert "--lang" in skill and "--lang" in quizzing
     assert "<course>.svg" in quizzing and "<course>.svg" in markdown
+    assert "<course>.svg` (a # or % of the course's name as ＃ or ％)" in quizzing
     (writes,) = [line for line in commands.splitlines() if line.startswith("**Commands that write a file**")]
     assert "`progress render`, the page and its chart, with `lang`" in writes

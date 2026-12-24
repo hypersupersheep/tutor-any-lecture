@@ -437,7 +437,8 @@ def test_skill_says_what_the_delivery_and_the_end_of_a_quiz_hold():
                "line and one plain sentence for each WARN left; `verify.json` holds the line and what each WARN found.")
     assert 0 <= deliver.find(message) < deliver.index('With "quiz" listed')
     post = section(body, "## Post quiz")
-    for s in ("cards add-misses", "the score beside the pretest's", "the days of the reviews, which it prints under `next`"):
+    for s in ("cards add-misses", "the score beside the pretest's", "the days of the reviews, which it prints under `next`",
+              "due already is not under `next` but in `progress due`"):
         assert s in post, s
     reviews = section(body, "## Quiz me and reviews")
     assert "`tutor-any-lecture items next --unit DIR --phase practice`" in reviews

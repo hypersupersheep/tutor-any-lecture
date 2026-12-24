@@ -256,7 +256,8 @@ def test_assignment_must_hold_the_tracked_concepts():
         (result,) = [r for r in validate_items(items, PLAN, None, "en", assigned) if r.name == "variants"]
         return result.status, result.details
 
-    redraw = "run `tutor-any-lecture items assign --unit DIR --force`, then write the pretest section again"
+    redraw = ("before the pretest has been asked, run `tutor-any-lecture items assign --unit DIR --force` and write "
+              "the pretest section again; afterwards the tracked concepts stay as they were asked")
     a = assign_variants(ITEMS, "C|U1")
     assert variants(a) == ("PASS", [])
     # c5 got its variants after the assignment: no phase would ask it
@@ -272,6 +273,28 @@ def test_assignment_must_hold_the_tracked_concepts():
     four = {**ITEMS, "tracked": {c: v for c, v in ITEMS["tracked"].items() if c != "c5"}}
     for assigned in (a, older):
         assert variants(assigned, four) == ("FAIL", ["c5: tracked in plan.json but has no variants in items.json"])
+
+
+def test_a_replaced_concept_is_named_while_its_variants_remain():
+    """The draw is made over items.json, so a concept left there would be asked again."""
+    def variants(items, assigned):
+        (result,) = [r for r in validate_items(items, newer, None, "en", assigned) if r.name == "variants"]
+        return result.status, [d.split(":")[0] for d in result.details], result.details
+
+    old = assign_variants(ITEMS, "C|U1")  # c1 to c5
+    c6 = {letter: dataclasses.replace(it, id=f"c6-{letter}", concept="c6")
+          for letter, it in ITEMS["tracked"]["c5"].items()}
+    both = {**ITEMS, "tracked": {**ITEMS["tracked"], "c6": c6}}
+    newer = dataclasses.replace(PLAN, tracked=["c1", "c2", "c3", "c4", "c6"])
+    status, named, details = variants(both, old)
+    assert (status, named) == ("FAIL", ["c6", "c5"])
+    assert "take them out first, because the draw is made over items.json" in details[1]
+    # a draw over both keeps c5, and the check still says so
+    assert variants(both, assign_variants(both, "C|U1"))[:2] == ("FAIL", ["c5"])
+    without = {**both, "tracked": {c: v for c, v in both["tracked"].items() if c != "c5"}}
+    drawn = assign_variants(without, "C|U1")
+    assert len(drawn["concepts"]) == 5
+    assert variants(without, drawn)[:2] == ("PASS", [])
 
 
 def test_find_item_and_get(tmp_path, capsys):

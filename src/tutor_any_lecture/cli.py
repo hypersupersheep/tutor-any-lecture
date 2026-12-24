@@ -1284,11 +1284,20 @@ def _restore_handlers(replaced: dict) -> None:
             pass
 
 
+# The long options of `progress log`: after --answer they are no answer (its text was left out).
+LOG_OPTIONS = frozenset({"--unit", "--item", "--phase", "--score", "--confidence", "--exposure", "--date", "--answer",
+                         "--workspace", "--help"})
+
+
 def _with_answer_joined(argv: list[str]) -> list[str]:
-    """``--answer -θ`` as ``--answer=-θ``: argparse takes a value that starts with a minus sign for an option."""
+    """``--answer -θ`` as ``--answer=-θ``: argparse takes a value that starts with a minus sign for an option.
+
+    One of the command's own long options (``--date``, ``--date=…``) is left alone, so that argparse
+    reports the missing text; ``--i`` is an answer, not short for ``--item``.
+    """
     out: list[str] = []
     for arg in argv:
-        if out and out[-1] == "--answer" and arg.startswith("-"):
+        if out and out[-1] == "--answer" and arg.startswith("-") and arg.split("=", 1)[0] not in LOG_OPTIONS:
             out[-1] = f"--answer={arg}"
         else:
             out.append(arg)

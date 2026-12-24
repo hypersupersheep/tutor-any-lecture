@@ -115,7 +115,11 @@ def test_workspace_resolves_through_profile(tmp_cfg):
     assert workspace() == tmp_cfg / "ws"
 
 
-@pytest.mark.parametrize("value", ["Documents/Lectures", "", "."])
+@pytest.mark.parametrize("value", [
+    "Documents/Lectures", "", ".",
+    pytest.param("~nosuchuser/x", marks=pytest.mark.skipif(
+        sys.platform == "win32", reason="on Windows Python guesses a home folder for any user name")),
+])
 def test_workspace_must_be_a_full_path(tmp_cfg, value):
     with pytest.raises(ProfileError, match="^workspace: "):
         set_value("workspace", value)

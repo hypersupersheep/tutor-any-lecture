@@ -91,7 +91,7 @@ Only then deliver the files: explanation.md, cards.tsv, the map files (`overview
 When the learner says they have read the note (only with "quiz" in plan.outputs), quiz them as [quizzing](references/quizzing.md) says:
 1. run `tutor-any-lecture items next --unit DIR --phase post` and ask its `items` one at a time, with the note closed: confidence first, then the answer and rubric with `items get`, then the grade; log each with `tutor-any-lecture progress log --unit DIR --item ID --phase post --score S --confidence K --answer TEXT` (`--date YYYY-MM-DD` for an answer given on another day);
 2. with "cards" in plan.outputs, run `tutor-any-lecture cards add-misses --unit DIR`, rewrite the new cards and run `cards export` again;
-3. run `tutor-any-lecture progress render --course C`, then tell the learner the score beside the pretest's, what to read again, and the days of the reviews, which it prints under `next`.
+3. run `tutor-any-lecture progress render --course C`, then tell the learner the score beside the pretest's, what to read again, and the days of the reviews, which it prints under `next` (a review that is due already is not under `next` but in `progress due`: name it too).
 
 ## Quiz me and reviews
 
