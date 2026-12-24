@@ -417,11 +417,13 @@ def test_skill_md_points_to_quizzing():
     assert ("- [quizzing](references/quizzing.md): asking, grading, logging; the pretest, the post quiz, the reviews, "
             "the progress page.") in references.split("\n")
     introduction = body.split("\n## ", 1)[0].strip()
-    assert introduction.endswith(
-        "Read a reference whole before the step that names it; when your tool cuts it off, read on from there.")
-    first = next(line for line in section(body, "## Step 0: Check the tool").split("\n") if line.startswith("- "))
-    assert first == ("- For a quiz only, take the command's path as the bullet on `cli-path` says, skip the rest of this "
-                     'step and go to "Quiz me and reviews".')
+    assert "Read a reference whole before the step that names it, one file in a call" in introduction
+    first, second = [line for line in section(body, "## Step 0: Check the tool").split("\n") if line.startswith("- ")][:2]
+    assert first.startswith("- Find the command first: `tutor-any-lecture` on PATH, else the absolute path in ")
+    assert first.endswith("Use it for every call. If neither works, offer to install it (below).")
+    assert second.startswith('- For a quiz only, go on to "Quiz me and reviews". For a unit that an earlier session '
+                             "finished, run doctor once")
+    assert "`tutor-any-lecture verify --unit DIR`" in second and "look yourself at what a WARN asks you" in second
     for heading, phase in (("## Pretest, then deliver", "pre"), ("## Post quiz", "post")):
         part = section(body, heading)
         assert "[quizzing](references/quizzing.md) says" in part
@@ -435,8 +437,9 @@ def test_skill_says_what_the_delivery_and_the_end_of_a_quiz_hold():
     (drawing,) = [line for line in delivery.split("\n") if line.startswith("Map drawing: ")]
     assert drawing.startswith('Map drawing: with "map" in plan.outputs and no drawing there yet, run ')
     (deliver,) = [line for line in delivery.split("\n") if line.startswith("Only then deliver the files")]
-    message = ("The delivery message starts with the note and the sections to read closely. It holds the gate's `report` "
-               "line and one plain sentence for each WARN left; `verify.json` holds the line and what each WARN found.")
+    message = ("The delivery message starts with the note and the sections to read closely, if there are any. It holds the "
+               "gate's `report` line, one line on the second reading and one plain sentence for each WARN left; "
+               "`verify.json` holds the line and what each WARN found.")
     assert 0 <= deliver.find(message) < deliver.index('With "quiz" listed')
     post = section(body, "## Post quiz")
     for s in ("cards add-misses", "the score beside the pretest's", "the days of the reviews, which it prints under `next`",

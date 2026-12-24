@@ -5,7 +5,7 @@ description: Use when the user wants to learn from a lecture, recorded class, ta
 
 # Tutor Any Lecture
 
-Turn one lecture (a recording, a link, a transcript or a slide deck) into a cited explanation note, a pretest, a quiz bank, Anki cards and an overview map, checked by a gate before delivery; then quiz the learner after reading and at spaced reviews. The `tutor-any-lecture` command does the deterministic work: acquisition, transcription, checks and rendering. You write prose and JSON, grade answers and call the command. Read a reference whole before the step that names it; when your tool cuts it off, read on from there.
+Turn one lecture (a recording, a link, a transcript or a slide deck) into a cited explanation note, a pretest, a quiz bank, Anki cards and an overview map, checked by a gate before delivery; then quiz the learner after reading and at spaced reviews. The `tutor-any-lecture` command does the deterministic work: acquisition, transcription, checks and rendering. You write prose and JSON, grade answers and call the command. Read a reference whole before the step that names it, one file in a call and with your file tool rather than the shell, which cuts long output. One unit needs the adapter of its source, writing, teaching, gate, second-reading, quizzing and the page of its output target, and handout for a handout; the others answer a question when it comes up.
 
 ## Running commands
 
@@ -15,11 +15,11 @@ Turn one lecture (a recording, a link, a transcript or a slide deck) into a cite
 
 ## Step 0: Check the tool
 
-- For a quiz only, take the command's path as the bullet on `cli-path` says, skip the rest of this step and go to "Quiz me and reviews".
+- Find the command first: `tutor-any-lecture` on PATH, else the absolute path in `${XDG_CONFIG_HOME:-$HOME/.config}/tutor-any-lecture/cli-path` (macOS, Linux) or `%APPDATA%\tutor-any-lecture\cli-path` (Windows). Use it for every call. If neither works, offer to install it (below).
+- For a quiz only, go on to "Quiz me and reviews". For a unit that an earlier session finished, run doctor once (the next bullet), then `tutor-any-lecture verify --unit DIR`, look yourself at what a WARN asks you to compare, and go on at the step that is open. For that, quizzing, the output target's page (Delivering) and profile (First run) are enough.
 - Look at `assets/vision-probe.png` in the skill folder and read its one word. Then run `tutor-any-lecture doctor --json --skill '<skill folder>' --vision-word WORD`, where `<skill folder>` is the folder that holds this SKILL.md and WORD is that word, or `none` when you cannot view images; the `vision` check says whether you can read images. Ready (`"ready": true`, exit 0): continue. Not ready (exit 3): show the `fix` lines of the failing checks and offer to apply them. A fix that starts with "Optional:" never blocks readiness.
-- If the `skill_version` check is not ok, or doctor exits 2 because it does not know `--skill` or `--vision-word`, offer to reinstall the command with the installer below.
-- If the command is not found, read the CLI's absolute path from `${XDG_CONFIG_HOME:-$HOME/.config}/tutor-any-lecture/cli-path` (macOS, Linux) or `%APPDATA%\tutor-any-lecture\cli-path` (Windows), and use that path in place of `tutor-any-lecture` for every call in this session.
-- If neither works, offer to install the command with the installer in this skill's folder. The skill is already installed, so pass `--cli-only` (`-CliOnly` on Windows). Run it only after the user agrees:
+- If the `skill_version` check is not ok, or doctor exits 2 because it does not know `--skill` or `--vision-word`, offer to install the command again.
+- The installer is in this skill's folder. The skill is already installed, so pass `--cli-only` (`-CliOnly` on Windows). Run it only after the user agrees:
   - macOS, Linux: `scripts/install.sh`, as `bash '<skill folder>/scripts/install.sh' --yes --cli-only`;
   - Windows (Windows PowerShell 5.1 or PowerShell 7, also from Git Bash): `scripts/install.ps1`, as `powershell -NoProfile -ExecutionPolicy Bypass -File "<skill folder>\scripts\install.ps1" -Yes -CliOnly`. `bash install.sh` is not for Windows.
 - Installer exit codes: 0 ready (the command's path is now in `cli-path`); 1 failed or cancelled: show its stderr; 2 a bad option: correct the command; 3 needs action: when the doctor JSON (`"ready": false`) is the second-to-last stdout line, show the failing checks' `fix` lines; otherwise show what it printed on stderr (uv and Python 3.11+ missing, a Python without its venv module or too new for speech recognition, git missing, a release tag that cannot be fetched, or a Windows shell, for which it prints the PowerShell command to run instead). After a real install, the last stdout line is the selftest command with the command's full path.
@@ -28,12 +28,14 @@ Turn one lecture (a recording, a link, a transcript or a slide deck) into a cite
 
 ## Understand the request
 
-Infer what the user wants (which lecture, which outputs, how deep) and the settings from the conversation. On the first run ask no questions; use the defaults. Settings live in `profile.yaml` in the config dir (the folder that holds `cli-path`); `tutor-any-lecture profile show` prints them. At the end of the first post quiz (at delivery, for a unit without a quiz) offer to change them; you do it with `tutor-any-lecture profile set KEY VALUE`. Keys, value sets and the consent gate are in [profile](references/profile.md).
+Infer what the user wants (which lecture, which outputs, how deep) and the settings from the conversation. On the first run ask no questions; use the defaults. Settings live in `profile.yaml` in the config dir (the folder that holds `cli-path`); `tutor-any-lecture profile show` prints them. At the end of the first post quiz (at delivery, for a unit without a quiz) offer to change them, with `tutor-any-lecture profile set KEY VALUE`. Keys, value sets and the consent gate are in [profile](references/profile.md).
 
 ## Acquire
 
 1. Pick the unit folder first: `<workspace>/courses/<course>/<unit>/`, and remember both folder names. They become `course` and `unit` in plan.json, in `progress/<course>.jsonl` and in the card GUIDs. Take them from the user's wording, following the naming rule in [teaching](references/teaching.md) (write `CS 101 - Intro`, not `CS 101: Intro`); reuse them unchanged for later units of the same course. A later rename changes the folder only, never plan.json.
-   - When the learner gives only a link, run `tutor-any-lecture acquire url --url U --info` first (it writes nothing) and name the unit after its `title`, made safe for a folder name (`Lecture 3: Graphs/BFS` becomes `Lecture 3 - Graphs - BFS`). Ask for the course only when nothing (the title, the uploader, the conversation) suggests one.
+   - When the learner gives only a link, run `tutor-any-lecture acquire url --url U --info` first (it writes nothing) and name the unit after its `title`, made safe for a folder name (`Lecture 3: Graphs/BFS` becomes `Lecture 3 - Graphs - BFS`). With no course named or suggested, the subject is the course.
+   - When the file names say nothing (`MIT7_016F18_lec13_300k.mp4`), take a provisional name and look at the first and last slide, the title card or the first minutes of the transcript; the folder may still be renamed until plan.json is written.
+   - A lecture whose recording is split over several files is one unit for each part, named so (`Week 4 - part 1`). Several slide files of one lecture go into one unit, in one `slides --pdf` call.
 2. For a folder of materials, run `tutor-any-lecture acquire route --folder <materials> --unit <unit folder>`. It only plans. Then:
    - a question about `unsafe-name` or `old-deck`: ask the learner to do what its `text` says, then run the route again;
    - `folders` names the subfolders, which it does not open: when one may hold more of this lecture, route it too;
@@ -56,11 +58,12 @@ Infer what the user wants (which lecture, which outputs, how deep) and the setti
 
 ## Read and plan
 
-Read the transcript, slides, chapters and suspects, then write plan.json in the unit folder (its shape, what the command rejects, `sections` and the concept `type` values are in [teaching](references/teaching.md)). Resolve every value to a concrete one:
+Read the transcript, slides, chapters and suspects, then write plan.json in the unit folder (its shape is in [teaching](references/teaching.md)). When the lecture does not hold what the learner expects from it, say so among the things not covered and at the top of the delivery message. Resolve every value to a concrete one:
 - `note_language`: the profile value, or the language of the conversation when the profile says auto;
 - `lecture_language`: the profile value, or, when auto, source.json's `lecture_language`, or the language you read in the transcript or slides;
 - both as lowercase primary subtags ("en", "zh", "ja"), never "auto";
-- `goal`, `outputs` and `quote_density` from the profile; `output_target` from the profile, with notion and github written as markdown;
+- `goal`: what the learner asked for in this conversation (`quick` for a short version, a summary or a hurry, `exam` for an exam), else the profile's value; one request does not change the profile;
+- `outputs` and `quote_density` from the profile; `output_target` from the profile, with notion and github written as markdown;
 - `duration_s` from source.json's `duration` (null when unknown);
 - `course` and `unit`: the two folder names from Acquire; `tracked`: 5 concept ids, or all when there are fewer than 5.
 
@@ -69,30 +72,34 @@ Read the transcript, slides, chapters and suspects, then write plan.json in the 
 Follow [writing](references/writing.md) (the note contract) and [teaching](references/teaching.md) (items, cards, map; items.json layout). Order of work:
 1. write items.json, then run `tutor-any-lecture items assign --unit DIR`;
 2. write the pretest section of explanation.md: the prompts from `tutor-any-lecture items next --unit DIR --phase pre`, the answers from items.json;
-3. write the rest of the note with plain time citations such as `(13:42)`, then always run `tutor-any-lecture cite link --unit DIR`, again after every edit: it links each time to its second where the video's address allows, and otherwise changes nothing and says why;
+3. write the rest of the note with plain time citations such as `(13:42)`, then always run `tutor-any-lecture cite link --unit DIR`, again after every edit; it links the times where the video's address allows;
 4. write cards.json and map.json for the outputs listed in plan.json.
 
 For each output plan.json leaves out, skip its artefact and its step: no "cards": cards.json, `cards export` and `cards add-misses`; no "map": map.json (unless a handout is made) and `map mermaid`; no "pretest": the pretest section and the pretest in chat (with "quiz" listed, the gate then warns `pretest_complete`); no "quiz": the `tal:check` sections and every quiz in chat (pretest, post quiz, reviews, practice), so nothing is logged for that unit; neither "pretest" nor "quiz": items.json and `items assign` too; no "handout" or no "review_sheet": that one is not made unless the learner asks for it. explanation.md is always written: the gate reads it.
 
-A command that finds plan.json, items.json, assignment.json, cards.json or map.json malformed exits 1 with one stderr line that starts with the file's name: fix that file, then rerun the command.
-
 ## Gate
 
-Run `tutor-any-lecture cite link --unit DIR` first, then `tutor-any-lecture cards export --unit DIR` when "cards" is in plan.outputs and `tutor-any-lecture map mermaid --unit DIR` when "map" is; then `tutor-any-lecture verify --unit DIR`. Fix and rerun until overall is PASS (exit 0); after three verify runs in a row that FAIL with the same details, stop and tell the learner the note did not pass. Report the `report` line exactly as printed, with one plain sentence per WARN left, in the note language. A note that an earlier session checked goes through `verify` again before you deliver it. Say `Automated checks passed; reviewed once visually.` only after [the visual check](references/visual-check.md); never claim a visual review that did not happen. The `measures:` line shows how close the note is to each limit. Check names: [gate](references/gate.md); exit codes: [commands](references/commands.md).
+Run `tutor-any-lecture cite link --unit DIR` first, then `tutor-any-lecture cards export --unit DIR` when "cards" is in plan.outputs and `tutor-any-lecture map mermaid --unit DIR` when "map" is; then `tutor-any-lecture verify --unit DIR`. Fix and rerun until overall is PASS (exit 0); after three verify runs in a row that FAIL with the same details, stop and tell the learner the note did not pass. Report the `report` line exactly as printed, with one plain sentence per WARN left, in the note language. Say `Automated checks passed; reviewed once visually.` only after [the visual check](references/visual-check.md); never claim a visual review that did not happen. The `measures:` line shows how close the note is to each limit. Check names: [gate](references/gate.md); exit codes: [commands](references/commands.md).
+
+## Second reading
+
+The gate cannot see a claim that is a little stronger than the lecturer's, or a question with two right answers. After it has passed, have the finished material read against the lecture, by a subagent where your agent can start one, as [second-reading](references/second-reading.md) says; look each finding up, correct what holds in every file that has it, and run the gate again. The order from here: write handout.md if a handout is to be made; the second reading; the corrections and the gate; render the handout; draw the map, because the handout's layout may still change map.json; the pretest, because a question must not change once it was asked; then deliver. Leave the reading out when the learner is in a hurry or wants to save usage, and say so when you deliver.
 
 ## Pretest, then deliver
 
-After the gate passes, when "quiz" and "pretest" are in plan.outputs, run the pretest in chat before the learner sees the note, as [quizzing](references/quizzing.md) says: ask the `items` of `tutor-any-lecture items next --unit DIR --phase pre` one at a time, then how sure they are, then fetch the answer and rubric with `tutor-any-lecture items get --unit DIR --id ID`, then grade, then log with `tutor-any-lecture progress log --unit DIR --item ID --phase pre --score S --confidence K --answer TEXT`. Say that a low pretest score is normal. After the last item, tell the learner which sections to read closely.
-
 Map drawing: with "map" in plan.outputs and no drawing there yet, run `tutor-any-lecture map render --unit DIR` (add `--obsidian` when output_target is obsidian); per view it writes an editable Excalidraw file and a PNG, and keeps existing ones unless you add `--force`, which you never do once the learner may have edited one. The PNG needs a Chromium-family browser and, the first time, the network. Exit 3 names what is missing: tell the learner, and rerun with `--no-png` for the editable file alone.
-Only then deliver the files: explanation.md, cards.tsv, the map files (`overview-<view>.mmd` for each view, or `overview.mmd`, and the drawings of map render) and, when plan.outputs lists them or the learner asked, the handout and the review sheet (make them first: Optional extras); where they go per `output_target` is in [markdown](references/output-targets/markdown.md) and [obsidian](references/output-targets/obsidian.md). The delivery message starts with the note and the sections to read closely. It holds the gate's `report` line and one plain sentence for each WARN left; `verify.json` holds the line and what each WARN found. The other files get a line each at its end. With "quiz" listed, ask the learner to read the note and to tell you when they have; importing cards.tsv into Anki waits for the end of the post quiz.
+
+When the learner needs the note within a few hours, say what the pretest takes, about ten minutes, and offer the note first. When "quiz" and "pretest" are in plan.outputs, run the pretest in chat before the learner sees the note, as [quizzing](references/quizzing.md) says: ask the `items` of `tutor-any-lecture items next --unit DIR --phase pre` one at a time, then how sure they are, then fetch the answer and rubric with `tutor-any-lecture items get --unit DIR --id ID`, then grade, then log with `tutor-any-lecture progress log --unit DIR --item ID --phase pre --score S --confidence K --answer TEXT`. After the last item, tell the learner which sections to read closely.
+
+Only then deliver the files: explanation.md, cards.tsv, the map files (`overview-<view>.mmd` for each view, or `overview.mmd`, and the drawings of map render) and, when plan.outputs lists them or the learner asked, the handout and the review sheet (make them first: Second reading); where they go per `output_target` is in [markdown](references/output-targets/markdown.md) and [obsidian](references/output-targets/obsidian.md). The delivery message starts with the note and the sections to read closely, if there are any. It holds the gate's `report` line, one line on the second reading and one plain sentence for each WARN left; `verify.json` holds the line and what each WARN found. The other files get a line each at its end. With "quiz" listed, ask the learner to read the note and to tell you when they have; importing cards.tsv into Anki waits for the end of the post quiz. A look at the pages of a PDF or at a drawing by an earlier session counts as long as the file has not changed since.
 
 ## Post quiz
 
 When the learner says they have read the note (only with "quiz" in plan.outputs), quiz them as [quizzing](references/quizzing.md) says:
 1. run `tutor-any-lecture items next --unit DIR --phase post` and ask its `items` one at a time, with the note closed: confidence first, then the answer and rubric with `items get`, then the grade; log each with `tutor-any-lecture progress log --unit DIR --item ID --phase post --score S --confidence K --answer TEXT` (`--date YYYY-MM-DD` for an answer given on another day);
-2. with "cards" in plan.outputs, run `tutor-any-lecture cards add-misses --unit DIR`, rewrite the new cards and run `cards export` again;
-3. run `tutor-any-lecture progress render --course C`, then tell the learner the score beside the pretest's, what to read again, and the days of the reviews, which it prints under `next` (a review that is due already is not under `next` but in `progress due`: name it too).
+2. with "cards" in plan.outputs, run `tutor-any-lecture cards add-misses --unit DIR`; when it added cards, rewrite them and run `cards export` again;
+3. run `tutor-any-lecture progress render --course C`, then tell the learner the score beside the pretest's, what to read again, and the days of the reviews, which it prints under `next` (a review that is due already is not under `next` but in `progress due`: name it too);
+4. offer the review of tomorrow and, after a learner's first unit, the settings, as quizzing says.
 
 ## Quiz me and reviews
 
@@ -106,7 +113,7 @@ When the learner says they have read the note (only with "quiz" in plan.outputs)
 
 Extras are optional and never part of the gate.
 - The audio lesson is experimental in this version (Apple Silicon only, its rules are written in Chinese) and is not offered unless the learner asks. Then follow the [audio script rules](references/audio-script-rules.md) and run `scripts/tts_synthesize.py` directly with any Python that has `mlx-audio` and numpy installed, with ffmpeg and ffprobe on PATH; `<python>` in that file means that interpreter. If mlx-audio is missing, tell the user to install it (`pip install mlx-audio`); never install it silently.
-- Handout and review sheet: make each when plan.outputs lists it ("handout", "review_sheet") or the learner asks for it. The handout is the whole lecture by topic, typeset, for reading and writing on; the review sheet is a page or two an hour, as handwriting, for recall. Handout: write `handout.md` as [handout](references/handout.md) says, run `tutor-any-lecture handout validate --unit DIR`, then `tutor-any-lecture handout render --unit DIR`. Review sheet: write `review-sheet.md` as the handwritten-notes-pdf skill says, then run `tutor-any-lecture sheet render --unit DIR` (`--cloze` for the fill-in-the-blank version). Each needs a browser and fetches its fonts and KaTeX once; on exit 3 tell the learner what is missing. Look at every page before you deliver it, and deliver it after the pretest, because it shows the answers.
+- Handout and review sheet: make each when plan.outputs lists it ("handout", "review_sheet") or the learner asks for it. The handout is the whole lecture by topic, typeset, for reading and writing on; the review sheet is a page or two an hour, as handwriting, for recall. Handout: write `handout.md` as [handout](references/handout.md) says and run `tutor-any-lecture handout validate --unit DIR`; after the second reading, `tutor-any-lecture handout render --unit DIR`. Review sheet: write `review-sheet.md` as the handwritten-notes-pdf skill says; after the second reading, run `tutor-any-lecture sheet render --unit DIR` (`--cloze` for the fill-in-the-blank version). Each needs a browser and fetches its fonts and KaTeX once; on exit 3 tell the learner what is missing. Look at every page, and deliver it after the pretest: it shows the answers.
 
 ## Guardrails
 
@@ -123,6 +130,7 @@ Extras are optional and never part of the gate.
 - [writing](references/writing.md): the note contract: how a section explains, citations and the `(tutor)` mark, quotations, pictures, questions, length.
 - [teaching](references/teaching.md): plan.json and items.json shapes, variants, cards, map, suspects.
 - [quizzing](references/quizzing.md): asking, grading, logging; the pretest, the post quiz, the reviews, the progress page.
+- [second-reading](references/second-reading.md): who reads, the reader's text, what to do with the findings.
 - [gate](references/gate.md): the nine checks, statuses; [commands](references/commands.md): exit codes, acquisition JSON.
 - [profile](references/profile.md): settings, value sets, the consent gate, plan resolution.
 - [local](references/adapters/local.md): local video or audio: a subtitle track inside the file, else local ASR; key frames from a video without slides.
