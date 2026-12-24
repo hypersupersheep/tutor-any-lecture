@@ -5,7 +5,8 @@ frame of each picture that holds still (a slide, a written page or board), and f
 gap without one with its calmest picture. The chosen frames are saved full size to
 ``sources/keyframes/frame-NNN.jpg`` and become the pages of ``sources/slides/pages.json``,
 each with its time, by which the note cites what they show. ``sheet-1.jpg`` and so on beside
-them show the frames small, ``SHEET_FRAMES`` a sheet, for finding the ones to open.
+them show the frames small, ``SHEET_FRAMES`` a sheet, for finding the ones to open; ``read_sheet``
+puts up to four pages on one sheet, large enough to read.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import shutil
 from pathlib import Path
 
 from .citations import format_seconds
+from .cutout import page_with_picture, read_picture
 from .ffmpeg import media_streams, sample_gray_frames, save_frame
 from .slides import Page, write_pages
 from .transcript import AcquireError
@@ -59,6 +61,8 @@ SHEET_FRAMES = _SHEET_COLUMNS * _SHEET_ROWS
 # into this many pixels. All in pixels, the font size too.
 _CELL_WIDTH, _CELL_FRAME_HEIGHT, _STRIP_HEIGHT = 400, 300, 30
 _LABEL_SIZE, _LABEL_LEFT = 22, 8
+# The sheet of ``slides sheet``, for reading a board: so many pages in a row, each this many pixels wide.
+_READ_COLUMNS, _READ_WIDTH = 2, 960
 
 
 def changed_blocks(a: bytes, b: bytes) -> bytes:
@@ -218,25 +222,52 @@ def _write_sheets(folder: Path, pages: list[Page]) -> None:
 
 
 def _write_sheet(path: Path, pages: list[Page]) -> None:
-    """Save one sheet: the frames of ``pages`` row by row, each under its page number and time."""
-    from PIL import Image, ImageDraw, ImageFont
+    """Save one overview sheet: the frames of ``pages``, made small."""
+    from PIL import Image
 
     small = []
     for page in pages:
         with Image.open(path.with_name(Path(page.image).name)) as frame:
             frame.thumbnail((_CELL_WIDTH, _CELL_FRAME_HEIGHT))  # never enlarges
             small.append(frame.convert("RGB"))
-    row_height = _STRIP_HEIGHT + max(frame.height for frame in small)
-    rows = math.ceil(len(pages) / _SHEET_COLUMNS)
+    _draw_sheet(path, pages, small, _SHEET_COLUMNS, _CELL_WIDTH)
+
+
+def _draw_sheet(path: Path, pages: list[Page], pictures: list, columns: int, cell_width: int) -> None:
+    """Save ``pictures`` row by row, ``columns`` in a row, each under the number and the time (if any) of its page."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    row_height = _STRIP_HEIGHT + max(picture.height for picture in pictures)
+    rows = math.ceil(len(pages) / columns)
     font = ImageFont.load_default(size=_LABEL_SIZE)
-    with Image.new("RGB", (_SHEET_COLUMNS * _CELL_WIDTH, rows * row_height), "white") as sheet:
+    with Image.new("RGB", (columns * cell_width, rows * row_height), "white") as sheet:
         draw = ImageDraw.Draw(sheet)
-        for i, (page, frame) in enumerate(zip(pages, small)):
-            x, y = i % _SHEET_COLUMNS * _CELL_WIDTH, i // _SHEET_COLUMNS * row_height
-            label = f"{page.n}    {format_seconds(page.time)}"
+        for i, (page, picture) in enumerate(zip(pages, pictures)):
+            x, y = i % columns * cell_width, i // columns * row_height
+            label = str(page.n) if page.time is None else f"{page.n}    {format_seconds(page.time)}"
             draw.text((x + _LABEL_LEFT, y + _STRIP_HEIGHT // 2), label, fill="black", font=font, anchor="lm")
-            sheet.paste(frame, (x, y + _STRIP_HEIGHT))
+            sheet.paste(picture, (x, y + _STRIP_HEIGHT))
         sheet.save(path, "JPEG", quality=85)
+
+
+def read_sheet(unit: Path, numbers: list[int]) -> Path:
+    """Save the pictures of the pages ``numbers`` of pages.json, in that order, on one sheet and return its path.
+
+    Every kind of page counts: key frames, photos, slides of a PDF. Each picture is ``_READ_WIDTH`` pixels wide,
+    enlarged where it is smaller. An unknown page, or one without a picture that can be read, raises
+    ``ValueError``; then nothing is written. A sheet of the same pages is replaced.
+    """
+    from PIL import Image
+
+    pages = [page_with_picture(unit, n) for n in numbers]
+    pictures = []
+    for page in pages:
+        picture, _ = read_picture(unit, page)
+        height = max(1, round(picture.height * _READ_WIDTH / picture.width))
+        pictures.append(picture.resize((_READ_WIDTH, height), Image.Resampling.LANCZOS))
+    path = UnitPaths(unit).pages.parent / f"read-{'-'.join(f'{n:03d}' for n in numbers)}.jpg"
+    _draw_sheet(path, pages, pictures, min(_READ_COLUMNS, len(pages)), _READ_WIDTH)
+    return path
 
 
 def _put_right(folder: Path, partial: Path, old: Path) -> None:

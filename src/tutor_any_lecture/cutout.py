@@ -23,7 +23,7 @@ _WIDEST = 1600
 _JPEG_FORMATS = ("JPEG", "MPO")
 
 
-def _page(unit: Path, n: int) -> Page:
+def page_with_picture(unit: Path, n: int) -> Page:
     """Page ``n`` of the unit's pages.json, which must have a picture."""
     path = UnitPaths(unit).pages
     if not path.is_file():
@@ -37,18 +37,21 @@ def _page(unit: Path, n: int) -> Page:
     return page
 
 
-def _read_picture(file: Path):
-    """(the picture as RGB, transparent parts laid on white; whether it is a JPEG), or None when it cannot be read."""
+def read_picture(unit: Path, page: Page):
+    """(the picture of ``page`` as RGB, transparent parts laid on white; whether it is a JPEG).
+
+    ``ValueError`` when it is missing or cannot be read."""
     from PIL import Image
 
     # Pillow raises many unrelated types on a bad file (UnidentifiedImageError, SyntaxError, OSError, ...).
     try:
-        with Image.open(file) as image:
+        with Image.open(UnitPaths(unit).pages.parent / page.image) as image:
             layer = image.convert("RGBA")  # reads the whole file
             ground = Image.new("RGBA", layer.size, "white")
             return Image.alpha_composite(ground, layer).convert("RGB"), image.format in _JPEG_FORMATS
-    except Exception:
-        return None
+    except Exception as e:
+        raise ValueError(f"page {page.n}: its picture {page.image} is missing or cannot be read; "
+                         "run the slides command that made it again") from e
 
 
 def _cut(image, box: Box):
@@ -81,19 +84,14 @@ def cut_picture(unit: Path, n: int, name: str, box: Box = WHOLE_PICTURE, force: 
     that shows it. A page without a picture that can be read, or a cut that shows nothing, raises
     ``ValueError``; an existing file raises ``FileExistsError`` unless ``force``. Then nothing is written.
     """
-    page = _page(unit, n)
-    paths = UnitPaths(unit)
-    read = _read_picture(paths.pages.parent / page.image)
-    if read is None:
-        raise ValueError(f"page {n}: its picture {page.image} is missing or cannot be read; "
-                         "run the slides command that made it again")
-    image, is_jpeg = read
+    page = page_with_picture(unit, n)
+    image, is_jpeg = read_picture(unit, page)
     picture = _cut(image, box)
     if picture is None:
         raise ValueError(f"page {n}: the cut shows nothing; choose another --box or --page")
 
     in_unit = f"figures/{name}.{'jpg' if is_jpeg else 'png'}"
-    target = paths.root / in_unit
+    target = UnitPaths(unit).root / in_unit
     if target.exists() and not force:
         raise FileExistsError(f"{target} already exists; rerun with --force to replace it")
     out = io.BytesIO()

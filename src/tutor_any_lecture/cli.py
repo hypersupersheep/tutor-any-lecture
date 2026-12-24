@@ -330,6 +330,7 @@ _SLIDES_USAGE = (
     " | tutor-any-lecture slides --photos <photo files> --unit DIR [--force]"
     " | tutor-any-lecture slides text --unit DIR --page N[-M] --file F [--time S] [--force]"
     " | tutor-any-lecture slides figure --unit DIR --page N [--box LEFT,TOP,RIGHT,BOTTOM] --name NAME [--force]"
+    " | tutor-any-lecture slides sheet --unit DIR --pages N[,N ...]"
     " | tutor-any-lecture slides suspects --unit DIR"
 )
 # The suffix each deck flag reads.
@@ -513,6 +514,21 @@ def _cmd_slides_figure(args) -> int:
     if failed is not None:
         return failed
     _print_json({"status": "ok", **cut})
+    return EXIT_OK
+
+
+def _cmd_slides_sheet(args) -> int:
+    if args.pdf is not None or args.pptx is not None or args.photos is not None:
+        # "slides --pdf F sheet": two commands in one; run neither.
+        print(_SLIDES_USAGE, file=sys.stderr)
+        return EXIT_USAGE
+
+    from .keyframes import read_sheet
+
+    path, failed = _input_error(lambda: read_sheet(args.unit, args.pages))
+    if failed is not None:
+        return failed
+    _print_json({"path": str(path)})
     return EXIT_OK
 
 
@@ -927,6 +943,7 @@ def _seconds(value: str) -> float:
 
 
 _PAGE_RUN_RE = re.compile(r"([0-9]+)(?:-([0-9]+))?")
+_PAGE_LIST_RE = re.compile(r"[0-9]+(?:,[0-9]+){0,3}")
 
 
 def _page_run(value: str) -> tuple[int, int]:
@@ -942,6 +959,20 @@ def _page_run(value: str) -> tuple[int, int]:
     except ValueError:
         raise argparse.ArgumentTypeError(f"{value!r} is not a page N or a run of pages N-M") from None
     return first, last
+
+
+def _pages(value: str) -> list[int]:
+    """argparse type for slides sheet --pages: one to four page numbers, none of them twice."""
+    try:
+        if not _PAGE_LIST_RE.fullmatch(value):
+            raise ValueError
+        numbers = [int(n) for n in value.split(",")]  # Python refuses thousands of digits with a ValueError
+        if len(numbers) != len(set(numbers)):
+            raise ValueError
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            "--pages takes one to four page numbers with commas between them, such as 30,34,38,42") from None
+    return numbers
 
 
 def _box(value: str) -> tuple[float, float, float, float]:
@@ -1109,6 +1140,12 @@ def build_parser() -> argparse.ArgumentParser:
                         help="the file's name in figures/ without its suffix, such as demand-curve")
     figure.add_argument("--force", action="store_true", help="replace an existing picture of that name")
     figure.set_defaults(func=_cmd_slides_figure)
+    sheet_of_pages = slides_sub.add_parser(
+        "sheet", help="put the pictures of one to four pages on one sheet, large enough to read a board from")
+    sheet_of_pages.add_argument("--unit", type=_path, required=True, help="the unit folder")
+    sheet_of_pages.add_argument("--pages", type=_pages, required=True, metavar="N[,N ...]",
+                                help="one to four numbers n of pages.json, such as 30,34,38,42")
+    sheet_of_pages.set_defaults(func=_cmd_slides_sheet)
     suspects = slides_sub.add_parser("suspects", help="flag transcript words that look like misheard slide terms")
     suspects.add_argument("--unit", type=_path, required=True, help="the unit folder")
     suspects.set_defaults(func=_cmd_slides_suspects)
@@ -1331,7 +1368,7 @@ def _with_answer_joined(argv: list[str]) -> list[str]:
 
 
 # The commands below ``slides``: behind --pdf F they are no file.
-SLIDES_COMMANDS = frozenset({"text", "figure", "suspects"})
+SLIDES_COMMANDS = frozenset({"text", "figure", "sheet", "suspects"})
 
 
 def _with_pdfs_joined(argv: list[str]) -> list[str]:
