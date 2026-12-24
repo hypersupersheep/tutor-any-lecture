@@ -25,7 +25,9 @@ SCALE_STEP = 4.4  # pixels per point, so 100 sits at x 700
 TICKS = (0, 25, 50, 75, 100)
 SIDE_BY_SIDE = 12  # distance between marks of equal scores in one row
 FONT_SIZE = 13
-LABEL_WIDTH = 205  # of a line of a label, in Helvetica: the marks of score 0 begin at x 242
+# Of a line of a label, in Helvetica. Labels begin at x 28 and the marks of score 0 at x 241; a line of DejaVu Sans,
+# the usual font of a Linux system, is about 1.17 times as wide, and still ends before them.
+LABEL_WIDTH = 180
 FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif"
 PHASES = ("pre", "post", "d7")  # mark order: in the legend, and side by side in a row
 

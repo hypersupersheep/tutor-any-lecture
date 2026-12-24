@@ -101,6 +101,9 @@ def test_handout_contract_says_when_and_how_much():
         "Write in the language that the profile's `handout_language` gives: at `auto` the lecture's language for the goal "
         "`exam`, because the exam is in it, and else plan.note_language; what the learner asks for goes before both.",
         "then say so when you deliver", "write its labels and verbs in that language",
+        # asked for later, the handout's language is still the setting's: the map follows it
+        "When the learner asks for a handout later, decide its language in the same way; if map.json is in another "
+        "language, rewrite its labels and verbs first",
         f"about {handout_checks.PAGE_WORDS} words", "above 200", f"{handout_checks.MAX_PAGES} pages",
     ], text) == []
     assert (handout_checks.PAGE_WORDS, handout_checks.MAX_PAGE_WORDS, handout_checks.MAX_PAGES) == (190, 200, 12)

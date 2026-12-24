@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from tutor_any_lecture.cli import main
+from tutor_any_lecture.maplayout import text_width
 from tutor_any_lecture.palette import load_palette
 from tutor_any_lecture.progress import Attempt, log_attempt, page_language, render_progress
 from tutor_any_lecture.unit import find_unit
@@ -327,7 +328,7 @@ def test_chinese_sentence(tmp_path):
            "(dados de 1 das 2 unidades).",
      "Em 1 unidade: sua média no pré-teste é 100; sua média no pós-teste é 100."),
     ("it", "In 2 unità: il tuo punteggio è passato da 25 prima di leggere gli appunti a 100 dopo, un guadagno normalizzato "
-           "di 100% (1 unità su 2); una settimana dopo conservavi una quota del tuo punteggio nel post-test pari a 50% "
+           "di 100% (1 unità su 2); una settimana dopo conservavi una quota del tuo punteggio nel post-test (50%) "
            "(1 unità su 2).",
      "In 1 unità: la tua media nel pre-test è 100; la tua media nel post-test è 100."),
 ])
@@ -550,11 +551,25 @@ def test_only_what_is_longer_than_two_lines_is_cut(tmp_path):
         assert row_titles(chart)[next(r[1] for r in chart_rows(chart) if r[1].startswith(lines[0]))] == name
     shown = " ".join(english)[:-1]
     assert words_.startswith(shown + " ") and len(shown) > 45  # whole words, and as many as fit
-    assert chinese.startswith("".join(cjk)[:-1]) and len("".join(cjk)) > 28
+    assert chinese.startswith("".join(cjk)[:-1]) and len("".join(cjk)) > 26
     assert word.startswith("".join(long)[:-1])
     # a word that alone is longer than two lines is cut inside, and not left out for the short one before it
     _, labels = labelled_chart(tmp_path / "b", "u1", [f"Das {word}"])
     assert labels[3][0] == "Das" and word.startswith(labels[3][1][:-1]) and len(labels[3][1]) > 25
+
+
+def test_a_label_ends_before_the_marks_of_score_0(tmp_path):
+    """Also in DejaVu Sans, the usual font of a Linux system: it is about 1.17 times as wide as Helvetica."""
+    word = "Rindfleischetikettierungsueberwachungsaufgabenuebertragungsgesetz" * 2
+    write_plan(tmp_path / "courses" / "C" / "u", "C", "u1", [("c1", word)])
+    write_attempts(tmp_path, mk(unit="u1", pre=[0], post=[0], d7=[0]))
+    root = svg_root(render_progress("C", tmp_path, date(2026, 11, 27)).with_suffix(".svg"))
+    row = root.findall(f"{SVG}g[@class='row']")[-1]
+    ring = row.find(f"{SVG}circle[@class='pre']")
+    left = float(ring.get("cx")) - float(ring.get("r")) - float(ring.get("stroke-width")) / 2
+    lines = lines_of(row.find(f"{SVG}text"))
+    assert left == 241 and len(lines) == 2
+    assert max(28 + 1.17 * text_width(line, 13) for line in lines) < left
 
 
 def test_a_row_grows_with_its_label(tmp_path):

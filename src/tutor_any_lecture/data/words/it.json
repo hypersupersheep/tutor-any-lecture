@@ -39,7 +39,7 @@
     "sentence": "{opening}: {clauses}.",
     "clause_sep": "; ",
     "gain_clause": "il tuo punteggio è passato da {pre} prima di leggere gli appunti a {post} dopo, un guadagno normalizzato di {gain}",
-    "retention_clause": "una settimana dopo conservavi una quota del tuo punteggio nel post-test pari a {retention}",
+    "retention_clause": "una settimana dopo conservavi una quota del tuo punteggio nel post-test ({retention})",
     "rise_clause": "una settimana dopo il tuo punteggio era salito da {post} a {d7}",
     "average_clause": "la tua media nel {phase} è {mean}",
     "basis": " ({n} unità su {total})",

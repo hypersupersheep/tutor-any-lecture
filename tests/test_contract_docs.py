@@ -155,6 +155,8 @@ def test_writing_allows_note_language_strings():
     overview = section(read("references/teaching.md"), "## Overview map")
     assert "Node labels and edge verbs are written in plan.note_language" in overview
     assert '"用于"' in overview
+    # the setting handout_language holds for a handout asked for later too
+    assert "when a handout is asked for later and map.json is in another language, they are rewritten first" in overview
 
 
 def test_the_contract_keeps_its_own_rules():
