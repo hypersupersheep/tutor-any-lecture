@@ -283,9 +283,13 @@ def test_items_next_prints_phase_items_missing(tmp_path, capsys):
     assert out["note"] == NEXT_NOTE
 
 
-@pytest.mark.parametrize("phase", ["pre", "post", "d1", "d7", "d21"])
+@pytest.mark.parametrize("phase", ["pre", "post", "d1", "d7", "d21", "practice"])
 def test_items_next_gives_no_answer_away(tmp_path, capsys, phase):
-    items = {"tracked": {}, "practice": ITEMS["practice"]}
+    items = {"tracked": {}, "practice": [
+        Item(f"p{n}", f"c{n}", "contrast", f"Practice question {n}?", f"the practice answer {n}",
+             f"the practice rubric {n}", f"(slide 8{n})", 2, None)
+        for n in range(1, 6)
+    ]}
     for cid in ITEMS["tracked"]:
         items["tracked"][cid] = {
             letter: Item(f"{cid}-{letter}", cid, "apply", f"Question {letter} on {cid}?", f"the answer {cid}{letter}",
@@ -299,9 +303,9 @@ def test_items_next_gives_no_answer_away(tmp_path, capsys, phase):
     printed = capsys.readouterr().out
     out = json.loads(printed)
     assert len(out["items"]) == 5 and out["note"] == NEXT_NOTE
-    for variants in items["tracked"].values():
-        for it in variants.values():
-            assert not any(secret in printed for secret in (it.answer, it.rubric, it.citation))
+    everything = [it for variants in items["tracked"].values() for it in variants.values()] + items["practice"]
+    for it in everything:
+        assert not any(secret in printed for secret in (it.answer, it.rubric, it.citation))
     for entry in out["items"]:
         whole = dataclasses.asdict(find_item(items, entry["id"]))
         assert entry == {key: whole[key] for key in QUESTION_KEYS}
@@ -314,6 +318,30 @@ def test_items_next_without_items_has_no_note(tmp_path, capsys):
     assert main(["items", "next", "--unit", str(u), "--phase", "d21"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out == {"phase": "d21", "items": [], "missing": ["c1", "c2", "c3", "c4", "c5"]}
+
+
+def test_items_next_lists_the_practice_questions(tmp_path, capsys):
+    """The practice list in the order of items.json; no assignment.json is needed."""
+    items = {"tracked": ITEMS["tracked"], "practice": list(reversed(ITEMS["practice"]))}
+    u = unit_with_items(tmp_path, items=items)
+    assert not UnitPaths(u).assignment.exists()
+    assert main(["items", "next", "--unit", str(u), "--phase", "practice"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert list(out) == ["phase", "items", "missing", "note"]
+    assert out["phase"] == "practice" and [i["id"] for i in out["items"]] == ["p2", "p1"]
+    assert [list(i) for i in out["items"]] == [QUESTION_KEYS] * 2
+    assert out["missing"] == [] and out["note"] == NEXT_NOTE
+    write_json(UnitPaths(u).items, items_to_json({**items, "practice": []}))
+    assert main(["items", "next", "--unit", str(u), "--phase", "practice"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"phase": "practice", "items": [], "missing": []}
+
+
+def test_items_next_help_names_practice(capsys):
+    with pytest.raises(SystemExit):
+        main(["items", "next", "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert ("pre (before the note), post (after it), or the review 1, 7 or 21 days later, "
+            "or practice (the practice list)") in text
 
 
 def test_items_help_says_which_command_shows_answers(capsys):

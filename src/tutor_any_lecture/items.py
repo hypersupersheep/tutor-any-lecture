@@ -357,6 +357,9 @@ def assign_unit(unit: Path, force: bool = False) -> dict:
 def next_for_unit(unit: Path, phase: str) -> dict:
     """``items next``: the phase's questions, and (d1, d21) the tracked concepts lacking that variant.
 
+    ``practice`` gives the questions of the practice list, in the order of items.json; it reads no
+    assignment.json.
+
     A question is an item without its answer, rubric and citation; ``note`` says how to get those.
     """
     paths = UnitPaths(unit)
@@ -371,6 +374,9 @@ def next_for_unit(unit: Path, phase: str) -> dict:
                 f"{paths.assignment} not found: run `tutor-any-lecture items assign --unit DIR` first"
             )
         chosen = next_items(load_items(paths.items), _read_assignment(paths.assignment), phase)
+        missing = []
+    elif phase == "practice":
+        chosen = load_items(paths.items)["practice"]
         missing = []
     else:
         raise ValueError(f"unknown phase: {phase!r}")

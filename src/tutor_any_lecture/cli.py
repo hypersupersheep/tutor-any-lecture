@@ -1056,8 +1056,9 @@ def build_parser() -> argparse.ArgumentParser:
     ia.set_defaults(func=_cmd_items_assign)
     inx = items_sub.add_parser("next", help="print the questions to ask in one phase, without their answers")
     inx.add_argument("--unit", type=_path, required=True, help="the unit folder")
-    inx.add_argument("--phase", required=True, choices=["pre", "post", "d1", "d7", "d21"],
-                     help="pre (before the note), post (after it), or the review 1, 7 or 21 days later")
+    inx.add_argument("--phase", required=True, choices=["pre", "post", "d1", "d7", "d21", "practice"],
+                     help="pre (before the note), post (after it), or the review 1, 7 or 21 days later, "
+                          "or practice (the practice list)")
     inx.set_defaults(func=_cmd_items_next)
     ig = items_sub.add_parser("get", help="print one item by id, with its answer and rubric")
     ig.add_argument("--unit", type=_path, required=True, help="the unit folder")

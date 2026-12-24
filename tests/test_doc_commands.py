@@ -122,7 +122,7 @@ def test_unknown_flag_is_reported():
 def test_choice_values_are_checked():
     parser = build_parser()
     assert check_cli_command("tutor-any-lecture items next --unit DIR --phase later", parser) == [
-        "'--phase' takes one of pre, post, d1, d7, d21; got 'later'"
+        "'--phase' takes one of pre, post, d1, d7, d21, practice; got 'later'"
     ]
     command = "tutor-any-lecture progress log --unit DIR --item ID --phase post --score high --confidence K"
     assert check_cli_command(command, parser) == ["'--score' takes one of 0.0, 0.5, 1.0; got 'high'"]
