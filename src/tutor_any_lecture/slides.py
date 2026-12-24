@@ -94,7 +94,8 @@ def _draw_page(page) -> bytes | None:
     out = io.BytesIO()
     # Drawing (pypdfium2) and encoding (Pillow) raise many unrelated types, as opening a PDF does.
     try:
-        resolution = 72 * (_LONGEST_SIDE / max(right - left, bottom - top))
+        # In pdfplumber's own order for to_image(width=...): a last bit more makes the picture a pixel larger.
+        resolution = 72 * _LONGEST_SIDE / max(right - left, bottom - top)
         page.to_image(resolution=resolution, antialias=True).save(out)
     except Exception:
         return None

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+from bisect import bisect_right
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote
@@ -360,15 +361,74 @@ def _describes(picture: Picture) -> bool:
     return picture.text.casefold() not in names
 
 
-def _wrapped_descriptions(masked: list[str]) -> list[int]:
+# The lines that begin or end a paragraph, as CommonMark and GitHub's tables have them. All but the
+# first are matched against a line without its quote marks and the spaces around it.
+_QUOTE_MARKS_RE = re.compile(r"(?:[ \t]*> ?)*")
+_LIST_MARK_RE = re.compile(r"(?:[-*+]|([0-9]{1,9})[.)])(?:[ \t]+|$)")
+_ONE_LINE_BLOCK_RE = re.compile(r"#{1,6}(?:[ \t]|$)|```|~~~|(?:-[ \t]*)+$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$")
+_UNDERLINE_RE = re.compile(r"=+$")
+_HTML_BLOCK_RE = re.compile(
+    r"<!--|</?(?:blockquote|details|div|figure|h[1-6]|hr|li|ol|p|pre|summary|table|ul)(?=[\s/>]|$)", re.IGNORECASE)
+_TABLE_RULE_RE = re.compile(r"(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?$")
+
+
+def _paragraph_numbers(lines: list[str]) -> list[int]:
+    """For each line the number of its paragraph; a heading, a table row and a line of code count as one each."""
+    numbers: list[int] = []
+    number = 0
+    depth = indent = 0  # of the open paragraph: its quote marks, and where its text begins inside its list item
+    is_open = in_table = False
+    texts = [_QUOTE_MARKS_RE.sub("", line, count=1).strip() for line in lines]
+    for i, (line, text, fenced) in enumerate(zip(lines, texts, fenced_lines(lines))):
+        if fenced or not text:
+            is_open = in_table = False
+            number += 1
+            numbers.append(number)
+            continue
+        marks = _QUOTE_MARKS_RE.match(line).group()
+        inner = line[len(marks) :].expandtabs(4)
+        lead = len(inner) - len(inner.lstrip())
+        quotes = marks.count(">")
+        # A line that is outside the quote or the list item goes on with the paragraph all the same,
+        # unless it begins a block; there any list mark does, inside only "1." and one with a text.
+        is_outside = quotes < depth or lead < indent
+        item = _LIST_MARK_RE.match(text)
+        is_item = item is not None and (is_outside or item.end() < len(text) and int(item.group(1) or 1) == 1)
+        begins_block = lead - indent < 4 and (
+            is_item
+            or _ONE_LINE_BLOCK_RE.match(text) is not None
+            or _HTML_BLOCK_RE.match(text) is not None
+            or not is_outside and _UNDERLINE_RE.match(text) is not None
+        )
+        below = texts[i + 1] if i + 1 < len(texts) else ""
+        is_table_head = (
+            _TABLE_RULE_RE.match(below) is not None and text.strip("|").count("|") == below.strip("|").count("|")
+        )
+        in_table = is_table_head or in_table and not begins_block
+        if not is_open or quotes > depth or begins_block or in_table:
+            number += 1
+            depth, indent = quotes, min(indent, lead)
+            # What stands behind the marks of a list item, or of a quote in one, is the paragraph.
+            while not _ONE_LINE_BLOCK_RE.match(text) and (
+                mark := _LIST_MARK_RE.match(text) or re.match(r"> ?", text)
+            ):
+                depth += mark.group().startswith(">")
+                indent = 0 if mark.group().startswith(">") else lead + mark.end()
+                lead, text = indent, text[mark.end() :]
+            is_open = not (in_table or _ONE_LINE_BLOCK_RE.match(text) or _UNDERLINE_RE.match(text))
+        numbers.append(number)
+    return numbers
+
+
+def _wrapped_descriptions(md: str, masked: list[str]) -> list[int]:
     """The lines (from 1) with a ``![`` that is closed by ``](`` only further down in its paragraph."""
+    paragraphs = _paragraph_numbers(md.split("\n"))
     found = []
     for i, line in enumerate(masked):
         for m in re.finditer(r"!\[", line):
             if _is_escaped(line, m.start()) or _closing(line, m.start() + 1, "[", "]") is not None:
                 continue
-            # An empty line ends the paragraph, one with the marks of a quote alone too.
-            end = next((k for k in range(i + 1, len(masked)) if not masked[k].strip(" \t\r>")), len(masked))
+            end = bisect_right(paragraphs, paragraphs[i])
             rest = "\n".join([line[m.start() + 1 :], *masked[i + 1 : end]])
             close = _closing(rest, 0, "[", "]")
             if close is not None and rest[close + 1 : close + 2] == "(":
@@ -383,7 +443,7 @@ def check_pictures(md: str, target: str, unit: Path) -> list[CheckResult]:
     pictures = _by_line(md, masked, target == "obsidian")
     captioned = {block.picture + 1 for block in _blocks(masked, pictures) if block.caption is not None}
     files = [(n, "a picture's description runs over several lines; write the whole picture on one line")
-             for n in _wrapped_descriptions(masked)]
+             for n in _wrapped_descriptions(md, masked)]
     texts: list[str] = []
     for picture in (p for line in pictures for p in line):
         problem = _file_problem(picture, Path(unit))

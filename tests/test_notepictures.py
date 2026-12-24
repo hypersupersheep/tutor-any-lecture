@@ -174,6 +174,51 @@ def test_a_description_over_several_lines_is_named(tmp_path):
         assert results(fine, unit) == ([], []), fine
 
 
+WRAPPED_END = "description](https://example.org/a.png)"
+
+
+@pytest.mark.parametrize("fine", [
+    f"![a long\n- {WRAPPED_END}",
+    f"- ![a long\n- {WRAPPED_END}",
+    f"- ![a long\n    - {WRAPPED_END}",
+    f"![a long\n1. {WRAPPED_END}",
+    f"3. ![a long\n4. {WRAPPED_END}",
+    f"3. x\n\n   ![a long\n4. {WRAPPED_END}",
+    f"> * ![a long\n> * {WRAPPED_END}",
+    f"![a long\n## {WRAPPED_END}",
+    f"## ![a long\n{WRAPPED_END}",
+    f"![a long\n---\n{WRAPPED_END}",
+    f"![a long\n===\n{WRAPPED_END}",
+    f"![a long\n* * *\n{WRAPPED_END}",
+    f"![a long\n{FENCE}\ncode\n{FENCE}\n{WRAPPED_END}",
+    f"> ![a long\n> {FENCE}\n> code\n> {FENCE}\n> {WRAPPED_END}",
+    f"![a long\n> {WRAPPED_END}",
+    f"![a long\n<details>\n{WRAPPED_END}",
+    f"![a long\n<!-- a comment -->\n{WRAPPED_END}",
+    f"| ![a long | b |\n|---|---|\n| {WRAPPED_END} | c |",
+    f"| a | b |\n|---|---|\n| ![a long | b |\n| {WRAPPED_END} | c |",
+])
+def test_a_description_ends_with_its_paragraph(tmp_path, fine):
+    assert results(fine, note_unit(tmp_path)) == ([], [])
+
+
+@pytest.mark.parametrize("wrapped", [
+    f"- ![a long\n  {WRAPPED_END}",
+    f"- ![a long\n{WRAPPED_END}",
+    f"> ![a long\n{WRAPPED_END}",
+    f"![a long\n2. {WRAPPED_END}",
+    f"![a long\n    - {WRAPPED_END}",
+    f"![P(A\n| B), a {WRAPPED_END}",
+    f"![a long\n#1 {WRAPPED_END}",
+    f"![a long\n-1 {WRAPPED_END}",
+    f"![a long\n`code`\n{WRAPPED_END}",
+    f"![a long\n**bold** {WRAPPED_END}",
+])
+def test_a_line_that_only_looks_like_a_new_block_ends_nothing(tmp_path, wrapped):
+    files, _ = results(wrapped, note_unit(tmp_path))
+    assert files == ["line 1: a picture's description runs over several lines; write the whole picture on one line"]
+
+
 def test_the_other_forms_are_judged_too(tmp_path):
     unit = note_unit(tmp_path, "figures/a.png", "figures/my chart.png")
     md = '<img src="https://example.org/a.png" alt="A curve">\n\n<img alt="A curve">\n\n![[none.png]] ![[figures/my chart.png]]'

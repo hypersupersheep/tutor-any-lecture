@@ -1,5 +1,6 @@
 """Pages of a slide PDF that hold a picture, or whose words stand only in one: found, drawn, named and given text."""
 
+import io
 import json
 from pathlib import Path
 
@@ -137,6 +138,18 @@ def test_a_turned_page_is_cropped_where_the_learner_sees_it(tmp_path, turn):
 def test_a_crop_box_that_cuts_nothing_changes_nothing(tmp_path, box):
     streams = [page(image(0, 0, w, 360, shade), words("abc")) for shade, w in enumerate((320, 316), start=1)]
     assert found_in(cropped(make_pdf_from_streams(tmp_path, streams), box)) == ([1, 2], [1])
+
+
+@pytest.mark.parametrize("size", [(363, 272.25), (356, 178), (272.25, 363), (640, 360)])
+def test_a_page_without_a_crop_box_is_drawn_as_pdfplumber_draws_it(tmp_path, size):
+    # One last bit in the resolution makes the picture of the first three a pixel larger or smaller.
+    pdf = make_pdf_from_streams(tmp_path, [words(T1)], size=size)
+    [found] = extract_pdf(pdf, tmp_path / "unit")
+    expected = io.BytesIO()
+    with pdfplumber.open(pdf) as doc:
+        side = "width" if size[0] >= size[1] else "height"
+        doc.pages[0].to_image(**{side: 2000}, antialias=True).save(expected)
+    assert (slides_dir(tmp_path / "unit") / found.image).read_bytes() == expected.getvalue()
 
 
 def test_a_page_without_area_holds_no_picture(tmp_path):
