@@ -296,3 +296,57 @@ def test_cue_lines_join_without_a_space_between_cjk():
 def test_stamped_continuation_joins_cjk():
     segments = parse_stamped_txt("[0:05] 布朗运动是一个\n随机过程\n[0:09] 下一句\n", None)
     assert [s.text for s in segments] == ["布朗运动是一个随机过程", "下一句"]
+
+
+# ---- SRT cues: tags, entities and blank lines -------------------------------------
+
+T1, T2 = "00:00:01,000 --> 00:00:04,000", "00:00:05,000 --> 00:00:08,000"
+
+
+def srt_texts(srt):
+    """Local helper: the texts parse_srt reads from ``srt``, in which "/" is a line end."""
+    return [s.text for s in parse_srt(srt.replace("/", "\n").replace("T1", T1).replace("T2", T2))]
+
+
+@pytest.mark.parametrize("payload, text", [
+    ("<i>Compound interest</i> grows &amp; grows.", "Compound interest grows & grows."),
+    ('{\\an8}<font color="#ffffff">It earns <b>interest</b></font>', "It earns interest"),
+])
+def test_srt_and_vtt_cues_are_cleaned_alike(payload, text):
+    assert parse_srt(f"1\n{T1}\n{payload}\n") == [Segment(1.0, 4.0, text)]
+    assert parse_vtt(f"WEBVTT\n\n{T1.replace(',', '.')}\n{payload}\n") == [Segment(1.0, 4.0, text)]
+
+
+def test_srt_tags_and_entities_are_removed():
+    def read_cue(payload):
+        return [s.text for s in parse_srt(f"1\n{T1}\n{payload}\n")]
+
+    for payload, text in (
+        ("<i>Compound interest</i> grows &amp; grows.", "Compound interest grows & grows."),
+        ('{\\an8}<font color="#ffffff">It earns <b>interest</b></font>', "It earns interest"),
+        ("{\\an8\\i1}Hi", "Hi"),
+        ("<I>Hi</I>", "Hi"),
+        ("<FONT COLOR=red><U>Hi</U></FONT>", "Hi"),
+        ("{\\a6}{\\pos(192,240)}{\\b1}Hi{\\b0}", "Hi"),
+        ("&lt;i&gt;", "<i>"),
+    ):
+        assert read_cue(payload) == [text], payload
+    for text in ("a <b and c> d", "if x < 3 and y > 2", "{\\alpha} {\\bf x}", "R&D", "AT&T", "{x} and {\\beta1}"):
+        assert read_cue(text) == [text]
+    assert read_cue("{\\an8}<i></i>") == []
+
+
+def test_srt_blank_line_inside_a_cue_loses_no_words():
+    assert srt_texts("1/T1/The rate is//not five percent//2/T2/Next.") == ["The rate is not five percent", "Next."]
+    assert srt_texts("1/T1/Hello//2/T2/Next./".replace("/", "\r\r\n")) == ["Hello", "Next."]
+    assert srt_texts("1//T1//Hello//2//T2//Next.//") == ["Hello", "Next."]
+    assert srt_texts("1/T1/It is//5//2/T2/Next.") == ["It is 5", "Next."]
+    # No blank line before the next cue's number: the rest of the first cue is still its own.
+    assert srt_texts("1/T1/It is//five/2/T2/Next.") == ["It is five", "Next."]
+    assert srt_texts("made by x//1/T1/Hello//2/T2/Next.") == ["Hello", "Next."]
+    assert srt_texts("WEBVTT//T1/Hello//NOTE by x//T2/Next.") == ["Hello", "Next."]
+
+
+def test_vtt_note_after_a_cue_stays_out():
+    vtt = f"WEBVTT\n\n{T1.replace(',', '.')}\nHello\n\nNOTE by x\n"
+    assert [s.text for s in parse_vtt(vtt)] == ["Hello"]

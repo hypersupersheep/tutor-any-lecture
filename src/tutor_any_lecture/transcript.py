@@ -110,10 +110,10 @@ def primary_subtag(code: str | None) -> str | None:
 
 
 def _normalise(text: str) -> str:
-    """Strip one leading BOM and turn CRLF, then lone CR, into LF."""
+    """Strip one leading BOM and turn CR CR LF (a file converted twice), CRLF, then lone CR, into LF."""
     if text.startswith("\ufeff"):
         text = text[1:]
-    return text.replace("\r\n", "\n").replace("\r", "\n")
+    return text.replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _collapse(text: str) -> str:
@@ -125,6 +125,12 @@ _TIMING = re.compile(rf"\s*{_TS}\s*-->\s*{_TS}(?:\s+.*)?")
 # Only real WebVTT tags; only v and lang take an annotation after a space, so "<c and y>" is text.
 _VTT_TAG = re.compile(r"</?(?:c|i|b|u|ruby|rt)(?:\.[^\s>]+)?>|</?(?:v|lang)(?:\.[^\s>]+)?(?:[ \t][^>]*)?>")
 _VTT_TIME_TAG = re.compile(r"<(\d+:)?\d{2}:\d{2}\.\d{3}>")
+# What SRT files carry: b, i, u and font tags in any letter case, and in braces the marks for a
+# place on the screen and for bold, italic and underline. Any other "{\...}" is text: "{\alpha}".
+_SRT_TAG = re.compile(r"</?(?:b|i|u|font)>|<font\s[^>]*>", re.IGNORECASE)
+_SRT_MARKS = re.compile(r"\{(?:\\an?\d{1,2}|\\[ibu][01]|\\pos\([^()]*\))+\}")
+_WEBVTT_SIGNATURE = re.compile(r"WEBVTT(?:[ \t].*)?")
+_CUE_NUMBER = re.compile(r"[0-9]+")
 
 
 def _ms_to_seconds(h: str | None, m: str, s: str, ms: str) -> float:
@@ -157,8 +163,8 @@ def _cues(block: list[str]) -> list[list[str]]:
     return [block[start:end] for start, end in zip(cuts, [*cuts[1:], len(block)])]
 
 
-def _read_cues(text: str, clean=None) -> list[Segment]:
-    """The cue reader shared by SRT and VTT. ``clean`` removes format-specific tags.
+def _read_cues(blocks: list[list[str]]) -> list[Segment]:
+    """The cue reader shared by SRT and VTT.
 
     A timing line begins a new cue, also where no blank line stands before it.
 
@@ -167,7 +173,7 @@ def _read_cues(text: str, clean=None) -> list[Segment]:
     two characters of a script written without spaces) and whitespace is collapsed.
     """
     segments: list[Segment] = []
-    for block in (cue for block in _blocks(text) for cue in _cues(block)):
+    for block in (cue for block in blocks for cue in _cues(block)):
         idx = next((i for i, line in enumerate(block) if "-->" in line), None)
         if idx is None:  # WEBVTT header, NOTE, STYLE, REGION
             continue
@@ -176,26 +182,49 @@ def _read_cues(text: str, clean=None) -> list[Segment]:
             continue
         start = _ms_to_seconds(*m.group(1, 2, 3, 4))
         end = _ms_to_seconds(*m.group(5, 6, 7, 8))
-        lines = block[idx + 1:]
-        if clean is not None:
-            lines = [clean(line) for line in lines]
-        payload = _collapse(join_lines(lines))
+        payload = _collapse(join_lines([_clean_cue(line) for line in block[idx + 1:]]))
         if payload:
             segments.append(Segment(start, end, payload))
     return segments
 
 
-def _clean_vtt(payload: str) -> str:
+def _clean_cue(payload: str) -> str:
+    """A line of a cue without the tags and marks of VTT and SRT files."""
+    for tag in (_VTT_TAG, _VTT_TIME_TAG, _SRT_TAG, _SRT_MARKS):
+        payload = tag.sub("", payload)
     # Entities are decoded after the tags are removed, so "&lt;i&gt;" stays as text.
-    return html.unescape(_VTT_TIME_TAG.sub("", _VTT_TAG.sub("", payload)))
+    return html.unescape(payload)
+
+
+def _without_inner_breaks(blocks: list[list[str]]) -> list[list[str]]:
+    """The cues of an SRT file, each with the lines that follow it after a blank line.
+
+    SRT has no comments, so lines without a timing line of their own are the rest of the cue
+    before them. Dropped are the lines before the first cue, and one line of digits alone right
+    before a block that begins with a timing line: that is the cue's number.
+    """
+    parts = [part for block in blocks for part in _cues(block) if part]
+    cues: list[list[str]] = []
+    for part, following in zip(parts, [*parts[1:], [""]]):
+        if any(_TIMING.fullmatch(line) for line in part):
+            cues.append(part)
+        elif cues:
+            is_number = len(part) == 1 and _CUE_NUMBER.fullmatch(part[0].strip())
+            if not (is_number and _TIMING.fullmatch(following[0])):
+                cues[-1] += part
+    return cues
 
 
 def parse_srt(text: str) -> list[Segment]:
-    return _read_cues(text)
+    blocks = _blocks(text)
+    # A WebVTT file under an SRT name may hold NOTE blocks: a block without a time is none of its text.
+    if blocks and not _WEBVTT_SIGNATURE.fullmatch(blocks[0][0].strip()):
+        blocks = _without_inner_breaks(blocks)
+    return _read_cues(blocks)
 
 
 def parse_vtt(text: str) -> list[Segment]:
-    return _read_cues(text, _clean_vtt)
+    return _read_cues(_blocks(text))
 
 
 def clock_seconds(text: str) -> float:
@@ -249,7 +278,6 @@ def _close_stamped(stamped: list[list], duration: float | None) -> list[Segment]
 # A meeting export's time: [h:]m:s, with an optional fraction whose first three digits are ms.
 _RANGE_TIME = r"(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,7}))?"
 _RANGE = re.compile(rf"{_RANGE_TIME}\s*-->\s*{_RANGE_TIME}")
-_CUE_NUMBER = re.compile(r"[0-9]+")
 # A header: a speaker (optional) and a start time [h:]m:ss, alone on its line.
 _HEADER = re.compile(r"(?:(.+?)\s+)?((?:\d+:)?\d+:\d{2})")
 _SPEAKER_NUMBER = re.compile(r"\d{1,3}")
@@ -358,7 +386,6 @@ def parse_meeting_export(lines: list[str], duration: float | None) -> list[Segme
 # three digits after a comma or a dot, on both sides. One-digit parts are a meeting export's.
 _SRT_TS = r"(?:\d{2}:)?\d{2}:\d{2}[.,]\d{3}"
 _SRT_TIMING = re.compile(rf"\s*{_SRT_TS}\s*-->\s*{_SRT_TS}(?:\s+.*)?")
-_WEBVTT_SIGNATURE = re.compile(r"WEBVTT(?:[ \t].*)?")
 
 
 def parse_txt(text: str, duration: float | None) -> list[Segment]:
