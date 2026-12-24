@@ -318,6 +318,13 @@ def test_no_arrow_and_no_verb_covers_anything(m):
     assert found == dict.fromkeys(found, 0)
 
 
+@pytest.mark.parametrize("seed", [148, 330, 478, 731])
+def test_every_place_of_a_verb_has_its_line(seed):
+    found = faults(build_scene(rnd(seed, hard=True)))
+    del found["crossings"]
+    assert found == dict.fromkeys(found, 0)
+
+
 @pytest.mark.parametrize("m", MAPS[:22])
 def test_the_verb_stands_where_excalidraw_puts_it(m):
     scene = build_scene(m)

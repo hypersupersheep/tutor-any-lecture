@@ -106,6 +106,7 @@ _THOUSANDTHS = {ch: round(em * EM) for em, chars in WIDTHS.items() for ch in cha
 
 Point = tuple[float, float]
 Points = list[Point]
+Run = tuple[Point, Point]                 # from one point of a path to the next
 Rect = tuple[float, float, float, float]  # left, top, right, bottom
 
 
@@ -459,7 +460,7 @@ def _place(tree: _Tree, links: list[_Link]) -> _Columns:
 # ---- geometry ---------------------------------------------------------------------
 
 
-def _runs(path: Points) -> list[tuple[Point, Point]]:
+def _runs(path: Points) -> list[Run]:
     """The path's runs, from each point to the next."""
     return list(zip(path, path[1:]))
 
@@ -484,8 +485,8 @@ def _run_hits(a: Point, b: Point, rect: Rect) -> bool:
     return True
 
 
-def _hits(path: Points, rect: Rect) -> bool:
-    return any(_run_hits(a, b, rect) for a, b in _runs(path))
+def _hits(runs: list[Run], rect: Rect) -> bool:
+    return any(_run_hits(a, b, rect) for a, b in runs)
 
 
 def _turn(a: Point, b: Point, c: Point) -> float:
@@ -624,8 +625,7 @@ def _with_verb(path: Points, verb: Text) -> Iterator[Points]:
     """The path with its verb at every place tried: the verb's point becomes the middle one of an odd number.
 
     A path of two points stays as it is: its middle is the verb's place. On every other run the places are
-    ``VERB_PLACES``, from the first that leaves enough line free on both sides. The later ones are not measured
-    again: they stand nearer to an end, and are there for a verb that would cover something elsewhere.
+    those of ``VERB_PLACES`` that leave enough line free on both sides.
     """
     if len(path) == 2:
         yield path
@@ -636,10 +636,8 @@ def _with_verb(path: Points, verb: Text) -> Iterator[Points]:
         half = (verb.width if abs(a[1] - b[1]) < 1 else verb.height) / 2
         before = half + (TAIL_FREE if n == 0 else CORNER_FREE)
         after = half + (HEAD_FREE if n == last else CORNER_FREE)
-        fits = False
         for part in VERB_PLACES:
-            fits = fits or (part * length >= before and (1 - part) * length >= after)
-            if fits:
+            if part * length >= before and (1 - part) * length >= after:
                 yield _with_middle(path, n, part)
 
 
@@ -655,8 +653,9 @@ def _with_middle(path: Points, n: int, part: float) -> Points:
     return [*path[:n + 1], *((x + ux * k, y + uy * k) for k in offsets), *path[n + 1:]]
 
 
-def _cost(arrow: Arrow, ends: tuple[Box, Box], boxes: list[Box], drawn: list[Arrow]) -> float:
-    """What is wrong with a route, against the boxes and the arrows that are drawn already."""
+def _cost(arrow: Arrow, ends: tuple[Box, Box], boxes: list[Box], drawn: list[tuple[Rect, list[Run]]]) -> float:
+    """What is wrong with a route, against the boxes and the arrows that are drawn already: of each of these
+    the verb's rectangle, moved outward by ``DRAWN_VERB_PAD``, and the runs."""
     path, runs = arrow.path, _runs(arrow.path)
     cost = sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in runs) / COST_LENGTH + len(path)
     if len(path) == 2:  # too short, and it would vanish behind its verb
@@ -666,13 +665,12 @@ def _cost(arrow: Arrow, ends: tuple[Box, Box], boxes: list[Box], drawn: list[Arr
     verb = arrow.verb_rect(VERB_PAD)
     for box in boxes:
         if box in ends:
-            cost += COST_BOX * (_meet(verb, box.rect()) + _hits(path, box.core()))
+            cost += COST_BOX * (_meet(verb, box.rect()) + _hits(runs, box.core()))
         else:
-            cost += COST_BOX * (_meet(verb, box.rect(BOX_CLEAR_OF_VERB)) + _hits(path, box.rect(BOX_CLEAR_OF_LINE)))
-    for other in drawn:
-        other_verb, other_runs = other.verb_rect(DRAWN_VERB_PAD), _runs(other.path)
+            cost += COST_BOX * (_meet(verb, box.rect(BOX_CLEAR_OF_VERB)) + _hits(runs, box.rect(BOX_CLEAR_OF_LINE)))
+    for other_verb, other_runs in drawn:
         cost += COST_VERB_ON_VERB * _meet(verb, other_verb)
-        cost += COST_LINE_ON_VERB * (_hits(path, other_verb) + _hits(other.path, verb))
+        cost += COST_LINE_ON_VERB * (_hits(runs, other_verb) + _hits(other_runs, verb))
         cost += COST_CROSSING * sum(_cross(*run, *other_run) for run in runs for other_run in other_runs)
         cost += COST_DOUBLED * any(_doubled(*run, *other_run) for run in runs for other_run in other_runs)
     return round(cost, COST_DIGITS)
@@ -682,9 +680,10 @@ def _cheapest(link: _Link, tree: _Tree, columns: _Columns, drawn: list[Arrow]) -
     """The cheapest route of a link outside the tree; of equal ones the first."""
     boxes = list(tree.boxes.values())
     ends = tree.boxes[link.source], tree.boxes[link.target]
+    others = [(arrow.verb_rect(DRAWN_VERB_PAD), _runs(arrow.path)) for arrow in drawn]  # once, for all the routes
     tried = (Arrow(link.edge, path, link.verb)
              for route in _routes(*ends, boxes, columns) for path in _with_verb(route, link.verb))
-    return min(tried, key=lambda arrow: _cost(arrow, ends, boxes, drawn))
+    return min(tried, key=lambda arrow: _cost(arrow, ends, boxes, others))
 
 
 def _draw(tree: _Tree, links: list[_Link], columns: _Columns) -> list[Arrow]:
