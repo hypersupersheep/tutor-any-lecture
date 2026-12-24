@@ -129,6 +129,17 @@ def test_an_answer_in_a_quote_gets_one_more_level(note, copy):
     assert to_obsidian(note) == (copy, 1)
 
 
+@pytest.mark.parametrize("summary, title", [
+    ("1. Why?", "1\\. Why?"), ("2) How?", "2\\) How?"), ("- a dash", "\\- a dash"), ("# 3", "\\# 3"), ("> 0?", "\\> 0?"),
+    ("*Why* this?", "*Why* this?"), ("**1.** Why?", "**1.** Why?"), ("1.5 m?", "1.5 m?"), ("-1 or 1?", "-1 or 1?"),
+    ("#exam", "#exam"),
+])
+def test_a_title_begins_no_list_no_heading_and_no_quote(summary, title):
+    # Obsidian reads a title as Markdown: "1. Why?" became a list of one item there, without its number
+    assert to_obsidian(f"<details><summary>{summary}</summary>\n\nSo.\n\n</details>\n")[0] == (
+        f"> [!question]- {title}\n> So.\n")
+
+
 def test_an_answer_in_an_answer():
     note = ("1. Why?\n   <details><summary>A</summary>\n\n   So.\n   <details open><summary>B</summary>\n\n"
             "   ```\n     x\n   ```\n\n   </details>\n   Then.\n\n   </details>")
@@ -195,7 +206,11 @@ def test_a_wider_number_does_not_push_a_text_out_of_its_item():
      "> 1. a?\n>\n>    > [!question]- A\n>    > So.\n>\n>    b."),
     ("- a\n  - b\n    <details><summary>A</summary>\n\n    So.\n\n    </details>\n  - c\n- d",
      "- a\n  - b\n\n    > [!question]- A\n    > So.\n\n  - c\n- d"),
-], ids=["text-below", "text-below-in-a-quote", "list-in-a-list"])
+    # four blanks in front of the quote would make code of it below a callout at the margin
+    ("10. a\n    <details><summary>A</summary>\n\n    So.\n\n    </details>\n    > <details><summary>B</summary>\n    >\n"
+     "    > No.\n    >\n    > </details>\n",
+     "10. a\n\n    > [!question]- A\n    > So.\n\n    >\n    > > [!question]- B\n    > > No.\n"),
+], ids=["text-below", "text-below-in-a-quote", "list-in-a-list", "quote-below"])
 def test_an_answer_stays_in_its_item_when_the_margin_would_break_the_list(note, copy):
     assert to_obsidian(note)[0] == copy
 

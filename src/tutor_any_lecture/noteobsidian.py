@@ -29,6 +29,8 @@ _ELEMENT_TAG_RE = re.compile(r"<(?P<close>/?)(?!details[\s>])(?P<name>[a-z][a-z0
 _MARK_RE = re.compile(r"[^\s>]")  # in the lead of a line: a character of an item's mark
 _ITEM_MARK_RE = re.compile(r"(?P<number>\d+)(?P<end>[.)])|[-*+]")  # there: the mark of an item
 _NUMBER_RE = re.compile(r"\d+")
+# Up to the place of a backslash in a title that begins like an item, a heading or a quote.
+_LIKE_A_BLOCK_RE = re.compile(r"[0-9]{1,9}(?=[.)](?:\s|$))|(?=(?:[-+*]|#{1,6})(?:\s|$)|>)")
 
 
 def _elements(shown: str) -> list[tuple[int, int]]:
@@ -155,6 +157,12 @@ def _frame(lines: list[str], found: list[_Details]) -> list[str]:
     return frame
 
 
+def _as_title(words: str) -> str:
+    """``words`` as the title of a callout. Obsidian reads it as Markdown, and would make a list of "1. Why?"."""
+    m = _LIKE_A_BLOCK_RE.match(words)
+    return f"{words[: m.end()]}\\{words[m.end() :]}" if m else words
+
+
 def _answer(lines: list[str], details: _Details) -> tuple[str, list[str], int] | None:
     """The words of the summary, the lines of the answer and the index of the first of them; None without a
     summary on one line at the beginning, when a <details> begins in the summary, or when a line of the answer
@@ -177,7 +185,7 @@ def _answer(lines: list[str], details: _Details) -> tuple[str, list[str], int] |
     while content and not content[0].strip():
         del content[0]
         offset += 1
-    return text[slice(*summary.span(1))].strip(), content, offset
+    return _as_title(text[slice(*summary.span(1))].strip()), content, offset
 
 
 def _with_number(line: str, column: int, number: int) -> str:
@@ -292,10 +300,10 @@ def _goes_on_below(items: ItemList, layout: Layout, frame: list[str], at: dict[i
         details = at.get(i)
         if i in is_wider:
             is_cut = is_wider[i]
-        elif is_cut and not (details and details.begins_line and i not in titles):
+        ends_item = details is not None and details.quotes == items.quotes and i not in titles
+        if i not in is_wider and is_cut and not (ends_item and details.begins_line):
             return True
-        if details and details.quotes == items.quotes and i not in titles:
-            is_cut = True
+        is_cut = is_cut or ends_item
     return False
 
 
