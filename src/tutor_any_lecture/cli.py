@@ -902,6 +902,16 @@ def _picture_name(value: str) -> str:
     return value
 
 
+def _describe_commands(parser: argparse.ArgumentParser) -> None:
+    """Begin the ``--help`` of every command below ``parser`` with the line that its parent lists for it."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for listed in action._choices_actions:
+                command = action.choices[listed.dest]
+                command.description = listed.help
+                _describe_commands(command)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The only place subcommands are registered. Builds a fresh parser on every call."""
     parser = argparse.ArgumentParser(
@@ -917,8 +927,9 @@ def build_parser() -> argparse.ArgumentParser:
     show = profile_sub.add_parser("show", help="print the effective profile as JSON")
     show.set_defaults(func=_cmd_profile_show)
     set_ = profile_sub.add_parser("set", help="change one profile key")
-    set_.add_argument("key", metavar="KEY")
-    set_.add_argument("value", metavar="VALUE")
+    set_.add_argument("key", metavar="KEY", help="the key to change, as profile show prints it")
+    set_.add_argument("value", metavar="VALUE",
+                      help="its new value; outputs and platforms take YAML, such as '[explanation, quiz]'")
     set_.add_argument(
         "--i-understand",
         action="store_true",
@@ -1044,7 +1055,8 @@ def build_parser() -> argparse.ArgumentParser:
     ia.set_defaults(func=_cmd_items_assign)
     inx = items_sub.add_parser("next", help="print the questions to ask in one phase, without their answers")
     inx.add_argument("--unit", type=_path, required=True, help="the unit folder")
-    inx.add_argument("--phase", required=True, choices=["pre", "post", "d1", "d7", "d21"], help="the phase")
+    inx.add_argument("--phase", required=True, choices=["pre", "post", "d1", "d7", "d21"],
+                     help="pre (before the note), post (after it), or the review 1, 7 or 21 days later")
     inx.set_defaults(func=_cmd_items_next)
     ig = items_sub.add_parser("get", help="print one item by id, with its answer and rubric")
     ig.add_argument("--unit", type=_path, required=True, help="the unit folder")
@@ -1075,9 +1087,12 @@ def build_parser() -> argparse.ArgumentParser:
     pl = progress_sub.add_parser("log", help="log one attempt at an item; course and unit come from plan.json")
     pl.add_argument("--unit", type=_path, required=True, help="the unit folder")
     pl.add_argument("--item", required=True, help="the item id")
-    pl.add_argument("--phase", required=True, choices=["pre", "post", "d1", "d7", "d21", "practice"], help="the phase")
-    pl.add_argument("--score", required=True, type=float, choices=[0.0, 0.5, 1.0], help="the score")
-    pl.add_argument("--confidence", required=True, type=int, choices=[1, 2, 3], help="the confidence")
+    pl.add_argument("--phase", required=True, choices=["pre", "post", "d1", "d7", "d21", "practice"],
+                    help="the phase the item was asked in; practice for a practice item")
+    pl.add_argument("--score", required=True, type=float, choices=[0.0, 0.5, 1.0],
+                    help="the grade against the item's rubric")
+    pl.add_argument("--confidence", required=True, type=int, choices=[1, 2, 3],
+                    help="how sure the learner was, asked before the grading: 1 guessing, 2 unsure, 3 sure")
     pl.add_argument("--exposure", default="unknown", choices=["none", "attended", "watched", "unknown"],
                     help="how the lecture was seen (default: unknown)")
     pl.add_argument("--date", type=_day, default=None,
@@ -1086,7 +1101,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="the learner's answer, shown beside a confident wrong answer on the page")
     pl.add_argument("--workspace", type=_path, default=None, help="the workspace folder (default: the profile's)")
     pl.set_defaults(func=_cmd_progress_log)
-    pd = progress_sub.add_parser("due", help="print the reviews due as JSON")
+    pd = progress_sub.add_parser("due", help="print the post quizzes and reviews due as JSON")
     pd.add_argument("--course", required=True, help="the course name, as in plan.json")
     pd.add_argument("--date", type=_day, default=None, help="the day, YYYY-MM-DD (default: today)")
     pd.add_argument("--workspace", type=_path, default=None, help="the workspace folder (default: the profile's)")
@@ -1158,6 +1173,7 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--sample", choices=("en", "zh"), default="en",
                     help="which bundled sample: en, an English note (the default), or zh, a Chinese note of the same lecture")
     st.set_defaults(func=_cmd_selftest)
+    _describe_commands(parser)
     return parser
 
 

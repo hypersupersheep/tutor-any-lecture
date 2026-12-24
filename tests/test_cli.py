@@ -54,6 +54,48 @@ def test_map_render_help_names_both_files(capsys):
     assert "write the Obsidian form, .excalidraw.md, in place of .excalidraw" in out
 
 
+def walk_parsers(parser):
+    """Every command below ``parser``: its parser, and the line its parent lists for it."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            listed = {choice.dest: choice.help for choice in action._choices_actions}
+            for name, command in action.choices.items():
+                yield command, listed.get(name)
+                yield from walk_parsers(command)
+
+
+def one_line(text):
+    """``text`` with its whitespace collapsed: argparse breaks a long help text over lines."""
+    return " ".join(text.split())
+
+
+def test_every_command_and_flag_says_what_it_does(monkeypatch):
+    monkeypatch.setenv("COLUMNS", "1000")  # wide enough that no text is broken at a hyphen
+    commands = list(walk_parsers(cli.build_parser()))
+    assert len(commands) > 30
+    printed = {}
+    for command, listed in commands:
+        assert listed, command.prog
+        printed[command.prog.removeprefix("tutor-any-lecture ")] = page = one_line(command.format_help())
+        assert page.startswith(f"{one_line(command.format_usage())} {one_line(listed)} "), command.prog
+        for action in command._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                continue  # its commands are listed, each with its own line
+            name = re.findall(r"[a-z0-9]+", action.dest.lower())
+            said = re.findall(r"[a-z0-9]+", (action.help or "").lower())
+            assert set(said) - {"the", "a", "an", *name}, (command.prog, action.dest)
+    for command, text in (
+        ("profile set", "KEY the key to change, as profile show prints it"),
+        ("profile set", "VALUE its new value; outputs and platforms take YAML, such as '[explanation, quiz]'"),
+        ("items next", "pre (before the note), post (after it), or the review 1, 7 or 21 days later"),
+        ("progress log", "the phase the item was asked in; practice for a practice item"),
+        ("progress log", "the grade against the item's rubric"),
+        ("progress log", "how sure the learner was, asked before the grading: 1 guessing, 2 unsure, 3 sure"),
+        ("progress due", "print the post quizzes and reviews due as JSON"),
+    ):
+        assert text in printed[command], (command, text)
+
+
 def test_acquire_url_help_does_not_say_public(capsys):
     with pytest.raises(SystemExit) as exc:
         main(["acquire", "--help"])
