@@ -101,6 +101,7 @@ class _FakeYDL:
 
     info = {}
     info_error = None      # an exception the metadata call raises, or None
+    warnings = ()          # what the metadata call warns of: to the logger alone, "no_warnings" swallows the rest
     captions = {}          # {(kind, key): vtt text}; kind is "cc" or "auto"
     caption_errors = set() # (kind, key) whose download raises DownloadError
     caption_ext = {}       # {(kind, key): "srt"}: the file extension written, "vtt" when absent
@@ -126,6 +127,9 @@ class _FakeYDL:
     def extract_info(self, url, download=True, **kwargs):
         assert download is False, "the metadata call must pass download=False"
         type(self).asked.append(url)
+        for warning in type(self).warnings:
+            if self.params.get("logger") is not None:
+                self.params["logger"].warning(warning)
         if type(self).info_error is not None:
             raise type(self).info_error
         return copy.deepcopy(type(self).info)
@@ -165,13 +169,14 @@ class _FakeYDL:
 
 
 def _install(monkeypatch, info_dict, captions=None, audio_error=False, info_error=None, caption_errors=(),
-             caption_ext=None):
+             caption_ext=None, warnings=()):
     class Fake(_FakeYDL):
         pass
 
     Fake.info = info_dict
     Fake.caption_ext = dict(caption_ext or {})
     Fake.info_error = info_error
+    Fake.warnings = tuple(warnings)
     Fake.captions = dict(captions or {})
     Fake.caption_errors = set(caption_errors)
     Fake.audio_error = audio_error
@@ -817,6 +822,7 @@ def test_cli_url_info_prints_title_and_writes_nothing(tmp_cfg, monkeypatch, tmp_
         "uploader": "Synthetic Channel",
         "manual_captions": ["en", "fr"],
         "automatic_captions": True,
+        "captions_need_sign_in": False,
     }
     assert tree(tmp_path) == before
     assert fake.caption_requests == [] and fake.downloads == [] and fake.folders == []
@@ -840,7 +846,7 @@ def test_cli_url_info_without_captions_or_metadata(tmp_cfg, monkeypatch, capsys)
     assert main(["acquire", "url", "--url", "https://y/x", "--info"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "status": "ok", "title": None, "duration": None, "uploader": None,
-        "manual_captions": [], "automatic_captions": False,
+        "manual_captions": [], "automatic_captions": False, "captions_need_sign_in": False,
     }
 
 
@@ -1117,3 +1123,129 @@ def test_url_adapter_says_what_happens_without_a_language():
     ) in first
     step = next(line for line in doc.splitlines() if line.startswith("5. On `needs_user_file`"))
     assert "languages of the captions" in step and "`tutor-any-lecture profile set lecture_language CODE`" in step
+
+
+# ---- Bilibili's address, captions behind a sign-in, a track without a language (Task 20j) ----
+
+
+def test_a_language_in_a_bilibili_address_is_dropped(tmp_cfg, monkeypatch, tmp_path, capsys):
+    given = "https://www.bilibili.com/zh-Hans/video/BV1?p=3&spm_id_from=333.788"
+    plain = "https://www.bilibili.com/video/BV1?p=3&spm_id_from=333.788"
+    fake = _install(monkeypatch, info(subs={"zh": [orig()]}, lang="zh"), {("cc", "zh"): GOOD_VTT})
+    assert main(["acquire", "url", "--url", given, "--info"]) == 0
+    assert fake.asked == [plain]
+    unit = tmp_path / "课程 资料" / "第1周"
+    assert main(["acquire", "url", "--url", given, "--unit", str(unit)]) == 0
+    assert fake.asked == [plain] * 3        # --info, then the page and the caption track
+    assert read_source(unit)["url"] == plain
+
+
+SIGN_IN_WARNING = (
+    "[BiliBili] Subtitles are only available when logged in. Use --cookies-from-browser or --cookies for the "
+    "authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to "
+    "manually pass cookies"
+)
+SIGN_IN_TEXT = (
+    "This site shows this video's captions only to viewers who are signed in, and tutor-any-lecture never signs in. "
+    "Ways forward: provide a transcript file, provide the video or audio file, or enable public_video_audio in the "
+    "profile."
+)
+
+
+def needs_sign_in(capsys):
+    """Local helper: the value of the key that ``acquire url --info`` prints."""
+    assert main(["acquire", "url", "--url", "https://y/x", "--info"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == "" and "cookies" not in captured.out
+    return json.loads(captured.out)["captions_need_sign_in"]
+
+
+def test_captions_behind_a_sign_in_are_said(tmp_cfg, monkeypatch, fake_asr, tmp_path, capsys):
+    # Viewers' comments are listed all the same; they are no captions.
+    page = info(subs={"danmaku": [orig()]}, duration=2400.0)
+    fake = _install(monkeypatch, page, warnings=["[BiliBili] another warning", SIGN_IN_WARNING])
+    assert needs_sign_in(capsys) is True
+    command = ["acquire", "url", "--url", "https://y/x", "--unit", str(tmp_path / "unit")]
+    assert main(command) == 3
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert result == {"status": "needs_user_file", "message": SIGN_IN_TEXT}
+    assert "signed in" in result["message"]
+    assert "cookies" not in captured.out and "cookies" not in captured.err
+    assert fake.downloads == [] and not (tmp_path / "unit").exists()
+    # With the switch on the sound is used, as for any video without captions.
+    assert main(["profile", "set", "public_video_audio", "on", "--i-understand"]) == 0
+    capsys.readouterr()
+    assert main(command) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["acquisition"] == "asr"
+    assert "cookies" not in captured.out and "cookies" not in captured.err
+    assert len(fake.downloads) == 1 and len(fake_asr.calls) == 1
+    # The metadata call alone has a logger, and no call gets anything of a sign-in.
+    assert ["logger" in o for o in fake.all_opts] == ["skip_download" not in o and "format" not in o for o in fake.all_opts]
+    assert sum("format" in o for o in fake.all_opts) == 1
+    assert all(not (BANNED & set(o)) for o in fake.all_opts)
+
+
+def test_a_sign_in_warning_beside_a_track_is_no_matter(tmp_cfg, monkeypatch, tmp_path, profile_off, capsys):
+    fake = _install(monkeypatch, info(subs={"en": [orig()]}, lang="en"), {("cc", "en"): GOOD_VTT},
+                    warnings=[SIGN_IN_WARNING])
+    assert needs_sign_in(capsys) is False
+    assert acquire_url("https://y/x", tmp_path / "manual", profile_off, False).ok
+    assert fake.caption_requests == [("cc", "en")]
+    _install(monkeypatch, info(auto={"en-orig": [orig()]}), {}, warnings=[SIGN_IN_WARNING])
+    assert needs_sign_in(capsys) is False
+    # No track and no such warning: the message of every video without captions.
+    for warnings in (
+        [],
+        ["[BiliBili] Format(s) 1080P are missing; you have to login or become a premium member to download them"],
+        ["[youtube] vid: There are missing subtitles languages because a PO token was not provided"],
+        ["Subtitles are missing", "you are not logged in"],      # two warnings, neither says it
+    ):
+        _install(monkeypatch, info(), warnings=warnings)
+        assert needs_sign_in(capsys) is False, warnings
+        with pytest.raises(NeedsUserFile) as exc:
+            acquire_url("https://y/x", tmp_path / "none", profile_off, False)
+        assert str(exc.value) == str(NeedsUserFile())
+
+
+@pytest.mark.parametrize("warning", ["CAPTIONS: please Log In first", "Login needed for the subtitle tracks"])
+def test_a_sign_in_warning_in_other_words(tmp_cfg, monkeypatch, capsys, warning):
+    _install(monkeypatch, info(), warnings=[warning])
+    assert needs_sign_in(capsys) is True
+
+
+def test_the_real_bilibili_warning_reaches_the_logger(monkeypatch, capsys):
+    # The real library and extractor; only the page download is replaced, so nothing is contacted.
+    from yt_dlp.extractor.bilibili import BiliBiliIE
+
+    real_ydl = yt_dlp.YoutubeDL
+    fake = _install(monkeypatch, info())
+    url_module.url_info("https://y/x")
+    monkeypatch.setattr(BiliBiliIE, "_download_json", lambda self, *a, **k: {"data": {"need_login_subtitle": True}})
+    with real_ydl(fake.all_opts[0]) as ydl:
+        tracks = BiliBiliIE(ydl).extract_subtitles("BV1", 1)
+    assert url_module._captions_need_sign_in({"subtitles": tracks}, fake.all_opts[0]["logger"].warnings) is True
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == ""
+
+
+def test_a_track_without_a_language_claims_none(monkeypatch, tmp_path, profile_off):
+    fake = _install(monkeypatch, info(subs={"default": [orig()]}), {("cc", "default"): GOOD_VTT})
+    assert acquire_url("https://y/x", tmp_path, profile_off, False).ok
+    assert fake.caption_requests == [("cc", "default")]
+    assert Transcript.from_json(UnitPaths(tmp_path).transcript).language is None
+    assert read_source(tmp_path)["lecture_language"] is None
+
+
+def test_url_documents_tell_of_captions_behind_a_sign_in():
+    references = Path(__file__).resolve().parents[1] / "skills" / "tutor-any-lecture" / "references"
+    adapter = (references / "adapters" / "url.md").read_text(encoding="utf-8")
+    lines = adapter.splitlines()
+    assert '"automatic_captions", "captions_need_sign_in"}`' in next(x for x in lines if x.startswith("1. When the"))
+    outcome = next(x for x in lines if x.startswith('   - `{"status": "needs_user_file"'))
+    assert "only to viewers who are signed in" in outcome
+    assert "only to viewers who are signed in" in next(x for x in lines if x.startswith("5. On `needs_user_file`"))
+    assert "the speech model could not be fetched" in next(x for x in lines if x.startswith("   - other exit-3 cases"))
+    commands = (references / "commands.md").read_text(encoding="utf-8")
+    assert '"automatic_captions": true|false, "captions_need_sign_in": true|false}`' in commands

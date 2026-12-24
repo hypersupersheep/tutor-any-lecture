@@ -18,7 +18,7 @@ import yt_dlp
 
 from tutor_any_lecture import asr, ffmpeg
 
-from ..citations import time_link_platform
+from ..citations import plain_address, time_link_platform
 from ..config import use_system_certificates
 from ..profile import PUBLIC_VIDEO_AUDIO_NOTICE, ConsentRequired, Profile, has_audio_consent
 from ..rolling import is_rolling, unroll
@@ -120,6 +120,13 @@ _NAME_THE_LANGUAGE = (
     "This video does not say its language, and it has captions in several: {tracks}. Ways forward: name the "
     "language that is spoken with tutor-any-lecture profile set lecture_language CODE and rerun; or provide "
     "the video or audio file, or a transcript file."
+)
+
+# yt-dlp's own sentence is never shown: it advises to hand over cookies.
+_SIGN_IN_CAPTIONS = (
+    "This site shows this video's captions only to viewers who are signed in, and tutor-any-lecture never signs in. "
+    "Ways forward: provide a transcript file, provide the video or audio file, or enable public_video_audio in the "
+    "profile."
 )
 
 # The ways forward when the audio download itself failed: the switch is already on.
@@ -296,18 +303,38 @@ def _asr_from_audio(
 # --- the adapter -------------------------------------------------------------
 
 
-def _metadata(url: str) -> dict:
-    """The video page's metadata, read without downloading anything; a playlist and a file are refused."""
+class _Warnings:
+    """A logger for yt-dlp that keeps its warnings, which ``no_warnings`` would swallow, and prints nothing."""
+
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+
+    def warning(self, message: str) -> None:
+        self.warnings.append(message)
+
+    def debug(self, message: str) -> None:
+        pass
+
+    def error(self, message: str) -> None:
+        pass  # raised as well
+
+
+def _metadata(url: str) -> tuple[dict, list[str]]:
+    """The video page's metadata, read without downloading anything, and yt-dlp's warnings.
+
+    A playlist and a file are refused.
+    """
     use_system_certificates()
     # yt-dlp refuses a file address too, with advice that this command cannot follow.
     if url.strip().lower().startswith("file:"):
         raise AcquireError("this is a file on this computer, not a video page: use acquire local --file with its path")
+    logger = _Warnings()
     try:
         # "in_playlist": a playlist page comes back with its entries unresolved, so the
         # refusal below costs one request. Only this call; the downloads never list entries.
         # "writesubtitles": many extractors (Bilibili, Panopto, PeerTube) list the owner's
         # caption tracks only when asked to; with download=False nothing is written.
-        with yt_dlp.YoutubeDL(_opts(extract_flat="in_playlist", writesubtitles=True)) as ydl:
+        with yt_dlp.YoutubeDL(_opts(extract_flat="in_playlist", writesubtitles=True, logger=logger)) as ydl:
             info = ydl.extract_info(url, download=False)
     except (yt_dlp.utils.YoutubeDLError, ValueError) as e:
         # Wider than DownloadError: yt-dlp passes on, as they are, an address it has no handler
@@ -316,22 +343,35 @@ def _metadata(url: str) -> dict:
     # Before any caption or audio download: one unit holds one video.
     if info.get("_type") == "playlist" or "entries" in info:
         raise AcquireError("this URL is a playlist; pass the URL of one video")
-    return info
+    return info, logger.warnings
+
+
+def _captions_need_sign_in(info: dict, warnings: list[str]) -> bool:
+    """Whether the page lists no captions and one of ``warnings`` says that they need a sign-in."""
+    if _manual_tracks(info) or info.get("automatic_captions"):
+        return False
+    return any(
+        any(word in text for word in ("subtitle", "caption"))
+        and any(word in text for word in ("logged in", "log in", "login"))
+        for text in (warning.lower() for warning in warnings)
+    )
 
 
 def url_info(url: str) -> dict:
     """What ``acquire url --info`` prints: the video's title and caption tracks. Writes nothing.
 
     ``manual_captions`` lists the language codes of the owner's tracks (sorted);
-    ``automatic_captions`` says whether the site made any automatic track.
+    ``automatic_captions`` says whether the site made any automatic track, and
+    ``captions_need_sign_in`` whether it shows its captions to signed-in viewers only.
     """
-    info = _metadata(url)
+    info, warnings = _metadata(plain_address(url))
     return {
         "title": info.get("title"),
         "duration": info.get("duration"),
         "uploader": info.get("uploader"),
         "manual_captions": sorted(_manual_tracks(info)),
         "automatic_captions": bool(info.get("automatic_captions")),
+        "captions_need_sign_in": _captions_need_sign_in(info, warnings),
     }
 
 
@@ -351,11 +391,12 @@ def _stored_url(url: str, info: dict) -> str | None:
 def acquire_url(
     url: str, unit: Path, profile: Profile, force: bool, budget_minutes: float | None = None
 ) -> Health:
+    url = plain_address(url)
     paths = UnitPaths(unit)
     # The guard comes first, before yt-dlp is touched; it keys on transcript.json only.
     refuse_overwrite(unit, force)
 
-    info = _metadata(url)
+    info, warnings = _metadata(url)
     duration = info.get("duration")
     stored_url = _stored_url(url, info)
 
@@ -367,7 +408,11 @@ def acquire_url(
     manual = sorted(_manual_tracks(info))
     guessing = len(manual) > 1 and _named_language(info, profile.lecture_language) is None
     tracks = ", ".join(manual)
-    no_captions = NeedsUserFile(_NAME_THE_LANGUAGE.format(tracks=tracks) if guessing and pick is None else None)
+    no_captions = NeedsUserFile()
+    if guessing and pick is None:
+        no_captions = NeedsUserFile(_NAME_THE_LANGUAGE.format(tracks=tracks))
+    elif _captions_need_sign_in(info, warnings):
+        no_captions = NeedsUserFile(_SIGN_IN_CAPTIONS)
     if pick is not None:
         result = _try_caption(url, pick[0], pick[1], duration)
         if result is not None:

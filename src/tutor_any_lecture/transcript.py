@@ -99,13 +99,18 @@ def _segment(d, n: int) -> Segment:
     return Segment(d["start"], d["end"], d["text"], words)
 
 
+# What stands where a language code would and names none: the profile's "auto", the code for an
+# undetermined language, and yt-dlp's names for a track without one.
+_NO_LANGUAGE = ("auto", "und", "default", "unknown")
+
+
 def primary_subtag(code: str | None) -> str | None:
-    """"en-orig" -> "en", "zh-Hans" -> "zh", "ai-zh" -> "zh"; None, "" and "auto" -> None."""
+    """"en-orig" -> "en", "zh-Hans" -> "zh", "ai-zh" -> "zh"; None, "" and ``_NO_LANGUAGE`` -> None."""
     if not code:
         return None
     # "ai-": how Bilibili marks the captions it made itself.
     tag = code.strip().lower().replace("_", "-").removeprefix("ai-").split("-")[0]
-    if not tag or tag == "auto":
+    if not tag or tag in _NO_LANGUAGE:
         return None
     return tag
 

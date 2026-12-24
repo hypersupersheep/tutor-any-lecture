@@ -183,6 +183,9 @@ def test_primary_subtag():
     # Bilibili marks the captions it made itself with a leading "ai-".
     assert primary_subtag("ai-zh") == "zh"
     assert primary_subtag(None) is None and primary_subtag("") is None and primary_subtag("auto") is None
+    # Names that stand where a language code would and name none.
+    for name in ("und", "default", "unknown", "Default", "und-orig"):
+        assert primary_subtag(name) is None, name
 
 
 def test_import_crlf_bom_srt_file(tmp_path):

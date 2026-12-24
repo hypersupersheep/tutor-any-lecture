@@ -9,6 +9,7 @@ from tutor_any_lecture.citations import (
     link_times,
     link_unit,
     parse,
+    plain_address,
     resolve,
     time_link_platform,
     time_url,
@@ -226,6 +227,42 @@ def test_addresses_without_a_time_form(url):
     assert time_link_platform(url) is None
     with pytest.raises(ValueError):
         time_url(url, 822)
+
+
+@pytest.mark.parametrize("url, plain", [
+    ("https://www.bilibili.com/zh-Hans/video/BV1?p=3&spm_id_from=333.788",
+     "https://www.bilibili.com/video/BV1?p=3&spm_id_from=333.788"),
+    ("https://www.bilibili.com/zh-Hant/video/BV1", "https://www.bilibili.com/video/BV1"),
+    ("https://www.bilibili.com/en/video/BV1", "https://www.bilibili.com/video/BV1"),
+    ("https://www.bilibili.com/zh-Hans/bangumi/play/ep1", "https://www.bilibili.com/bangumi/play/ep1"),
+    ("https://m.bilibili.com/pt-BR/video/BV1/#reply", "https://m.bilibili.com/video/BV1/#reply"),
+    ("http://bilibili.com/en/video/BV1", "http://bilibili.com/video/BV1"),
+    ("HTTPS://WWW.Bilibili.com/en/video/BV1?q=%E8%AF%BE a", "HTTPS://WWW.Bilibili.com/video/BV1?q=%E8%AF%BE a"),
+    # Only the first part goes.
+    ("https://www.bilibili.com/en/video/BV1?u=/en/video/", "https://www.bilibili.com/video/BV1?u=/en/video/"),
+])
+def test_plain_address(url, plain):
+    assert plain_address(url) == plain
+    assert plain_address(plain) == plain
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.bilibili.com/video/BV1",
+    "https://www.bilibili.com/zh-Hans/",
+    "https://www.example.com/zh-Hans/video/BV1",
+    "https://youtu.be/abc?si=x",
+    "http://[x",
+    "",
+    "https://www.bilibili.com/zh-Hans/read/cv1",
+    "https://www.bilibili.com/list/video/BV1",
+    "https://www.bilibili.com/zh-Hans-CN/video/BV1",
+    "https://www.bilibili.com/x/zh-Hans/video/BV1",
+    "https://space.bilibili.com/en/video/1",
+    "https://www.bilibili.com.example.com/en/video/BV1",
+    "https://www.example.com/?u=https://www.bilibili.com/en/video/BV1",
+])
+def test_plain_address_leaves_every_other_address_alone(url):
+    assert plain_address(url) == url
 
 
 SAMPLE_ADDRESSES = {

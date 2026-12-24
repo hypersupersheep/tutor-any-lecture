@@ -205,6 +205,23 @@ def _is_panopto(parts: SplitResult) -> bool:
 _ADDRESS_TESTS = {"youtube": _is_youtube, "bilibili": _is_bilibili, "vimeo": _is_vimeo, "panopto": _is_panopto}
 
 
+# Outside China Bilibili's address bar shows a language before the path: /zh-Hans/video/BV….
+_BILIBILI_LANGUAGE_RE = re.compile(
+    r"(\s*(?i:https?://(?:(?:www|m)\.)?bilibili\.com(?::[0-9]+)?)/)"
+    r"[a-z]{2}(?:-[A-Za-z]{2,4})?/(?=(?:video|bangumi)/)"
+)
+
+
+def plain_address(url: str) -> str:
+    """``url`` without the language that Bilibili puts before ``video/`` or ``bangumi/``.
+
+    yt-dlp and the time links know the form without it only. Everything else of the address
+    stays as it is, character for character, and so does every other address.
+    """
+    m = _BILIBILI_LANGUAGE_RE.match(url)
+    return m.group(1) + url[m.end():] if m else url
+
+
 def _encoded(url: str) -> str:
     for char, escape in _URL_ESCAPES.items():
         url = url.replace(char, escape)
