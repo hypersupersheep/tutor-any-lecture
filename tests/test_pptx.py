@@ -10,7 +10,7 @@ from tutor_any_lecture import cli
 from tutor_any_lecture.acquire import router
 from tutor_any_lecture.acquire.importer import import_transcript
 from tutor_any_lecture.cli import main
-from tutor_any_lecture.slides import Page, extract_pdf, extract_pptx, load_pages, page_words
+from tutor_any_lecture.slides import Page, extract_pdf, extract_pptx, load_pages, page_words, term_list
 from tutor_any_lecture.source import SLIDE_DECK_SUFFIXES, sha256_file
 from tutor_any_lecture.transcript import AcquireError
 from tutor_any_lecture.unit import UnitPaths
@@ -199,6 +199,93 @@ def test_dollars_beside_formulas(tmp_path):
     assert third.text == "C:\\ \\$6\n$x$" and third.formulas == 1  # a backslash and a dollar sign from two runs
     stored = json.loads(UnitPaths(unit).pages.read_text(encoding="utf-8"))
     assert [entry.get("formulas", "absent") for entry in stored] == [2, "absent", 1]
+
+
+# ---- raised runs, and the symbol fonts ---------------------------------------------
+
+
+UP, DOWN = 'baseline="30000"', 'baseline="-25000"'
+
+
+def styled(text, attributes="", fonts=""):
+    # local helper: one a:r with an a:rPr; ``fonts`` stands inside it
+    return f"<a:r><a:rPr {attributes}>{fonts}</a:rPr><a:t>{text}</a:t></a:r>"
+
+
+def in_font(text, typeface, tag="sym", attributes=""):
+    # local helper: one a:r set in ``typeface``, named in a:sym (AutoCorrect) or a:latin (Insert Symbol)
+    return styled(text, attributes, f'<a:{tag} typeface="{typeface}"/>')
+
+
+def page_of(folder, runs):
+    # local helper: the page of a deck with one slide of one paragraph
+    [page] = extract_pptx(make_pptx(folder, [shape([runs])]), folder / "unit")
+    return page
+
+
+@pytest.mark.parametrize("runs, text", [
+    (a_run("There are 10") + styled("6", UP) + a_run(" cells and 10") + styled("-", UP) + styled("3", UP)
+     + a_run(" mol of CO") + styled("2", DOWN), "There are 10^{6} cells and 10^{-3} mol of CO2"),
+    (a_run("2") + styled("n", UP), "2^{n}"),
+    (a_run("e") + styled("-x", UP), "e^{-x}"),
+    (a_run("10") + styled("6 ", UP) + a_run("cells"), "10^{6} cells"),
+    (a_run("10") + styled("6", 'baseline="30%"'), "10^{6}"),
+    (a_run("19") + styled("th", UP) + a_run(" century"), "19th century"),
+    (a_run("1") + styled("er", UP) + a_run(" mai"), "1er mai"),
+    (a_run("Word") + styled("TM", UP), "WordTM"),
+    (a_run("1") + styled("a", UP), "1a"),
+    (a_run("10") + styled("6", 'baseline="x"'), "106"),
+    (a_run("10") + styled("6", 'baseline="0"'), "106"),
+    (a_run("10") + styled(" ", UP) + a_run("cells"), "10 cells"),
+])
+def test_raised_digits_are_powers(tmp_path, runs, text):
+    page = page_of(tmp_path, runs)
+    assert page.text == text and page.formulas is None
+    assert [term for term in term_list([page]) if "^" in term or "{" in term] == []
+
+
+def test_a_power_beside_an_equation_is_no_equation(tmp_path):
+    page = page_of(tmp_path, a_run("10") + styled("6", UP) + a14(omath("𝑥")) + styled("2", UP) + a_run(" costs $5"))
+    assert page.text == r"10^{6}$x$^{2} costs \$5" and page.formulas == 1
+
+
+def test_a_power_ends_with_its_line(tmp_path):
+    assert page_of(tmp_path, a_run("10") + styled("6", UP) + "<a:br/>" + styled("7", UP)).text == "10^{6}\n^{7}"
+
+
+def test_terms_leave_powers_out(tmp_path):
+    page = page_of(tmp_path, a_run("GBM") + styled("12", UP) + a_run(" has L2 loss"))
+    assert page.text == "GBM^{12} has L2 loss" and term_list([page]) == ["GBM", "L2"]
+
+
+@pytest.mark.parametrize("runs, text", [
+    (a_run("Price up ") + in_font("à", "Wingdings") + a_run(" demand down"), "Price up → demand down"),
+    (a_run("The rate ") + in_font("\uf062", "Symbol") + a_run(" = 2"), "The rate β = 2"),
+    (a_run("The rate ") + in_font("\uf062", "Symbol", "latin") + a_run(" = 2"), "The rate β = 2"),
+    (in_font("\uf0b3", "Symbol"), "≥"),
+    (in_font("\uf0e0", "Wingdings"), "→"),
+    (in_font("\uf032\uf02b", "Symbol"), "2+"),
+    (a_run("10") + in_font("\uf02d", "Symbol", attributes=UP) + styled("3", UP), "10^{-3}"),
+    (in_font(" ß ", "Wingdings") + a_run("a"), "← a"),
+    ("".join(in_font(sign, "Wingdings") for sign in "ßàáâçèó"), "←→↑↓←→⇔"),
+    (in_font("\uf0df\uf0e4\uf0ea\uf0f3", "Wingdings"), "←↗↓⇔"),
+    (in_font("\uf044\uf0a3\uf0ab\uf0ac\uf0ae\uf0de\uf0e5\uf0ce", "Symbol"), "Δ≤↔←→⇒∑∈"),
+    # Office names the font of a symbol in a:sym; what a:latin says is for the other letters.
+    (styled("\uf062", fonts='<a:latin typeface="Wingdings"/><a:sym typeface="Symbol"/>'), "β"),
+    # Unchanged.
+    (a_run("Price up,") + in_font(" demand down", "Wingdings"), "Price up, demand down"),
+    (in_font("à la carte", "Wingdings"), "à la carte"),
+    (in_font("J", "Wingdings"), "J"),
+    (in_font("\uf0fe", "Wingdings"), "\uf0fe"),
+    (in_font("\uf022\uf024", "Symbol"), "\uf022\uf024"),  # the signs for all and there is: no entry, no " and $
+    (in_font("β as it is", "Symbol"), "β as it is"),
+    (in_font("à", "Symbol"), "à"),
+    (a_run("à"), "à"),
+    (a_run("\uf062"), "\uf062"),
+    (in_font("\uf062", "Arial"), "\uf062"),
+])
+def test_arrows_and_greek_letters_of_symbol_fonts(tmp_path, runs, text):
+    assert page_of(tmp_path, runs).text == text
 
 
 # ---- SmartArt, and what the text leaves out -------------------------------------
@@ -657,6 +744,9 @@ def test_documents_say_how_equations_are_read():
     assert "an equation with its `$` signs" in (references / "writing.md").read_text(encoding="utf-8")
     local = (references / "adapters" / "local.md").read_text(encoding="utf-8")
     assert "equations as LaTeX" in local and "`formulas` in pages.json" in local
+    assert (
+        "and `formulas` in pages.json counts the equations. A power typed as raised text stands as `10^{6}`; "
+        "write it as a formula in the note.") in local
     markdown = (references / "output-targets" / "markdown.md").read_text(encoding="utf-8")
     assert "equations as LaTeX" in markdown
     assert "its equations come out as LaTeX" in doc("CHANGELOG.md").split("\n## ")[1]

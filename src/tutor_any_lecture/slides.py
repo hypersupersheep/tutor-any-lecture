@@ -21,6 +21,7 @@ from .pdfpage import FOOTER_RE, PageText, read_page
 from .pdfpictures import picture_pages, visible_box
 from .plan import read_json
 from .source import SLIDE_PHOTO_SUFFIXES, SourceInfo, add_slide_digest, set_slide_digests, sha256_file
+from .symbolfonts import shown_text
 from .textstats import cjk_runs, cjk_script
 from .transcript import AcquireError
 from .unit import UnitPaths
@@ -266,16 +267,57 @@ class _Piece:
 
     text: str
     is_formula: bool = False
+    is_raised: bool = False  # ordinary text that stands above the line
 
 
 _Line = list[_Piece]
+
+
+def _is_raised(run) -> bool:
+    """Whether the ``baseline`` of a run's ``a:rPr`` is above 0: ``30000``, or ``30%`` in Strict OOXML."""
+    properties = child(run, "rPr")
+    if properties is None:
+        return False
+    try:
+        return float(properties.get("baseline", "0").removesuffix("%")) > 0
+    except ValueError:
+        return False
+
+
+# One raised letter is a power (2 to the n, e to the -x), but for the letters of an ordinal (1a, 2e, 3o).
+_RAISED_LETTER_RE = re.compile(r"[-+\u2212\u2013]?[a-zA-Z]")
+_ORDINAL_LETTERS = frozenset("aeo")
+
+
+def _as_power(raised: str) -> str:
+    """Raised text as ``^{…}``, its outer blanks outside, when it holds a digit or is one letter; else as it is.
+
+    So 10 with a raised 10 is not read as 1010, while 19th and a trademark's TM stay plain.
+    """
+    power = raised.strip()
+    if not re.search(r"\d", power) and (power in _ORDINAL_LETTERS or not _RAISED_LETTER_RE.fullmatch(power)):
+        return raised
+    before, _, after = raised.partition(power)
+    return f"{before}^{{{power}}}{after}"
+
+
+def _with_powers(line: _Line) -> _Line:
+    """``line`` with each stretch of neighbouring raised pieces as one piece, read by ``_as_power``."""
+    pieces: _Line = []
+    for is_raised, group in itertools.groupby(line, key=lambda piece: piece.is_raised):
+        if is_raised:
+            pieces.append(_Piece(_as_power("".join(piece.text for piece in group))))
+        else:
+            pieces += group
+    return pieces
 
 
 def _paragraph_lines(p) -> list[_Line]:
     """One ``a:p``: the ``a:t`` of its runs and fields and its equations, a line ended at each ``a:br``.
 
     An equation (``m:oMath``) stands where it is in the paragraph; each one of an
-    ``m:oMathPara`` is a line of its own. One that prints nothing adds nothing.
+    ``m:oMathPara`` is a line of its own. One that prints nothing adds nothing. A run set in a
+    symbol font gives the signs it shows (``symbolfonts``), and a raised number is a power.
     """
     lines: list[_Line] = [[]]
 
@@ -301,12 +343,12 @@ def _paragraph_lines(p) -> list[_Line]:
             elif name in ("r", "fld"):
                 t = child(el, "t")
                 if t is not None and t.text:
-                    lines[-1].append(_Piece(t.text))
+                    lines[-1].append(_Piece(shown_text(el, t.text), is_raised=_is_raised(el)))
             elif name == "br":
                 lines.append([])
 
     walk(p, displayed=False)
-    return lines
+    return [_with_powers(line) for line in lines]
 
 
 def _body_lines(tx_body) -> list[_Line]:
@@ -575,7 +617,8 @@ def _read_deck(pkg: OfficePackage) -> list[Page]:
 def extract_pptx(pptx: Path, unit: Path) -> list[Page]:
     """Read every slide of ``pptx`` into the unit's pages.json: text (SmartArt too) and speaker notes, no images.
 
-    Equations stand in the text as LaTeX between ``$`` signs; ``formulas`` counts a slide's.
+    Equations stand in the text as LaTeX between ``$`` signs; ``formulas`` counts a slide's. A
+    power typed as raised text is ``^{…}``, which counts as no equation.
     ``unread`` counts the pictures, charts and objects that a slide's text leaves out.
 
     The whole deck is read before anything is created in the unit, so a broken file
@@ -949,16 +992,21 @@ def _chunk_terms(chunk: str) -> list[tuple[str, int]]:
     return terms
 
 
+# A power in the text of a slide, as ``_as_power`` writes it.
+_POWER_RE = re.compile(r"\^\{[^}\n]*\}")
+
+
 def term_list(pages: list[Page]) -> list[str]:
     """Distinctive slide terms, uncapped: class 1 in first-seen order, then class 2.
 
-    Equations are left out (``page_words``). Each whitespace chunk is read as pieces (``_chunk_terms``), so a deck in Chinese,
-    Japanese or Korean gives its runs of one script between punctuation as terms.
+    Equations (``page_words``) and powers are left out. Each whitespace chunk is read as pieces
+    (``_chunk_terms``), so a deck in Chinese, Japanese or Korean gives its runs of one script
+    between punctuation as terms.
     """
     seen: set[str] = set()
     by_class: dict[int, list[str]] = {1: [], 2: []}
     for page in pages:
-        lines = page_words(page).split("\n")
+        lines = _POWER_RE.sub("", page_words(page)).split("\n")
         # Skip the footer line ("3/12"), tested on the text itself rather than page.label.
         for i in range(len(lines) - 1, -1, -1):
             if lines[i].strip():

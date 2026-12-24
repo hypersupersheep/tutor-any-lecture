@@ -1855,6 +1855,20 @@ def test_fractions_powers_and_signs_are_no_digits(tmp_path):
     assert numbers_of(tmp_path, said, "It is 5%, and 7 minutes (2:52).") == ALL_NUMBERS_MEET
 
 
+@pytest.mark.parametrize("sentence, citations, numbers", [
+    ("The Sun lives $10^{10}$ years (slide 1).", "PASS", "PASS"),
+    ('"The Sun lives $10^{10}$ years" (slide 1).', "PASS", "PASS"),
+    ("The Sun lives 1010 years (slide 1).", "PASS", "WARN"),
+])
+def test_a_power_of_a_slide_is_no_other_number(tmp_path, sentence, citations, numbers):
+    u = copy_fixture("ok", tmp_path)
+    change_page(u, 1, text="The Sun lives 10^{10} years")
+    append_to_note(u, f"\n{sentence}\n")
+    result = run_verify(u)
+    assert entry(result, "citations")["status"] == citations
+    assert entry(result, "numbers")["status"] == numbers
+
+
 def chart_unit(tmp_path, has_picture=True):
     """Local helper: the ok unit with a chart on slide 2 whose marks are in the slide's text."""
     u = copy_fixture("ok", tmp_path)
