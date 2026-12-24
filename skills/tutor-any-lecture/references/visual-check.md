@@ -11,7 +11,7 @@ One look at a note as its reader sees it. When it is done, and what is said afte
 ## The eight points
 
 1. Callouts render as boxes of their type; no `[!NOTE]` or stray `>` shows as text.
-2. Every `<details>` shows only its summary until opened, opens to its answer, and the text after it is visible.
+2. Every `<details>` shows only its summary until opened, opens to its answer, and the text after it is visible; in the vault copy of an obsidian note every answer is instead a callout that is folded until its title is clicked.
 3. Every formula renders, numbered equations show their numbers, no raw `\tag` or lone `$` shows, and a `\$` shows as a currency sign.
 4. Every table of contents entry jumps to its section.
 5. Citations read as plain parentheses and, where `cite link` linked the times, one time link per section opens the video at the cited second.

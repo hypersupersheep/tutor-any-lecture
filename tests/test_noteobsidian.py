@@ -159,7 +159,7 @@ def test_the_gate_lets_a_list_of_ones_pass():
     # No answer interrupts these.
     ("1. a\n1. b\n\ntext\n\n1. Why?\n" + ANSWER, "1. a\n1. b\n\ntext\n\n1. Why?\n" + FOLDED[:-1]),
     ("1. a\n1. b\n\n<details><summary>A</summary>So.</details>\n\n1. c", "1. a\n1. b\n\n> [!question]- A\n> So.\n\n1. c"),
-    ("1. > <details><summary>A</summary>So.</details>\n1. b", "1. > > [!question]- A\n   > > So.\n   >\n1. b"),
+    ("1. > <details><summary>A</summary>So.</details>\n1. b", "> > [!question]- 1\\. A\n> > So.\n\n2. b"),
     # A list of another kind, or behind a text, begins anew.
     (f"1. a\n{ANSWER}1. b\n1) c\n1) d", f"1. a\n{FOLDED}2. b\n1) c\n1) d"),
     (f"1. a\n{ANSWER}1. b\n\ntext\n\n1. c\n1. d", f"1. a\n{FOLDED}2. b\n\ntext\n\n1. c\n1. d"),
@@ -195,11 +195,72 @@ def test_a_wider_number_does_not_push_a_text_out_of_its_item():
      "> 1. a?\n>\n>    > [!question]- A\n>    > So.\n>\n>    b."),
     ("- a\n  - b\n    <details><summary>A</summary>\n\n    So.\n\n    </details>\n  - c\n- d",
      "- a\n  - b\n\n    > [!question]- A\n    > So.\n\n  - c\n- d"),
-    ("1. <details><summary>Why?</summary>\n\n   So.\n\n   </details>\n1. <details><summary>How?</summary>So.</details>",
-     "1. > [!question]- Why?\n   > So.\n\n1. > [!question]- How?\n   > So."),
-], ids=["text-below", "text-below-in-a-quote", "list-in-a-list", "all-of-the-item"])
+], ids=["text-below", "text-below-in-a-quote", "list-in-a-list"])
 def test_an_answer_stays_in_its_item_when_the_margin_would_break_the_list(note, copy):
     assert to_obsidian(note)[0] == copy
+
+
+def whole(mark: str, title: str, lead: str = "") -> str:
+    """An item that is a <details> and nothing else, behind ``lead``."""
+    under = lead + " " * (len(mark) + 1)
+    return (f"{lead}{mark} <details><summary>{title}</summary>\n{lead.rstrip()}\n{under}So.\n{lead.rstrip()}\n"
+            f"{under}</details>\n")
+
+
+@pytest.mark.parametrize("note, copy", [
+    (whole("1.", "Why?") + whole("2.", "How?"), "> [!question]- 1\\. Why?\n> So.\n\n> [!question]- 2\\. How?\n> So.\n"),
+    (whole("1.", "Why?") + whole("1.", "How?"), "> [!question]- 1\\. Why?\n> So.\n\n> [!question]- 2\\. How?\n> So.\n"),
+    (whole("1)", "Why?") + "\n" + whole("2)", "How?"),
+     "> [!question]- 1\\) Why?\n> So.\n\n> [!question]- 2\\) How?\n> So.\n"),
+    (whole("-", "Why?") + whole("-", "How?"), "> [!question]- Why?\n> So.\n\n> [!question]- How?\n> So.\n"),
+    (f"1. a\n{whole('1.', 'Why?')}1. b\n\nText.", "1. a\n\n> [!question]- 2\\. Why?\n> So.\n\n3. b\n\nText."),
+    (f"{whole('1.', 'Why?')}1. a\n1. b", "> [!question]- 1\\. Why?\n> So.\n\n2. a\n3. b"),
+    (f"1. a\n1. b\n{whole('1.', 'Why?')}", "1. a\n1. b\n\n> [!question]- 3\\. Why?\n> So.\n"),
+    (f"1. a\n{ANSWER}{whole('1.', 'Why?')}1. b\n{ANSWER}",
+     f"1. a\n{FOLDED}> [!question]- 2\\. Why?\n> So.\n\n3. b\n{FOLDED[:-1]}"),
+    (f"1. a\n{whole('1.', 'Why?', '   ')}{whole('1.', 'How?', '   ')}   1. b\n1. c",
+     "1. a\n\n   > [!question]- 1\\. Why?\n   > So.\n\n   > [!question]- 2\\. How?\n   > So.\n\n   3. b\n1. c"),
+    (whole("1.", "Why?", "> ") + whole("1.", "How?", "> ") + "> 1. a",
+     "> > [!question]- 1\\. Why?\n> > So.\n>\n> > [!question]- 2\\. How?\n> > So.\n>\n> 3. a"),
+    (f"<!-- tal:errata -->\n{whole('1.', 'Errata')}<!-- /tal:errata -->",
+     "<!-- tal:errata -->\n\n> [!info]- 1\\. Errata\n> So.\n\n<!-- /tal:errata -->"),
+    ("Why?\n2. <details><summary>A</summary>So.</details>", "Why?\n\n> [!question]- 2\\. A\n> So."),
+    ("1. - <details><summary>A</summary>So.</details>\n   - <details open><summary>B</summary>So.</details>\n2. a",
+     "> [!question]- 1\\. A\n> So.\n\n> [!question]+ B\n> So.\n\n2. a"),
+    (f"<details><summary>A</summary>\n\n{whole('1.', 'Why?')}\n</details>",
+     "> [!question]- A\n> > [!question]- 1\\. Why?\n> > So."),
+], ids=["numbered", "ones", "bracket", "bullets", "between-two-items", "first", "last", "beside-another-answer",
+        "inner-list", "in-a-quote", "errata", "number-in-a-text", "list-that-begins-an-item", "in-an-answer"])
+def test_an_answer_that_is_its_item_takes_the_place_of_the_item(note, copy):
+    assert to_obsidian(note) == (copy, note.count("<details"))
+
+
+@pytest.mark.parametrize("note, copy", [
+    (f"{whole('1.', 'Why?')}\n   b\n1. c", "> [!question]- 1\\. Why?\n> So.\n\nb\n\n2. c"),
+    (f"{whole('1.', 'Hint')}{ANSWER}1. c", "> [!question]- 1\\. Hint\n> So.\n\n> [!question]- A\n> So.\n\n2. c"),
+    (f"{whole('10.', 'Why?')}\n    ```\n      x\n    ```\n\n    - b", "> [!question]- 10\\. Why?\n> So.\n\n```\n  x\n```\n\n- b"),
+    (f"{whole('1.', 'Why?')}\n   > 1. a\n1. c", "> [!question]- 1\\. Why?\n> So.\n\n> 1. a\n\n2. c"),
+], ids=["text", "answer", "deep-code-and-list", "quote"])
+def test_what_else_the_item_holds_moves_with_it(note, copy):
+    assert to_obsidian(note)[0] == copy
+
+
+def test_the_text_of_an_item_follows_its_wider_number():
+    copy = to_obsidian(whole("1.", "Why?") * 9 + "1. b\n\n   1. c\n\n   ```\n   x\n   ```\n1. d")[0]
+    assert copy.endswith("- 9\\. Why?\n> So.\n\n10. b\n\n    1. c\n\n    ```\n    x\n    ```\n11. d")
+
+
+@pytest.mark.parametrize("below", ["1. c", "Text.\n\n1. c"])
+def test_an_item_that_ends_with_a_list_the_next_item_would_join(tmp_path, capsys, below):
+    note = f"{whole('1.', 'Why?')}\n   1. a\n   1. b\n\n{below}"
+    write_note(tmp_path, note)
+    assert main(["note", "obsidian", "--unit", str(tmp_path)]) == 0
+    copy, err = (tmp_path / COPY_NAME).read_text(encoding="utf-8"), capsys.readouterr().err
+    if below == "1. c":  # c would be number 3
+        assert copy == note
+        assert err.startswith("warning: explanation.md: line 1: ") and "write a text before it" in err
+    else:
+        assert copy == f"> [!question]- 1\\. Why?\n> So.\n\n1. a\n1. b\n\n{below}" and err == ""
 
 
 @pytest.mark.parametrize("note", [

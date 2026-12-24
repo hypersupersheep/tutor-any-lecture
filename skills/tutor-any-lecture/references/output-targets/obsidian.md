@@ -1,6 +1,6 @@
 # Output target: Obsidian
 
-`output_target: obsidian`. The unit is built and checked exactly as for [markdown](markdown.md); only the note's links and highlights differ, and the note is copied into the vault at the end.
+`output_target: obsidian`. The unit is built and checked exactly as for [markdown](markdown.md); only the note's links and highlights differ, and at the end a copy of the note whose answers are folded callouts goes into the vault.
 
 ## Settings
 

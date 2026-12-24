@@ -17,7 +17,7 @@ from itertools import accumulate
 from pathlib import Path
 
 from .notecheck import marker_section_lines
-from .notegithub import LEAD_RE, ItemList, Layout, without_code, write_converted
+from .notegithub import LEAD_RE, Item, ItemList, Layout, without_code, write_converted
 from .passages import DETAILS_TAG_RE
 
 COPY_NAME = "explanation.obsidian.md"
@@ -27,6 +27,7 @@ _ATTRIBUTE_VALUE_RE = re.compile(r"\"[^\"]*\"|'[^']*'")
 _OPEN_RE = re.compile(r"\sopen(?=[\s=/>])", re.IGNORECASE)
 _ELEMENT_TAG_RE = re.compile(r"<(?P<close>/?)(?!details[\s>])(?P<name>[a-z][a-z0-9-]*)(?:\s[^<>]*)?>", re.IGNORECASE)
 _MARK_RE = re.compile(r"[^\s>]")  # in the lead of a line: a character of an item's mark
+_ITEM_MARK_RE = re.compile(r"(?P<number>\d+)(?P<end>[.)])|[-*+]")  # there: the mark of an item
 _NUMBER_RE = re.compile(r"\d+")
 
 
@@ -61,9 +62,28 @@ def _dedented(line: str, width: int) -> str:
     return ""
 
 
+def _moved(line: str, quotes: int, begin: int, end: int, width: int) -> str:
+    """``line`` with ``width`` columns of indentation, behind the marks of ``quotes`` quotes, in place of those from
+    ``begin`` to ``end``."""
+    m = re.match(rf"(?:\s*>){{{quotes}}}{' ?' if quotes else ''}", line)
+    if m is None:
+        return line
+    text = line[m.end() :].lstrip(" \t")
+    indent = len(line[m.end() : len(line) - len(text)].expandtabs(4))
+    if indent <= begin:
+        return line
+    return m.group() + " " * (indent - end + begin + width if indent >= end else min(indent, begin + width)) + text
+
+
 def _is_empty(line: str, quotes: int) -> bool:
     """Whether ``line`` ends a paragraph inside ``quotes`` quotes and opens no deeper one."""
     return not line.replace(">", "").strip() and line.count(">") <= quotes
+
+
+def _width(lead: str) -> int:
+    """How many columns the lead of a line has behind the last mark of a quote."""
+    quote = lead.rfind(">") + 1
+    return len((lead[quote:].removeprefix(" ") if quote else lead).expandtabs(4))
 
 
 @dataclass
@@ -83,11 +103,9 @@ class _Details:
         quote = self.lead[: self.lead.rfind(">") + 1]
         self.quotes = quote.count(">")
         self.quote = _MARK_RE.sub(" ", quote)  # what another line in the same quotes begins with
-        indent = self.lead[len(quote) :].removeprefix(" ") if quote else self.lead
-        self.width = len(indent.expandtabs(4))
+        self.width = _width(self.lead)
         self.begins_line = self.begin[1] == len(self.lead)
-        self.is_item = self.begins_line and _MARK_RE.search(indent) is not None  # whether an item begins with it
-        self.keeps_lead = self.begins_line and _MARK_RE.search(self.lead) is not None  # or the quote round it does
+        self.is_item = self.begins_line and _MARK_RE.search(self.lead) is not None  # whether an item begins with it
 
 
 def _find_details(lines: list[str]) -> tuple[list[_Details], list[int]]:
@@ -162,36 +180,132 @@ def _answer(lines: list[str], details: _Details) -> tuple[str, list[str], int] |
     return text[slice(*summary.span(1))].strip(), content, offset
 
 
-def _goes_on_below(items: ItemList, layout: Layout, frame: list[str], at: dict[int, _Details]) -> bool:
+def _with_number(line: str, column: int, number: int) -> str:
+    """``line`` with ``number`` as that of the item whose mark begins at ``column``."""
+    at = next(at for at in range(len(line)) if len(line[:at].expandtabs(4)) >= column)
+    return line[:at] + str(number) + line[_NUMBER_RE.match(line, at).end() :]
+
+
+def _behind_quotes(line: str, item: Item, quotes: int) -> tuple[str, int, int]:
+    """What another line in the ``quotes`` quotes round ``item`` begins with, and where, behind it, the mark and the
+    text of the item begin."""
+    lead = LEAD_RE.match(line).group().expandtabs(4)
+    behind = 0
+    for _ in range(quotes):
+        behind = lead.index(">", behind) + 1
+    quote = _MARK_RE.sub(" ", lead[:behind])
+    behind += bool(quotes) and lead[behind : behind + 1] == " "
+    return quote, item.column - behind, item.inside - behind
+
+
+def _item_end(items: ItemList, k: int, layout: Layout) -> int:
+    """The line behind the last one of item ``k``."""
+    if k + 1 < len(items.items):
+        return items.items[k + 1].line
+    return 1 + max(i for i, line in enumerate(layout.lines) if items in line.lists)
+
+
+def _joins_next(items: ItemList, k: int, layout: Layout, frame: list[str], whole: dict[int, _Details]) -> bool:
+    """Whether the text of item ``k``, without the item round it, ends with a list that the item below would go on with.
+    ``whole`` holds the <details> that take the place of their item."""
+    end = _item_end(items, k, layout)
+    texts = [i for i, line in enumerate(frame) if line.strip(" \t>")]
+    last, below = max(i for i in texts if i < end), next((i for i in texts if i >= end), None)
+    if below is None or below in whole:
+        return False
+    lists = layout.lines[last].lists
+    depth = lists.index(items)
+    inner = next((known for known in lists[depth + 1 :] if known.items[-1].line not in whole), None)
+    begun = [any(item.line == below for item in known.items) for known in layout.lines[below].lists]
+    if inner is None or True not in begun or begun.index(True) != depth:
+        return False
+    follower = layout.lines[below].lists[depth]
+    return (inner.mark, inner.quotes) == (follower.mark, follower.quotes)
+
+
+def _without_items(lines: list[str], numbers: list[int], layout: Layout, frame: list[str],
+                   whole: dict[int, _Details]) -> tuple[list[str], list[int], dict[int, str]]:
+    """``lines`` with each <details> of ``whole``, by line, in the place of the item that it begins; their ``numbers``;
+    and by line what the title of each begins with, the number of its item.
+
+    What else the item holds moves to the left with it. The items that stay get the numbers that a reader sees,
+    because each part of the list is now one of its own. An item stays, with its <details>, when its text ends with a
+    list that the item below it would join.
+    """
+    whole = dict(whole)
+    begun = {i: [(known, k) for known in layout.lines[i].lists for k, item in enumerate(known.items) if item.line == i]
+             for i in whole}
+    for i in sorted(whole, reverse=True):
+        if any(_joins_next(known, k, layout, frame, whole) for known, k in begun[i]):
+            del whole[i]
+    parts = [(item, k, known) for known in dict.fromkeys(known for i in whole for known, _ in begun[i])
+             for k, item in enumerate(known.items)]
+    seen = {item[:2]: known.items[0].number + k for item, k, known in parts if item.number is not None}
+    rows = [[line] for line in lines]
+
+    def move(first: int, end: int, *columns: int) -> None:
+        for i in range(first, end):
+            rows[i] = [_moved(line, *columns) for line in rows[i]]
+
+    titles = {}
+    for i, details in whole.items():
+        lead, marks = details.lead, list(_ITEM_MARK_RE.finditer(details.lead))
+        titles[i] = "".join(f"{seen.get((i, len(lead[: m.start()].expandtabs(4))), m['number'])}\\{m['end']} "
+                            for m in marks if m["number"])
+        begin = marks[0].start()
+        lead = lead[:begin] + "> " * lead.count(">", begin)
+        rows[i] = [lead + lines[i][len(details.lead) :]]
+        move(i + 1, details.end[0] + 1, details.quotes, _width(lead), details.width, 0)
+
+    # From the last item to the first and from the inner to the outer, so that the columns of the next stay the same.
+    for item, k, known in sorted(parts, key=lambda part: part[0][:2], reverse=True):
+        i, end = item.line, _item_end(known, k, layout)
+        quote, begin, inside = _behind_quotes(lines[i], item, known.quotes)
+        if i in whole:
+            move(whole[i].end[0] + 1, end, known.quotes, begin, inside, 0)
+            if (end < len(lines) and _behind_marks(lines[end], known.quotes)
+                    and not any(_is_empty(line, known.quotes) for line in (rows[end][0], lines[end - 1]))):
+                rows[end].insert(0, quote)  # else that line would go on with the text above it
+        elif item.number not in (None, seen.get(item[:2])) and any(other.line in whole for other in known.items[:-1]):
+            line = rows[i][-1]
+            rows[i][-1] = _with_number(line, item.column, seen[item[:2]])
+            move(i + 1, end, known.quotes, begin, inside, inside - begin + len(rows[i][-1]) - len(line))
+
+    last_of = list(accumulate(len(row) for row in rows))
+    return ([line for row in rows for line in row], [n for n, row in zip(numbers, rows) for _ in row],
+            {last_of[i] - 1: title for i, title in titles.items()})
+
+
+def _goes_on_below(items: ItemList, layout: Layout, frame: list[str], at: dict[int, _Details],
+                   titles: dict[int, str]) -> bool:
     """Whether an item of the list goes on below a <details> in it, with a text or a list of its own. A callout at
     the margin ends the item: deep text below it would become code, an item of the inner list one of the outer, and
-    a number right below a text is no item at all. The same holds below an item whose new number is wider."""
-    first = items.items[0][2]
+    a number right below a text is no item at all. The same holds below an item whose new number is wider. A callout
+    with one of the ``titles``, by line, leaves the margin free."""
+    first = items.items[0].number
     is_wider = {i: number is not None and len(str(first + k)) > len(str(number))
-                for k, (i, _, number) in enumerate(items.items)}
+                for k, (i, _, _, number) in enumerate(items.items)}
     is_cut = False
-    for i in range(items.items[0][0], len(frame)):
+    for i in range(items.items[0].line, len(frame)):
         if items not in layout.lines[i].lists or not frame[i].strip(" \t>"):
             continue
         details = at.get(i)
         if i in is_wider:
             is_cut = is_wider[i]
-        elif is_cut and not (details and details.begins_line and not details.is_item):
+        elif is_cut and not (details and details.begins_line and i not in titles):
             return True
-        if details and details.quotes == items.quotes and not details.is_item:
+        if details and details.quotes == items.quotes and i not in titles:
             is_cut = True
     return False
 
 
-def _write_numbers(items: ItemList, lines: list[str], out: list[list[str]]) -> None:
+def _write_numbers(items: ItemList, out: list[list[str]]) -> None:
     """Writes the numbers that a reader sees into the items of a list that callouts interrupt: what stands below one
     is a list of its own, which begins with the number that is written there."""
-    first = items.items[0][2]
-    for k, (i, column, number) in enumerate(items.items):
+    first = items.items[0].number
+    for k, (i, column, _, number) in enumerate(items.items):
         if number is not None and number != first + k:
-            at = next(at for at in range(len(lines[i])) if len(lines[i][:at].expandtabs(4)) >= column)
-            line = out[i][0]
-            out[i][0] = line[:at] + str(first + k) + line[_NUMBER_RE.match(line, at).end() :]
+            out[i][0] = _with_number(out[i][0], column, first + k)
 
 
 class _Folder:
@@ -205,28 +319,38 @@ class _Folder:
         self.unread: list[int] = []
         self.folded = 0
 
-    def fold(self, lines: list[str], numbers: list[int]) -> list[str]:
-        """``lines`` with callouts; ``numbers`` holds the number of each in the note."""
+    def fold(self, lines: list[str], numbers: list[int], titles: dict[int, str] | None = None) -> list[str]:
+        """``lines`` with callouts; ``numbers`` holds the number of each in the note. ``titles`` is None until each
+        <details> that a list item begins with has the item's place, then what ``_without_items`` says of them."""
         found, unclosed = _find_details(lines)
-        self.unread += [numbers[i] for i in unclosed]
         if not found:
+            self.unread += [numbers[i] for i in unclosed]
             return lines
         frame = _frame(lines, found)
         layout = Layout("\n".join(frame))
-        answers = []
+        answers, whole = [], {}
+        stay = list(unclosed)
         for details in found:
             i = details.begin[0]
             answer = _answer(lines, details)
             if answer is None or details.in_html or layout.lines[i].in_table and not details.begins_line:
-                self.unread += [numbers[at] for at in (i, *details.inner)]  # those in it stay with it
+                stay += [i, *details.inner]  # those in it stay with it
+            elif details.is_item:
+                whole[i] = details
+                stay += [i, *details.inner]
             else:
                 answers.append((details, answer))
+        if whole and titles is None:
+            return self.fold(*_without_items(lines, numbers, layout, frame, whole))
+        titles = titles or {}
+        self.unread += [numbers[i] for i in stay]
 
-        # A callout stands in its list item when it is all of the item, or when an item of the list goes on below one.
+        # A callout stands in its list item when it has the place of an item of an inner list, or when an item of the
+        # list goes on below one.
         at = {details.begin[0]: details for details, _ in answers}
         lists = {i: next((known for known in layout.lines[i].lists if known.quotes == details.quotes), None)
                  for i, details in at.items()}
-        kept = {known for known in set(lists.values()) - {None} if _goes_on_below(known, layout, frame, at)}
+        kept = {known for known in set(lists.values()) - {None} if _goes_on_below(known, layout, frame, at, titles)}
 
         # What each line becomes. From the last <details> to the first, so that what stands before one is unchanged.
         out = [[line] for line in lines]
@@ -234,20 +358,18 @@ class _Folder:
             i, column = details.begin
             last = details.end[0]
             kind = "info" if numbers[i] in self.errata else "question"
+            title = titles.get(i, "") * details.begins_line + title
             callout = [f"> [!{kind}]{'+' if details.is_open else '-'} {title}".rstrip()]
             callout += [f"> {line}" if line else ">" for line in self.fold(content, numbers[offset:])]
             self.folded += 1
 
             under = details.quote + " " if details.quote else ""
-            if details.is_item:
-                under += " " * details.width
-            elif lists[i] in kept:
+            if i in titles or lists[i] in kept:
                 under = layout.lines[i].under
-            head = details.lead if details.keeps_lead else under
-            block = [head + callout[0], *(under + line for line in callout[1:])]
+            block = [under + line for line in callout]
             if not details.begins_line:
                 block = [lines[i][:column].rstrip(), details.quote, *block]
-            elif not details.keeps_lead and i and not _is_empty(lines[i - 1], details.quotes):
+            elif i and not _is_empty(lines[i - 1], details.quotes):
                 block = [details.quote, *block]
             rest, below = out[last][0][details.behind :].strip(), out[last][1:]
             following = next((lines_of[0] for lines_of in out[last + 1 :] if lines_of), "")
@@ -258,8 +380,8 @@ class _Folder:
             out[i : last + 1] = [[*block, *below], *([] for _ in range(i, last))]
 
         for known in set(lists.values()) - kept - {None}:
-            if any(lists[i] is known and not details.is_item and i < known.items[-1][0] for i, details in at.items()):
-                _write_numbers(known, lines, out)
+            if any(lists[i] is known and i not in titles and i < known.items[-1].line for i in at):
+                _write_numbers(known, out)
         return [line for lines_of in out for line in lines_of]
 
 
@@ -272,8 +394,9 @@ def _converted(md: str) -> tuple[str, _Folder]:
 def to_obsidian(md: str) -> tuple[str, int]:
     """``md`` with each <details> as a folded callout, and how many there are.
 
-    A callout stands at the margin, behind the marks of the quotes round it. It stays in its list item when it is
-    all of the item, and so do all callouts of a list with an item that goes on below one.
+    A callout stands at the margin, behind the marks of the quotes round it. All callouts of a list with an item that
+    goes on below one stay in their items. Obsidian's live preview knows no callout that begins on the line of an item's
+    mark: a <details> that begins an item takes the place of the item, and its title begins with the item's number.
     """
     text, folder = _converted(md)
     return text, folder.folded
@@ -288,7 +411,8 @@ def write_copy(unit: Path) -> dict:
         for i in sorted(folder.unread):
             print(f"warning: explanation.md: line {i + 1}: this <details> stays as it is, which Obsidian does not fold: "
                   "close it, begin it with <summary>…</summary> on one line, keep it out of tables, of other HTML and "
-                  "of a <details> that stays, and in a quote begin each of its lines with >",
+                  "of a <details> that stays, in a quote begin each of its lines with >, and in a list item that ends "
+                  "with a list write a text before it",
                   file=sys.stderr)
         return text, folder.folded
 

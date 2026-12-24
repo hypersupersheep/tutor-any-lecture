@@ -13,6 +13,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 from .notepictures import TABLE_RULE_RE
 from .passages import fenced_in_quotes
@@ -89,13 +90,22 @@ def without_code(lines: list[str]) -> tuple[list[bool], str]:
     return code, HTML_COMMENT_RE.sub(_hide, text)
 
 
+class Item(NamedTuple):
+    """An item of a list. Its columns count tabs as spaces."""
+
+    line: int
+    column: int  # where its mark begins
+    inside: int  # where its text begins
+    number: int | None
+
+
 @dataclass(eq=False)
 class ItemList:
     """The items of a list, and how many quotes are round it."""
 
     quotes: int
     mark: str  # what an item's mark ends with: a list goes on only with the same
-    items: list[tuple[int, int, int | None]] = field(default_factory=list)  # line, column (tabs as spaces), number
+    items: list[Item] = field(default_factory=list)
 
 
 @dataclass
@@ -130,8 +140,10 @@ class Layout:
         self.below_formula = False  # whether the open paragraph has had a display formula
         self.after_block = False  # whether the line above ends with one: in the copy no paragraph is open there
         for i in range(len(self.raw)):
+            above = self.lines[i - 1] if i else _Line()
+            self.lines[i].lists = above.lists  # of a line that is not read: one of a formula, a fence or HTML
             if self.in_formula:
-                self.lines[i] = _Line(self.lines[i - 1].under, 0, self.lines[i - 1].marks)
+                self.lines[i] = _Line(above.under, 0, above.marks, lists=above.lists)
                 self._follow_formula(i)
             elif self.code[i] and i and self.code[i - 1]:
                 if not (self.html and self.raw[i].strip()):  # else the fence is text of the HTML block
@@ -175,15 +187,17 @@ class Layout:
         """No item goes on with a list that has ``depth`` quotes and items or more round it."""
         self.lists = {d: known for d, known in self.lists.items() if d < depth}
 
-    def _add_item(self, i: int, m: re.Match) -> None:
-        """Item ``m`` of line ``i`` goes on with the list above it when that has the same mark, or begins one."""
+    def _add_item(self, i: int, m: re.Match, inside: int) -> None:
+        """Item ``m`` of line ``i``, whose text begins at ``inside``, goes on with the list above
+        it when that has the same mark, or begins one."""
         depth, mark = len(self.open), m.string[m.start("gap") - 1]
         known = self.lists.get(depth)
         self._end_lists(depth)
         if known is None or known.mark != mark:
             known = ItemList(self.open.count(0), mark)
         self.lists[depth] = known
-        known.items.append((i, m.start("gap") - len(m["number"] or "") - 1, int(m["number"]) if m["number"] else None))
+        number = m["number"]
+        known.items.append(Item(i, m.start("gap") - len(number or "") - 1, inside, int(number) if number else None))
 
     def _open_marks(self, i: int, text: str, at: int, depth: int) -> int:
         """Opens the quotes and list items of line ``i`` that begin at ``at``; where the text begins behind them."""
@@ -203,7 +217,7 @@ class Layout:
             del self.open[depth:]
             self._end_blocks()
             if width:
-                self._add_item(i, m)
+                self._add_item(i, m, end)
             else:
                 self._end_lists(depth)
             self.open.append(width)

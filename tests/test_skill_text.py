@@ -740,6 +740,9 @@ def test_documents_say_which_copy_goes_into_the_vault():
               "`explanation.md`", "Obsidian folds only its own callouts", "again after every later fix"):
         assert s in vault, s
     assert "In the note itself, which the gate checks, answers stay in `<details>`" in section(obsidian, "Note conventions")
+    assert "a copy of the note whose answers are folded callouts goes into the vault" in obsidian.split("\n## ")[0]
+    (point,) = [line for line in read(REFERENCES / "visual-check.md").splitlines() if line.startswith("2. ")]
+    assert "in the vault copy of an obsidian note every answer is instead a callout that is folded" in point
     row = table_row(section(read(REFERENCES / "output-targets" / "markdown.md"), "Unit folder"), f"`{COPY_NAME}`")
     assert "| `note obsidian` |" in row
     (writers,) = [line for line in read(REFERENCES / "commands.md").splitlines()
