@@ -19,6 +19,7 @@ import yt_dlp
 from tutor_any_lecture import asr, ffmpeg
 
 from ..citations import time_link_platform
+from ..config import use_system_certificates
 from ..profile import PUBLIC_VIDEO_AUDIO_NOTICE, ConsentRequired, Profile, has_audio_consent
 from ..rolling import is_rolling, unroll
 from ..slides import load_pages, slide_terms
@@ -296,6 +297,7 @@ def _asr_from_audio(
 
 def _metadata(url: str) -> dict:
     """The video page's metadata, read without downloading anything; a playlist and a file are refused."""
+    use_system_certificates()
     # yt-dlp refuses a file address too, with advice that this command cannot follow.
     if url.strip().lower().startswith("file:"):
         raise AcquireError("this is a file on this computer, not a video page: use acquire local --file with its path")

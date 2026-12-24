@@ -11,6 +11,8 @@ if TYPE_CHECKING:
     from .profile import Profile
 
 APP_NAME = "tutor-any-lecture"
+# The root certificates that macOS keeps as a file.
+MACOS_CERTIFICATES = Path("/etc/ssl/cert.pem")
 
 
 def config_dir() -> Path:
@@ -34,3 +36,17 @@ def workspace(profile: Profile | None = None) -> Path:
 
         profile = load_profile()
     return Path(profile.workspace).expanduser()
+
+
+def use_system_certificates() -> None:
+    """Give a Python without root certificates the ones of macOS; call it before the first request.
+
+    Python from python.org has none until its "Install Certificates.command" has been run.
+    A no-op on other systems, when SSL_CERT_FILE is set and when Python has certificates.
+    """
+    if sys.platform != "darwin" or os.environ.get("SSL_CERT_FILE") or not MACOS_CERTIFICATES.is_file():
+        return
+    import ssl
+
+    if ssl.create_default_context().cert_store_stats()["x509_ca"] == 0:
+        os.environ["SSL_CERT_FILE"] = str(MACOS_CERTIFICATES)

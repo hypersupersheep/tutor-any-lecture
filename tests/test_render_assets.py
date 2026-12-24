@@ -4,13 +4,15 @@ import http.client
 import json
 import os
 import re
+import ssl
 import sys
+import types
 import urllib.request
 from pathlib import Path
 
 import pytest
 
-from tutor_any_lecture import doctor, headless, render_assets
+from tutor_any_lecture import config, doctor, headless, render_assets
 from tutor_any_lecture.handout_page import HANDOUT_FONTS
 from tutor_any_lecture.render_assets import Asset, AssetUnavailable, cache_dir, ensure, load_manifest
 from tutor_any_lecture.sheet import SHEET_ASSETS
@@ -283,3 +285,52 @@ def test_no_websocket_and_no_devtools_protocol():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     dependencies = pyproject.split("\ndependencies = [", 1)[1].split("\n]", 1)[0]
     assert "pyyaml" in dependencies and "websocket" not in dependencies
+
+
+# ---- certificates ---------------------------------------------------------------------
+
+
+def use_store(monkeypatch, platform, held, own, pem):
+    """A Python on ``platform`` whose default store holds ``held`` CA certificates; ``own`` is SSL_CERT_FILE."""
+    monkeypatch.setattr(config.sys, "platform", platform)
+    monkeypatch.setattr(config, "MACOS_CERTIFICATES", pem)
+    store = types.SimpleNamespace(cert_store_stats=lambda: {"x509": held, "crl": 0, "x509_ca": held})
+    monkeypatch.setattr(ssl, "create_default_context", lambda: store)
+    # Set before it is deleted, so that a value the call sets is undone after the test too.
+    monkeypatch.setenv("SSL_CERT_FILE", own or "x")
+    if own is None:
+        monkeypatch.delenv("SSL_CERT_FILE")
+
+
+@pytest.mark.parametrize("platform, held, own, expected", [
+    ("darwin", 0, None, "cert.pem"),
+    ("darwin", 5, None, None),
+    ("darwin", 0, "/mine.pem", "/mine.pem"),
+    ("linux", 0, None, None),
+], ids=["no-ca", "five-cas", "own-file", "linux"])
+def test_a_python_without_certificates_gets_those_of_macos(tmp_path, monkeypatch, platform, held, own, expected):
+    pem = tmp_path / "cert.pem"
+    pem.write_text("x", encoding="utf-8", newline="\n")
+    use_store(monkeypatch, platform, held, own, pem)
+    config.use_system_certificates()
+    assert os.environ.get("SSL_CERT_FILE") == (str(pem) if expected == "cert.pem" else expected)
+
+
+def test_no_certificate_file_of_macos_sets_nothing(tmp_path, monkeypatch):
+    use_store(monkeypatch, "darwin", 0, None, tmp_path / "missing.pem")
+    config.use_system_certificates()
+    assert "SSL_CERT_FILE" not in os.environ
+
+
+def test_a_download_looks_for_certificates_first(monkeypatch):
+    calls = []
+
+    def urlopen(url, timeout):
+        calls.append("request")
+        raise OSError("offline")
+
+    monkeypatch.setattr(render_assets, "use_system_certificates", lambda: calls.append("certificates"))
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    with pytest.raises(OSError, match="offline"):
+        render_assets.download("https://files.example.com/one@1.0.0/one.js")
+    assert calls == ["certificates", "request"]

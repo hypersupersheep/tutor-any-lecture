@@ -18,7 +18,7 @@ from dataclasses import dataclass, fields
 from importlib import resources
 from pathlib import Path
 
-from .config import config_dir
+from .config import config_dir, use_system_certificates
 
 # An npm address names the version after "@", a GitHub release address in its tag. All applied with fullmatch.
 _PINNED_URL_RE = re.compile(
@@ -94,6 +94,7 @@ def is_cached(asset: Asset) -> bool:
 
 def download(url: str) -> bytes:
     """The whole body at ``url``; a response cut off midway is an OSError like any other failure."""
+    use_system_certificates()
     try:
         with urllib.request.urlopen(url, timeout=60) as response:
             return response.read()

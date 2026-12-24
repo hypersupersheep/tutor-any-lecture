@@ -512,6 +512,14 @@ def test_undeletable_temp_warns_on_stderr(monkeypatch, fake_ydl, tmp_path, profi
             shutil.rmtree(f, ignore_errors=True)
 
 
+def test_metadata_looks_for_certificates_before_ytdlp_starts(fake_ydl, monkeypatch):
+    started = []
+    monkeypatch.setattr(url_module, "use_system_certificates", lambda: started.append(len(fake_ydl.all_opts)))
+    url_module._metadata("https://y/x")
+    assert started == [0]
+    assert len(fake_ydl.all_opts) == 1
+
+
 def test_metadata_call_does_not_resolve_playlist_entries(fake_ydl, tmp_path, profile_off):
     acquire_url("https://y/x", tmp_path, profile_off, False)
     metadata_opts, caption_opts = fake_ydl.all_opts[0], fake_ydl.all_opts[1]
