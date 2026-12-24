@@ -88,9 +88,18 @@ def _markup_warnings(doc: Handout, problems: list[Problem]) -> Iterator[Problem]
 # Marks of other files that an agent brings along: a list, a heading, code, a line break, TeX outside a formula.
 # In "\n" the backslash begins no TeX, and none does in a path.
 _TYPED_RE = re.compile(r"^(?:[-*]|#{3,})(?=\s)|`|<br\s*/?>|\\[(\[%]|(?<![A-Za-z:\\])\\[A-Za-z]{2,}")
-# A path such as "C:\Program Files (x86)\Common Files". It goes on at a backslash right after a letter, a digit or ")",
-# so that a TeX command after a space behind the path is still found.
-_PATH_RE = re.compile(r"[A-Za-z]:\\+[^\\\n]*(?:(?<=[\w)])\\+[^\\\n]*)*")
+# What stands behind a backslash in a formula and hardly in a path: a Greek letter, a sign, a command with "{".
+_TEX_NAME = (
+    r"(?:(?:alpha|beta|[Gg]amma|[Dd]elta|(?:var)?epsilon|zeta|eta|(?:var)?theta|Theta|iota|kappa|[Ll]ambda|mu|nu|[Xx]i|"
+    r"[Pp]i|rho|[Ss]igma|tau|[Uu]psilon|(?:var)?phi|Phi|chi|[Pp]si|[Oo]mega|times|cdot|infty)(?![A-Za-z])|[A-Za-z]+\{)"
+)
+# A path such as "C:\Program Files (x86)\Common Files". A letter before the drive makes a word of it ("Model:\(a\)"),
+# and "\(" and "\[" begin a formula. The path goes on at a backslash right after a letter, a digit or ")", so that a
+# TeX command after a space behind the path is still found; behind a space it does not go on at a TeX name ("2\sigma").
+_PATH_RE = re.compile(
+    r"(?<![A-Za-z])[A-Za-z]:\\+(?![\\(\[])"
+    rf"(?:[^\\\s]*(?<=[\w)])\\+|[^\\\n]*(?<=[\w)])\\+(?!\\|{_TEX_NAME}))*[^\\\n]*"
+)
 
 
 def _typed_mark(raw: str) -> re.Match | None:

@@ -319,6 +319,10 @@ NO_MARK, TEX = "a handout has no such mark", "a formula stands in $...$"
     (r"公式\alpha 是", r"\alpha", TEX),
     (r"C:\Users\me and `code`", "`", NO_MARK),
     (r"5\% off", r"\%", "outside a formula a % needs no backslash"),
+    # A colon before a formula makes no drive of the letter in front of it.
+    (r"Model:\(a+b\) holds", r"\(", TEX), (r"Model:\[a+b\]", r"\[", TEX), (r"mean:\(x\)", r"\(", TEX),
+    (r"a:\(x\)", r"\(", TEX), (r"a:\alpha and 2\sigma", r"\sigma", TEX), (r"a:\alpha is 2\frac{1}{3}", r"\frac", TEX),
+    (r"C:\Users\bob and 2\sigma", r"\sigma", TEX),
 ])
 def test_a_mark_that_is_printed_as_typed_is_a_warning(unit, line, mark, instead):
     warned = f"'{mark}' is printed as typed; {instead}"
@@ -329,6 +333,7 @@ def test_a_mark_that_is_printed_as_typed_is_a_warning(unit, line, mark, instead)
 @pytest.mark.parametrize("line", [
     "*term* first", "-5 and 3 - 2", r"C:\Users\bob and \n", r"D:\课程\week", r"D:\1\data",
     r"C:\Program Files (x86)\Common Files", r"in D:\课程\第1周\讲义", r"C:\\Users\\bob", r"$5\%$ and 5%",
+    r"(D:\notes\new)", r'"C:\n"', r"C:\Users\bob", r"D:\Lecture 3\notes", r"C:\v2\beta", "在D:\\课程\\第1周",
     r"$\sigma$ and \$5", "3 * 4 < 13", "```\n- `x` \\frac\n```"])
 def test_what_is_no_mark_is_not_warned_of(unit, line):
     assert marked_up(unit, f"::: definition A\n{line}\n:::\n") == [("PASS", [])]
