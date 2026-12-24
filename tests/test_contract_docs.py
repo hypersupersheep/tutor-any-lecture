@@ -440,6 +440,10 @@ def test_the_other_documents_follow_the_contract():
             "an exercise uses the formula or convention directly",
             "After verify reports PASS and the pretest is done, copy the note",
         ),
+        "references/handout.md": (
+            "a CAUTION box at its place: look in both",
+            "goes into the note first",
+        ),
     }
     assert [(rel, s) for rel, sentences in expected.items() for s in sentences if s not in documents[rel]] == []
 
