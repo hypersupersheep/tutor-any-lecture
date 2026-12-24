@@ -222,9 +222,14 @@ def _is_italic(line: str) -> bool:
 
 
 def _mark_inside(line: str) -> str | None:
-    """The mark that ends the italics of ``line`` before its end, or None. A line that begins in bold has none."""
+    """The mark that ends the italics of ``line`` before its end, or None.
+
+    A line whose mark is doubled at both ends, as in bold from end to end, has none.
+    """
     mark, inner = _enclosed(line) or ("", "")
-    return mark if mark and mark in inner[1:] and inner[0] != mark and any(map(str.isalnum, inner)) else None
+    if not mark or mark not in inner or inner[0] == inner[-1] == mark:
+        return None
+    return mark if any(map(str.isalnum, inner)) else None
 
 
 def _is_caption(masked: str) -> bool:

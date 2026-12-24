@@ -36,13 +36,11 @@ def _check_names(pdfs: list[Path]) -> None:
     for pdf in pdfs:
         if not pdf.is_file():
             raise FileNotFoundError(f"PDF not found: {pdf}")
-    seen: dict[str, Path] = {}
-    for pdf in pdfs:
-        if pdf.resolve() in seen.values():
+    for i, pdf in enumerate(pdfs):
+        if any(pdf.samefile(before) for before in pdfs[:i]):  # also by a link, or in another letter case
             raise ValueError(f"the same PDF is given twice: {pdf.name}")
-        if pdf.name in seen:
+        if any(pdf.name == before.name for before in pdfs[:i]):
             raise ValueError(f"two PDFs have the name {pdf.name}; rename one of them")
-        seen[pdf.name] = pdf.resolve()
 
 
 def _check_target(target: Path, pdfs: list[Path]) -> None:

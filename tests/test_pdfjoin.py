@@ -1,6 +1,7 @@
 """slides --pdf with several PDFs, and the line that says which slides are replaced."""
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -115,6 +116,26 @@ def test_a_file_that_cannot_be_joined_is_named(folder, tmp_path, capsys, names, 
     assert code == 1 and err == ""
     assert json.loads(out) == {"status": "error", "message": message.replace("{folder}/", str(folder / "x")[:-1])}
     assert not unit.exists()
+
+
+def test_one_pdf_under_two_names_is_given_twice(folder, tmp_path, capsys):
+    try:
+        os.link(folder / "A.pdf", folder / "Copy.pdf")
+    except OSError:
+        pytest.skip("this file system makes no hard links")
+    code, out, _ = run(capsys, "--pdf", folder / "A.pdf", folder / "B.pdf", folder / "Copy.pdf", "--unit", tmp_path / "unit")
+    assert code == 1
+    assert json.loads(out) == {"status": "error", "message": "the same PDF is given twice: Copy.pdf"}
+    assert not (tmp_path / "unit").exists()
+
+
+def test_one_pdf_in_another_letter_case_is_given_twice(folder, tmp_path, capsys):
+    if not (folder / "a.PDF").exists():
+        pytest.skip("this file system tells a.PDF from A.pdf")
+    code, out, _ = run(capsys, "--pdf", folder / "A.pdf", folder / "a.PDF", "--unit", tmp_path / "unit")
+    assert code == 1
+    assert json.loads(out) == {"status": "error", "message": "the same PDF is given twice: a.PDF"}
+    assert not (tmp_path / "unit").exists()
 
 
 def test_a_failed_run_leaves_the_old_deck(folder, tmp_path, capsys):
@@ -258,6 +279,14 @@ def test_a_deck_of_powerpoint_says_what_it_replaces(folder, tmp_path, capsys, mo
 
 
 # ---- 3. the documents ----
+
+def test_the_adapters_say_what_a_second_deck_changes():
+    for name in ("local", "moodle", "import", "photos"):
+        text = (SKILL / f"references/adapters/{name}.md").read_text(encoding="utf-8")
+        assert "in place of any earlier slides'" in text or "take the place of any earlier slides'" in text, name
+        assert "nothing else in it changes" not in text and "nothing else changes" not in text, name
+        assert ("a slides-only unit's title taken from those" in text) == (name != "import"), name  # an import is never slides-only
+
 
 def test_the_documents_name_the_form_with_several_files():
     form = "slides --pdf F [F ...] --unit DIR"

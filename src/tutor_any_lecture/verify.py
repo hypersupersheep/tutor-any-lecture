@@ -110,8 +110,9 @@ LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ɏḀ-ỿ]+")
 TERM_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ɏḀ-ỿ][A-Za-zÀ-ÖØ-öø-ɏḀ-ỿ0-9]*")
 # "Mendel's Law" is one term, although a small letter stands in it.
 _OWNED_RE = re.compile(r"['’]s ")
-# A number such as XX, as the Romans wrote it. One letter alone has no capital inside and is no term anyway.
-ROMAN_NUMBER_RE = re.compile(r"(?=[IVXLCDM]{2})M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})")
+# A number up to XXXIX, as the Romans wrote it: centuries, kings, chapters and wars need no more, and with the
+# larger letters CI, ML, MC and CD would be numbers too.
+ROMAN_NUMBER_RE = re.compile(r"(?=[IVX])X{0,3}(?:IX|IV|V?I{0,3})")
 # What stands before the first word of a sentence, a line or a cell, bullets and opening marks aside.
 SENTENCE_START_RE = re.compile(r"(?:^|[.!?:;|…。！？：；])[^\w\n]*\Z", re.MULTILINE)
 # Words that open a sentence and are no name. A lecture may never say them, so its text cannot show that.
@@ -1179,8 +1180,8 @@ def _terms_text(note_text: str) -> str:
 def _terms(text: str, in_lower_case: set[str]) -> list[tuple[int, str, str]]:
     """(where it stands first, term, what of it must be in a source): runs of 2+ Capitalized words joined by
     one space or hyphen, one such word and the one that is its own ("Mendel's Law"), and words with an internal
-    capital that lie in no such term, in document order. A Roman number alone is no term, and an abbreviation
-    stands alone behind its owner: "Canada's GDP" asks for "GDP".
+    capital that lie in no such term, in document order. Roman numbers alone are no term ("XX", "XIX-XX"), and
+    an abbreviation stands alone behind its owner: "Canada's GDP" asks for "GDP".
 
     The first word of a sentence has its capital from there. When it is one of the words
     ``in_lower_case``, it need not belong to the name after it: "When Friedman" asks for "Friedman".
@@ -1219,7 +1220,8 @@ def _terms(text: str, in_lower_case: set[str]) -> list[tuple[int, str, str]]:
             found.append((w.start(), w.group(), w.group()))
     first: dict[tuple[str, str], int] = {}
     for start, term, asked in sorted(found):
-        if not ROMAN_NUMBER_RE.fullmatch(asked):
+        # One letter alone is no number: "Unless X" asks for "X".
+        if len(asked) == 1 or not all(map(ROMAN_NUMBER_RE.fullmatch, TERM_WORD_RE.findall(asked))):
             first.setdefault((term, asked), start)
     return [(start, term, asked) for (term, asked), start in first.items()]
 
@@ -1257,7 +1259,11 @@ def _check_terms(note_text: str, sources: str, lang: str) -> dict:
 
     def is_as_written(term: str, asked: str) -> bool:
         if _OWNED_RE.search(asked):  # "Mendel's Law", with either apostrophe or none
-            return any(_quote_norm(_OWNED_RE.sub(joint, asked)) in words for joint in (" s ", " "))
+            if any(_quote_norm(_OWNED_RE.sub(joint, asked)) in words for joint in (" s ", " ")):
+                return True
+            # Or the other way round: "the law of Mendel", "a law by Mendel".
+            owner, own = (re.escape(_quote_norm(part)) for part in _OWNED_RE.split(asked))
+            return re.search(f"{WORD_EDGE_BEFORE}{own} (?:of|of the|by) {owner}{WORD_EDGE_AFTER}", words) is not None
         if asked == term or not TERM_WORD_RE.fullmatch(asked):
             return _normalise(asked) in haystack
         # One word is left of a name: it is no part of another word ("Ito" in "monitoring"), but may end in ’s or s.

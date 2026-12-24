@@ -277,7 +277,8 @@ def test_descriptions_and_captions(tmp_path):
         "", "**It falls (slide 1).**", "__It falls (slide 1).__", "*It falls.*", "(see slide 1)",
         "It falls (slide 1).", "**a** b **c (slide 1)**", "***", "* * *",
         "* It falls (slide 1)*", "*It falls (slide 1) *", "*It falls (slide 1)", "*It falls `(slide 1)`*",
-        "*(tutor)*", "*(slide 1) (tutor).*", "*It falls (slide 1) and then it stops.*", "*(slides 1–2, 0:10–1:00)*", "*(slide 1), (0:10).*", f"{FENCE}\n{CAPTION}\n{FENCE}", f"Then:\n\n{CAPTION}",
+        "*(tutor)*", "*(slide 1) (tutor).*", "*It falls (slide 1) and then it stops.*", "*(slides 1–2, 0:10–1:00)*", "*(slide 1), (0:10).*",
+        "**A bold line (slide 3)**", "***Title* falls (slide 3).**", f"{FENCE}\n{CAPTION}\n{FENCE}", f"Then:\n\n{CAPTION}",
         f"<!-- tal:check -->\n{CAPTION}",
     ):
         assert text(f"![A curve]({A})\n{caption}\n") == missing, caption
@@ -285,6 +286,8 @@ def test_descriptions_and_captions(tmp_path):
         ("*Take-up falls, see *Slide title* (slide 3).*", "*"), ("_Take-up falls, see _Slide title_ (slide 3)._", "_"),
         ("*a* b *c (slide 1)*", "*"), ("_a_ b _c (slide 1)_", "_"), ("*Take-up *falls.*", "*"),
         ("\n  *Take-up falls, see *Slide title* and `*x*` (slide 3).*  ", "*"),
+        ("**Slide title* falls (slide 3).*", "*"), ("__Slide title_ falls (slide 3)._", "_"),  # a title comes first
+        ("***Slide title* falls (slide 3).*", "*"),
     ):
         said = f"line 1: the picture {A}: its caption has a {mark} inside it; write a title there without marks"
         assert text(f"![A curve]({A})\n{caption}\n") == [said], caption

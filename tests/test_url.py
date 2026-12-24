@@ -1473,9 +1473,17 @@ def test_other_failures_are_not_tried_again(monkeypatch, fake_asr, tmp_path, pro
     ("[TikTok] 1: Log in for access. Use --cookies-from-browser or --cookies for the authentication", "[TikTok] 1: Log in for access."),
     ("[TikTok] 1: Use --cookies-from-browser or --cookies for the authentication", "DownloadError"),
     ("[youtube:tab] PLab_c-d: Use --cookies for the authentication", "DownloadError"),
-    ("[TikTok] 1", "DownloadError"),
+    ("[youtube] dQw4w9WgXcQ: Use --cookies for the authentication", "DownloadError"),
+    ("[youtube] dQw4w9WgXcQ:", "DownloadError"),
+    ("[TikTok]", "DownloadError"),
+    ("[TikTok]: Use --cookies for the authentication", "DownloadError"),
+    # A word without a colon behind it is no video but the reason.
+    ("[generic] Unavailable", "[generic] Unavailable"),
+    ("[generic] Unavailable; try again with --cookies", "[generic] Unavailable"),
+    ("[generic] Unavailable, use --cookies", "[generic] Unavailable"),
 ], ids=["list-formats", "proxy", "issue", "a-dash-of-its-own", "update", "clean", "challenge", "challenge-and-install",
-        "old-server", "token", "cookies-only", "tag-and-reason", "tag", "tag-of-a-list", "tag-alone"])
+        "old-server", "token", "cookies-only", "tag-and-reason", "tag", "tag-of-a-list", "tag-of-a-video",
+        "tag-and-colon", "site-alone", "site-and-advice", "one-word", "one-word-and-advice", "one-word-and-a-comma"])
 def test_no_reason_advises_an_option_of_ytdlp(said, kept):
     assert url_module._reason(yt_dlp.utils.DownloadError(f"ERROR: {said}")) == kept
 

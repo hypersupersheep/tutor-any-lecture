@@ -141,8 +141,9 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # yt-dlp's advice to use an option of its command line, which a learner does not have, or to hand
 # over cookies, which this tool never takes.
 _ADVICE = re.compile(r"(?<![\w-])--[A-Za-z]|\byt-dlp -U\b|\bcookies\b", re.IGNORECASE)
-# What stands in front of every message of yt-dlp: the site and the video.
-_ONLY_TAG = re.compile(r"\[[^\]]+\](?: \S+)?")
+# What stands in front of yt-dlp's messages: the site and often the video, "[TikTok] 1:". A word without
+# the colon is the reason itself: "[generic] Unavailable".
+_ONLY_TAG = re.compile(r"\[[^\]]+\](?: \S+:)?")
 # What yt-dlp puts behind an error that it did not expect; advice for its developers follows.
 _BUG_REPORT = "; please report this issue on"
 # yt-dlp names this option when a video asks for a passcode or a password of its own.
@@ -304,20 +305,23 @@ def _reason(error: Exception) -> str:
     It ends before the first sentence that advises cookies or an option of yt-dlp's command
     line. When that is the very first one, the part of it before the advice is kept: up to the
     last "; " there, else up to the last ", " or ": ". The error's class name when nothing is
-    left, or only yt-dlp's own tag ("[TikTok] 1"). A video with a passcode gets a sentence of our own: yt-dlp's advises, in the same
-    sentence, to hand the passcode over.
+    left, or only yt-dlp's own tag ("[TikTok] 1:"). A video with a passcode gets a sentence of
+    our own: yt-dlp's advises, in the same sentence, to hand the passcode over.
     """
     text = " ".join(_ANSI.sub("", str(error)).split()).removeprefix("ERROR: ")
     if _PASSCODE_OPTION in text:
         return _PASSCODE_REASON
     text = text.partition(_BUG_REPORT)[0]
     kept = " ".join(itertools.takewhile(lambda s: not _ADVICE.search(s), re.split(r"(?<=\.) ", text)))
+    cut = ""  # the mark that stood between the reason and the advice
     if not kept and (advice := _ADVICE.search(text)):
         before = text[: advice.start()]
         # "; " first: what follows it may be advice with a comma of its own ("; see …, and try --x").
-        reason = re.match(r"(.*); ", before) or re.match(r"(.*)[,:] ", before)
-        kept = reason[1] if reason else ""
-    return type(error).__name__ if not kept or _ONLY_TAG.fullmatch(kept) else kept
+        reason = re.match(r"(.*)(;) ", before) or re.match(r"(.*)([,:]) ", before)
+        kept, cut = reason.groups() if reason else ("", "")
+    if not kept or _ONLY_TAG.fullmatch(kept) or _ONLY_TAG.fullmatch(kept + cut):
+        return type(error).__name__
+    return kept
 
 
 def _reported(error: BaseException) -> BaseException | None:

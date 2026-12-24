@@ -2501,7 +2501,12 @@ def test_the_words_round_a_term_are_at_most_60_characters(tmp_path):
     ("The cross gives La F1 and then La F2 seeds.", ["La F1", "La F2"]),
     ("En el siglo XX y en el XIV la red creció. XX fue largo.", []),
     ("Siglo XX fue largo, y el siglo fue frío.", []),
-    ("It was World War II, then came the MMX chip and the IIX.", ["World War II", "IIX"]),
+    ("It was World War II, then came the MMX chip and the IIX.", ["World War II", "MMX", "IIX"]),
+    ("The kings of the XIX, the XXI and the IV are here.", []),
+    ("We read the CI and the ML of the MC, the CD and the DL are here.", ["CI", "ML", "MC", "CD", "DL"]),  # no numbers
+    ("En los siglos XIX-XX, en los siglos XIX XX y en los siglos V-X la red creció.", []),
+    ("It was World War II-III and the war of Louis XIV.", ["World War II-III", "Louis XIV"]),
+    ("Unless X grows, the rest is small.", ["Unless X"]),  # one letter alone is no number
     ("It is Newton's method, and Today's Lecture is here; today's.", []),
     ("Keynes's General Theory is long.", ["General Theory"]),
     ("So the second Mendel’s Law holds.", ["Mendel’s Law"]),
@@ -2516,6 +2521,17 @@ def test_what_is_a_term(tmp_path, text, terms):
 @pytest.mark.parametrize("said", ["mendel's law", "Mendel’s laws", "the Mendel law"])
 def test_a_law_by_its_owner_is_found_however_it_is_written(tmp_path, said):
     assert terms_of(tmp_path, "So the second Mendel's Law holds.", said) == []
+
+
+@pytest.mark.parametrize("text, said, terms", [
+    ("Here is Canada's Parliament.", "the Parliament of Canada met", []),
+    ("Here is Canada’s Parliament.", "a parliament of the Canada of today", []),
+    ("Here is IBM's Watson.", "we saw Watson by IBM", []),
+    ("Here is Mendel's Law.", "Mendel grew peas, and this is a law of nature", ["Mendel's Law"]),  # both words, apart
+    ("Here is Mendel's Law.", "an outlaw of Mendel and the law of Mendelssohn", ["Mendel's Law"]),  # whole words
+])
+def test_what_an_owner_has_is_found_the_other_way_round(tmp_path, text, said, terms):
+    assert [re.match(r"[^:]*: (.*?) \(\"", d)[1] for d in terms_of(tmp_path, text, said)] == terms
 
 
 def test_a_term_with_a_digit_is_found_in_the_sources(tmp_path):
