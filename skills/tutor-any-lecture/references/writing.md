@@ -140,7 +140,7 @@ Show a chart, a diagram, a map, a photograph or a drawing on the board at the se
 - **Look at every picture** you cut or drew: every label can be read, and nothing covers anything else.
 - **Teach the reader to read it**: what the axes or parts are, what each kind of mark stands for, where to look, what to conclude. Report a zigzag, not only the two ends of a line. A value read off a chart is "about 40".
 - **In the brackets** describe it in one sentence, with the main numbers or the main contrast, for a reader who cannot see it. **Below it**, after an empty line, put the caption: one line in italics that says what to see and ends with a citation or with `(tutor)`. When you redrew a slide, say so and name what you added or left out: `redrawn, with the products added (slide 16, 24:10)`.
-- **Without slides**, the key frames or photos of the board are the pages. Where there is no picture, or you cannot see it, draw only what the words fix, with `(tutor)`. Never describe what you have not seen; list a page you cannot read as not covered.
+- **Without slides**, key frames show the board and the screen: cite what stands there by its time, and list none as not covered. Photos of a board are pages. Where there is no picture, or you cannot see it, draw only what the words fix, with `(tutor)`. Never describe what you have not seen; list a page you cannot read as not covered.
 
 ~~~markdown
 ![Line chart: take-up falls from 90% at a price of 0 to 20% at the highest price](figures/take-up.png)

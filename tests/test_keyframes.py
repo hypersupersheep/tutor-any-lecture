@@ -947,22 +947,53 @@ def test_documents_name_keyframes():
 
 
 def test_documents_say_what_keyframes_keeps():
-    local = read(SKILL_DIR / "references" / "adapters" / "local.md")
+    references = SKILL_DIR / "references"
+    local = read(references / "adapters" / "local.md")
     for phrase in (
         "keeps the pictures that hold still",
         "it adds the calmest picture of about every three minutes",
-        '"held": H, "filled": […]',
-        "open every frame, one by one",
+        "At most 120 frames are kept, the held ones first, and of these the one held longest of every minute",
+        "and overview sheets show 24 frames each, under their page number and time, as "
+        "`sources/keyframes/sheet-1.jpg` and so on",
+        '"held": H, "filled": […], "sheets": […], "path": …',
+        "open the sheets first",
+        "the last frames before it is wiped, pushed away or left",
+        "A frame in `filled` may show only the lecturer",
+        "Give the pages you use their text with `slides text`",
+        "Cite a frame by its time, `(32:04)`, not as (slide N)",
+        "The gate looks for quotations in the text of the frames around it",
+        "Unused frames need no mention",
         "Without the vision check, leave the text empty",
     ):
-        assert phrase in local
+        assert phrase in local, phrase
     for phrase in (
         "drops blank frames and near-duplicates",
         "at least 8 seconds apart",
         "Otherwise leave the text empty",
+        "open every frame, one by one",
+        "Cite frame N as (slide N)",
+        "list the frames you do not use",
     ):
-        assert phrase not in local
-    assert "`frames`, `candidates`, `held` and `filled`" in read(SKILL_DIR / "references" / "commands.md")
+        assert phrase not in local, phrase
+    commands = read(references / "commands.md")
+    assert "`frames`, `candidates`, `held` and `filled`, and `sheets`, the paths of the overview sheets" in commands
     assert "runs where `slides` would: see [local](references/adapters/local.md), step 3" in read(
         SKILL_DIR / "SKILL.md"
     )
+
+    gate = read(references / "gate.md")
+
+    def line(start):
+        (found,) = [line for line in gate.splitlines() if line.startswith(start)]
+        return found
+
+    assert "`slide 8 is a key frame: cite its time, 6:18, which the learner can open`" in line("| `citations` |")
+    assert "a key frame is never asked for" in line("| `coverage` |")
+    assert "the pages with a `time` that were in the picture" in line("**It is held against its own citation**")
+    assert "photos without text, and the pages of a PDF in `words_in_picture`" in read(
+        references / "adapters" / "photos.md")
+    assert "key frames show the board and the screen: cite what stands there by its time" in read(references / "writing.md")
+    assert "`frame-001.jpg` onward, and overview sheets, `sheet-1.jpg` onward" in read(
+        references / "output-targets" / "markdown.md")
+    documents = {path: read(path) for path in (ROOT / "skills").rglob("*.md")}
+    assert [path.name for path, text in documents.items() if "photos and key frames" in text] == []
