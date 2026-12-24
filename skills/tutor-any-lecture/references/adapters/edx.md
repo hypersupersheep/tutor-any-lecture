@@ -1,4 +1,4 @@
-Adapter: edX. A lecture video in an edX course, read in the browser: the transcript file the edX video player lets the learner save. It needs an agent with browser tools (see [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). The site's address is the same for everyone, `https://www.edx.org`; the profile's `platforms` key `edx` is optional and, when set, replaces that address.
+Adapter: edX. A lecture video in an edX course, read in the browser: the transcript file the edX video player lets the learner save. It needs an agent with browser tools (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). The site's address is the same for everyone, `https://www.edx.org`; the profile's `platforms` key `edx` is optional and, when set, replaces that address.
 
 ## Platform
 

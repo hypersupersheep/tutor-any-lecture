@@ -1,4 +1,4 @@
-Adapter: 学习通 (chaoxing). A lecture in a course on 学习通 (Chaoxing's learning platform), read in the browser: slides and subtitle or recording files the learner can save or already has. It needs an agent with browser tools (see [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). `<chaoxing_url>` is the address of the learner's 学习通 course site (the profile's `platforms` key `chaoxing`, or ask the learner).
+Adapter: 学习通 (chaoxing). A lecture in a course on 学习通 (Chaoxing's learning platform), read in the browser: slides and subtitle or recording files the learner can save or already has. It needs an agent with browser tools (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). `<chaoxing_url>` is the address of the learner's 学习通 course site (the profile's `platforms` key `chaoxing`, or ask the learner).
 
 ## Platform
 

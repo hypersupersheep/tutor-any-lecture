@@ -142,7 +142,7 @@ tutor-any-lecture selftest
 
 ### 支持哪些 agent?
 
-能加载 skill、能运行 shell 命令的 agent 都行。skill 在 `skills/tutor-any-lecture/references/agents/` 下给 Claude Code、Codex、Cursor、Gemini CLI、OpenCode 和 GitHub Copilot CLI 各写了说明,其他 agent 有一份通用说明。只有在浏览器里读的页面需要浏览器工具:Panopto、Moodle,以及实验性 adapter 里的平台。
+能加载 skill、能运行 shell 命令的 agent 都行。skill 在 `skills/tutor-any-lecture/references/agents/` 下给 Claude Code、Codex、Grok Build(原 Cursor)、Gemini CLI、OpenCode 和 GitHub Copilot CLI 各写了说明,其他 agent 有一份通用说明。只有在浏览器里读的页面需要浏览器工具:Panopto、Moodle,以及实验性 adapter 里的平台。
 
 ### 能读哪些材料?
 

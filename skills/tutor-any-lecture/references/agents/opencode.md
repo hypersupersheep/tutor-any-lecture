@@ -14,7 +14,7 @@ The command itself is installed as SKILL.md, Step 0 says, with `--cli-only` beca
 
 The shell tool is [`shell`](https://opencode.ai/docs/tools/). It runs a command in the learner's own shell, or in the one the [`shell` setting](https://opencode.ai/docs/config/) names. Its public documentation does not say whether that is PowerShell on Windows: find out before you quote. Pass each call as an argument list when the tool takes one. Otherwise, in a shell such as bash or zsh, put every path in single quotes, and write a single quote inside a path as `'\''`: `it's week 4.mp4` becomes `'it'\''s week 4.mp4'`. Then no file name can run as shell code. In PowerShell, write a single quote inside a single-quoted path as `''` instead. If the command is not on PATH, read its absolute path from `cli-path` (Step 0 says where that file is) and use that, quoted the same way; PowerShell runs a quoted path only with `&` in front of it.
 
-The installer, `acquire local`, `transcribe`, and `acquire url` when it transcribes audio can run for many minutes. A command is stopped after two minutes unless you give a longer `timeout` (in milliseconds); or set `background`, which has no time limit and reports when the command ends.
+The installer, `acquire local`, `transcribe`, `keyframes`, and `acquire url` when it transcribes audio can run for many minutes. A command is stopped after two minutes unless you give a longer `timeout` (in milliseconds); or set `background`, which has no time limit and reports when the command ends ([tools page](https://opencode.ai/docs/tools/)).
 
 By default OpenCode [runs commands without asking](https://opencode.ai/docs/permissions/), so ask in the chat wherever SKILL.md wants the learner's agreement, such as before installing. The learner answers the agent's approval prompts; never change the agent's permission settings to skip them.
 
@@ -34,4 +34,4 @@ Written from public documentation read on 2026-12-24; not yet run end to end:
 - [Config](https://opencode.ai/docs/config/)
 - [Permissions](https://opencode.ai/docs/permissions/)
 - [MCP servers](https://opencode.ai/docs/mcp-servers/)
-- [skills, the README of the skills CLI](https://github.com/vercel-labs/skills)
+- [Supported agents](https://github.com/vercel-labs/skills/blob/main/docs/agents.md)

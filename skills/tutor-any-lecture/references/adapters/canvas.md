@@ -1,4 +1,4 @@
-Adapter: Canvas. Slides and other files on a Canvas course, read in the browser, and the transcript file of a recording in Canvas Studio. It needs an agent with browser tools (see [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). `<canvas_url>` is the institution's Canvas address (the profile's `platforms` key `canvas`, or ask the learner).
+Adapter: Canvas. Slides and other files on a Canvas course, read in the browser, and the transcript file of a recording in Canvas Studio. It needs an agent with browser tools (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). `<canvas_url>` is the institution's Canvas address (the profile's `platforms` key `canvas`, or ask the learner).
 
 ## Platform
 

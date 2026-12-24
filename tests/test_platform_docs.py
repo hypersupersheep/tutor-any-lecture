@@ -404,13 +404,14 @@ def test_documents_point_to_the_new_adapters():
 # ---- the agent notes (M2a Task 16c) ----
 
 AGENTS = ROOT / "skills" / "tutor-any-lecture" / "references" / "agents"
-# note -> the agent's name, as its title and its third line write it
+# note -> the agent's name, as its third line writes it; its title too, with the old name of one behind it
 NEW_AGENTS = {
-    "cursor": "Cursor",
+    "grok-build": "Grok Build",
     "gemini-cli": "Gemini CLI",
     "opencode": "OpenCode",
     "copilot-cli": "GitHub Copilot CLI",
 }
+FORMERLY = {"grok-build": " (formerly Cursor)"}
 OLD_AGENTS = {"claude-code", "codex", "generic"}
 AGENT_HEADINGS = ["## Install", "## Running the command", "## Browser tools", "## Sources"]
 NEVER_ASK = "Never ask for a password or a cookie to make up for a missing browser."
@@ -453,7 +454,7 @@ def test_the_agent_notes_are_the_seven():
 def test_new_agent_notes_have_one_shape(stem):
     text = agent_note(stem)
     lines = text.splitlines()
-    assert lines[0] == f"# {NEW_AGENTS[stem]}"
+    assert lines[0] == f"# {NEW_AGENTS[stem]}{FORMERLY.get(stem, '')}"
     assert lines[2] == f"The workflow is SKILL.md's; this page only maps it onto {NEW_AGENTS[stem]}."
     assert h2_lines(text) == AGENT_HEADINGS
     assert len(lines) <= 50
@@ -465,7 +466,8 @@ def test_new_agent_notes_say_where_skills_load_from(stem):
     install = h2_section(agent_note(stem), "Install")
     assert (any(re.search(r"skills?/", span) for span in code_spans(install))
             or "Its documentation names no skills folder" in install)
-    for s in ("--cli-only", "-CliOnly", "powershell -NoProfile -ExecutionPolicy Bypass -File"):
+    for s in ("--cli-only", "-CliOnly", "powershell -NoProfile -ExecutionPolicy Bypass -File",
+              "`npx skills add hypersupersheep/tutor-any-lecture -g`"):
         assert s in install, s
 
 
@@ -480,6 +482,12 @@ def test_new_agent_notes_say_how_the_command_runs(stem):
     running = h2_section(agent_note(stem), "Running the command")
     for s in (r"`'\''`", "In PowerShell", "`''`", "cli-path", "acquire local", LEARNER_APPROVES):
         assert s in running, s
+
+
+@pytest.mark.parametrize("path", agent_notes(), ids=lambda p: p.name)
+def test_every_agent_note_names_the_long_commands(path):
+    (sentence,) = [s for s in sentences(read(path)) if "can run for many minutes" in s]
+    assert "`keyframes`" in sentence
 
 
 # B6
@@ -595,7 +603,29 @@ def test_documents_point_to_the_agent_notes():
         answer = faq_answer(read(ROOT / name), question)
         for agent in NEW_AGENTS.values():
             assert agent in answer, (name, agent)
+    assert "[grok-build](references/agents/grok-build.md) (formerly Cursor)" in skill
+    assert "Grok Build (formerly Cursor)" in read(ROOT / "README.md")
+    assert "Grok Build(原 Cursor)" in read(ROOT / "README.zh-CN.md")
     changelog = read(ROOT / "CHANGELOG.md").split("\n## ")[1]
     (bullet,) = [line for line in changelog.splitlines() if line.startswith("- Install it on")]
     assert bullet.endswith(
-        "Notes for Cursor, Gemini CLI, OpenCode and GitHub Copilot CLI say where each one loads skills from.")
+        "Notes for Grok Build (formerly Cursor), Gemini CLI, OpenCode and GitHub Copilot CLI say where each one loads "
+        "skills from.")
+
+
+def test_no_document_uses_the_old_name_alone():
+    documents = [*(ROOT / "skills").rglob("*.md"), *ROOT.glob("*.md")]
+    alone = [(path.name, line) for path in documents for line in read(path).splitlines()
+             if "Cursor" in line and "grok build" not in line.lower().replace("-", " ")]
+    assert alone == []
+
+
+def test_no_adapter_lists_the_agent_notes():
+    for path in all_adapters():
+        text = read(path)
+        assert "claude-code.md" not in text and "codex.md" not in text, path.name
+        if "It needs an agent with browser tools" in text:
+            assert ("(see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none)"
+                    in text.splitlines()[0]), path.name
+    needing = {p.stem for p in all_adapters() if "It needs an agent with browser tools" in read(p)}
+    assert needing == {p.stem for p in platform_adapters()}

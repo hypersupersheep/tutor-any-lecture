@@ -1,10 +1,10 @@
-# Cursor
+# Grok Build (formerly Cursor)
 
-The workflow is SKILL.md's; this page only maps it onto Cursor.
+The workflow is SKILL.md's; this page only maps it onto Grok Build.
 
 ## Install
 
-Cursor's documentation now stands at docs.grok.com, where the app is called Grok Build and its desktop app the Agents Window; the folder names below keep `.cursor`.
+Since 30 November 2026 [Cursor is called Grok Build](https://grok.com/news/cursor-is-now-grok-build): a desktop app, whose main window is the Agents Window, and a terminal app, `grok`. The folder names below keep `.cursor`.
 
 It [loads skills](https://docs.grok.com/build/agents-window/skills) from `~/.agents/skills/` and `~/.cursor/skills/` for the learner, and from `.agents/skills/` and `.cursor/skills/` in a project. It also reads `~/.claude/skills/` and `~/.codex/skills/`, so a copy the installer made for Claude Code or Codex is found too. Prefer `~/.agents/skills/`: the terminal app (`grok`) reads that one as well. To put the skill there, use one of:
 - `npx skills add hypersupersheep/tutor-any-lecture -g` (without `-g` it goes into the current project only);
@@ -16,7 +16,7 @@ The command itself is installed as SKILL.md, Step 0 says, with `--cli-only` beca
 
 The agent [runs shell commands](https://docs.grok.com/build/agents-window/agent/overview) in the first terminal profile the app finds; the learner can choose another with "Terminal: Select Default Profile". Its public documentation does not say whether that is PowerShell on Windows: find out before you quote. Pass each call as an argument list when the tool takes one. Otherwise, in a shell such as bash or zsh, put every path in single quotes, and write a single quote inside a path as `'\''`: `it's week 4.mp4` becomes `'it'\''s week 4.mp4'`. Then no file name can run as shell code. In PowerShell, write a single quote inside a single-quoted path as `''` instead. If the command is not on PATH, read its absolute path from `cli-path` (Step 0 says where that file is) and use that, quoted the same way; PowerShell runs a quoted path only with `&` in front of it.
 
-The installer, `acquire local`, `transcribe`, and `acquire url` when it transcribes audio can run for many minutes: use the longest timeout the tool allows, or run them in the background. Its public documentation does not say whether a command is stopped after a set time.
+The installer, `acquire local`, `transcribe`, `keyframes`, and `acquire url` when it transcribes audio can run for many minutes: use the longest timeout the tool allows, or run them in the background. Its public documentation does not say whether a command is stopped after a set time.
 
 The [run mode](https://docs.grok.com/build/agents-window/agent/security/run-modes) decides which commands wait for the learner and which run in a sandbox. The sandbox writes only inside the open project and temporary folders, and blocks the network except for a list of addresses, by default those of common package managers and language tools. So the installer, a workspace outside the project, `acquire url`, the first transcription and the first `map render`, `sheet render` or `handout render` may need to run outside it: when one fails that way, ask the learner to allow that command, and run it again. The learner answers the agent's approval prompts; never change the agent's permission settings to skip them.
 
@@ -35,4 +35,5 @@ Written from public documentation read on 2026-12-24; not yet run end to end:
 - [Run modes](https://docs.grok.com/build/agents-window/agent/security/run-modes)
 - [Browser](https://docs.grok.com/build/agents-window/agent/tools/browser)
 - [Model context protocol (MCP)](https://docs.grok.com/build/agents-window/mcp)
-- [skills, the README of the skills CLI](https://github.com/vercel-labs/skills)
+- [Cursor is now Grok Build](https://grok.com/news/cursor-is-now-grok-build)
+- [Supported agents](https://github.com/vercel-labs/skills/blob/main/docs/agents.md)

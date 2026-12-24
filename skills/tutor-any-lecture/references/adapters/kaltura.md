@@ -1,4 +1,4 @@
-Adapter: Kaltura. A lecture recording in a Kaltura player, read in the browser: the caption or transcript file the player lets the learner save. It needs an agent with browser tools (see [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). `<kaltura_url>` is the institution's Kaltura video portal address (the profile's `platforms` key `kaltura`, or ask the learner).
+Adapter: Kaltura. A lecture recording in a Kaltura player, read in the browser: the caption or transcript file the player lets the learner save. It needs an agent with browser tools (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). `<kaltura_url>` is the institution's Kaltura video portal address (the profile's `platforms` key `kaltura`, or ask the learner).
 
 ## Platform
 

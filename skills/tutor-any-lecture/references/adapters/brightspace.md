@@ -1,4 +1,4 @@
-Adapter: Brightspace. Slides and other files in a Brightspace course's Content, read in the browser, and the caption file of a video in its Media player. It needs an agent with browser tools (see [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). `<brightspace_url>` is the institution's Brightspace address (the profile's `platforms` key `brightspace`, or ask the learner).
+Adapter: Brightspace. Slides and other files in a Brightspace course's Content, read in the browser, and the caption file of a video in its Media player. It needs an agent with browser tools (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). `<brightspace_url>` is the institution's Brightspace address (the profile's `platforms` key `brightspace`, or ask the learner).
 
 ## Platform
 

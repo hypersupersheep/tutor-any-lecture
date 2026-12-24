@@ -1,4 +1,4 @@
-Adapter: 雨课堂 (yuketang). A lesson taught with 雨课堂 (Rain Classroom), read in its web version: the slides the teacher pushed, and a subtitle or recording file the learner already has. It needs an agent with browser tools (see [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). `<yuketang_url>` is the address of the learner's 雨课堂 site (the profile's `platforms` key `yuketang`, or ask the learner).
+Adapter: 雨课堂 (yuketang). A lesson taught with 雨课堂 (Rain Classroom), read in its web version: the slides the teacher pushed, and a subtitle or recording file the learner already has. It needs an agent with browser tools (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). `<yuketang_url>` is the address of the learner's 雨课堂 site (the profile's `platforms` key `yuketang`, or ask the learner).
 
 ## Platform
 

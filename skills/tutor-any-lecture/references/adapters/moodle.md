@@ -1,4 +1,4 @@
-Adapter: Moodle. Documentation only: slides and other files on a Moodle course page, read in the browser. It needs an agent with browser tools (see [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). `<moodle_url>` is the institution's Moodle address (the profile's `platforms` key `moodle`, or ask the learner).
+Adapter: Moodle. Documentation only: slides and other files on a Moodle course page, read in the browser. It needs an agent with browser tools (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). `<moodle_url>` is the institution's Moodle address (the profile's `platforms` key `moodle`, or ask the learner).
 
 ## Platform
 

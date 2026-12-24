@@ -1,4 +1,4 @@
-Adapter: 中国大学MOOC (icourse163). A lecture in a course on 中国大学MOOC (China University MOOC), read in the browser: the slide documents the course lets the learner save, and a subtitle or video file the learner already has. It needs an agent with browser tools (see [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). The site's address is the same for everyone, `https://www.icourse163.org`; the profile's `platforms` key `icourse163` is optional and, when set, replaces that address.
+Adapter: 中国大学MOOC (icourse163). A lecture in a course on 中国大学MOOC (China University MOOC), read in the browser: the slide documents the course lets the learner save, and a subtitle or video file the learner already has. It needs an agent with browser tools (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). The site's address is the same for everyone, `https://www.icourse163.org`; the profile's `platforms` key `icourse163` is optional and, when set, replaces that address.
 
 ## Platform
 

@@ -1,4 +1,4 @@
-Adapter: Panopto. A lecture recording hosted on Panopto, usually reached from a Moodle course page. It needs an agent with browser tools (see the agent notes: [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). Below, `<moodle_url>` and `<panopto_url>` are the institution's addresses (the profile's `platforms` keys `moodle` and `panopto`, or ask the learner).
+Adapter: Panopto. A lecture recording hosted on Panopto, usually reached from a Moodle course page. It needs an agent with browser tools (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). Below, `<moodle_url>` and `<panopto_url>` are the institution's addresses (the profile's `platforms` keys `moodle` and `panopto`, or ask the learner).
 
 ## Platform
 

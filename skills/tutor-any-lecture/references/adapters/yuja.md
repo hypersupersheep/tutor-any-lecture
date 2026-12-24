@@ -1,4 +1,4 @@
-Adapter: YuJa. A lecture recording in YuJa's media player, read in the browser: the transcript or caption file the platform lets the learner save. It needs an agent with browser tools (see [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). `<yuja_url>` is the institution's YuJa address (the profile's `platforms` key `yuja`, or ask the learner).
+Adapter: YuJa. A lecture recording in YuJa's media player, read in the browser: the transcript or caption file the platform lets the learner save. It needs an agent with browser tools (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). `<yuja_url>` is the institution's YuJa address (the profile's `platforms` key `yuja`, or ask the learner).
 
 ## Platform
 

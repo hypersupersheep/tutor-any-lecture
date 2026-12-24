@@ -1,4 +1,4 @@
-Adapter: Echo360 (EchoVideo). A lecture recording on Echo360, read in the browser: the transcript file its player lets the learner save. It needs an agent with browser tools (see [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). `<echo360_url>` is the institution's Echo360 address (the profile's `platforms` key `echo360`, or ask the learner).
+Adapter: Echo360 (EchoVideo). A lecture recording on Echo360, read in the browser: the transcript file its player lets the learner save. It needs an agent with browser tools (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). `<echo360_url>` is the institution's Echo360 address (the profile's `platforms` key `echo360`, or ask the learner).
 
 ## Platform
 

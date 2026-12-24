@@ -142,7 +142,7 @@ Routes A, B and C bring all three skills (`npx skills add` offers them, the Clau
 
 ### Which agents does it work with?
 
-Any agent that loads skills and runs shell commands. The skill carries notes for Claude Code, Codex, Cursor, Gemini CLI, OpenCode and GitHub Copilot CLI, and a generic note for the others, under `skills/tutor-any-lecture/references/agents/`. Browser tools are needed only for pages read in a browser: Panopto, Moodle and the platforms of the experimental adapters.
+Any agent that loads skills and runs shell commands. The skill carries notes for Claude Code, Codex, Grok Build (formerly Cursor), Gemini CLI, OpenCode and GitHub Copilot CLI, and a generic note for the others, under `skills/tutor-any-lecture/references/agents/`. Browser tools are needed only for pages read in a browser: Panopto, Moodle and the platforms of the experimental adapters.
 
 ### Which sources can it read?
 

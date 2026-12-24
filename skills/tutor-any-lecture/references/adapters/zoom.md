@@ -1,4 +1,4 @@
-Adapter: Zoom. A lecture held or recorded in Zoom: the transcript file Zoom lets the learner save, from a meeting or a shared cloud recording read in the browser. It needs an agent with browser tools for the recording page (see [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). `<zoom_url>` is the Zoom web address of the institution's account (the profile's `platforms` key `zoom`, or ask the learner).
+Adapter: Zoom. A lecture held or recorded in Zoom: the transcript file Zoom lets the learner save, from a meeting or a shared cloud recording read in the browser. It needs an agent with browser tools for the recording page (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). `<zoom_url>` is the Zoom web address of the institution's account (the profile's `platforms` key `zoom`, or ask the learner).
 
 ## Platform
 

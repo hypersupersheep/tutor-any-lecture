@@ -1,4 +1,4 @@
-Adapter: 学堂在线 (xuetangx). A lecture in a course on 学堂在线 (XuetangX), read in the browser: slides and subtitle files the learner can save or already has. It needs an agent with browser tools (see [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). The site's address is the same for everyone, `https://www.xuetangx.com`; the profile's `platforms` key `xuetangx` is optional and, when set, replaces that address.
+Adapter: 学堂在线 (xuetangx). A lecture in a course on 学堂在线 (XuetangX), read in the browser: slides and subtitle files the learner can save or already has. It needs an agent with browser tools (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). The site's address is the same for everyone, `https://www.xuetangx.com`; the profile's `platforms` key `xuetangx` is optional and, when set, replaces that address.
 
 ## Platform
 

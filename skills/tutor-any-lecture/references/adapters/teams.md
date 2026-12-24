@@ -1,4 +1,4 @@
-Adapter: Microsoft Teams and Stream. A lecture held as a Teams meeting, or its recording played in Stream: the transcript file Teams or Stream lets the learner save, read in the browser or the Teams app. It needs an agent with browser tools for the web pages (see [claude-code](../agents/claude-code.md), [codex](../agents/codex.md), [generic](../agents/generic.md)). `<teams_url>` is the organization's Microsoft 365 address where the recordings are stored (the profile's `platforms` key `teams`, or ask the learner).
+Adapter: Microsoft Teams and Stream. A lecture held as a Teams meeting, or its recording played in Stream: the transcript file Teams or Stream lets the learner save, read in the browser or the Teams app. It needs an agent with browser tools for the web pages (see your agent's note in `references/agents/`; [generic](../agents/generic.md) when it has none). `<teams_url>` is the organization's Microsoft 365 address where the recordings are stored (the profile's `platforms` key `teams`, or ask the learner).
 
 ## Platform
 
