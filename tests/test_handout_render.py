@@ -831,7 +831,8 @@ def pinned(monkeypatch, capsys):
         capsys.readouterr()
         started = time.monotonic()
         assert render(unit, "--theme", theme, "--force") == 0
-        assert time.monotonic() - started < 30
+        # it ends by itself, long before the tool stops a browser; GitHub's Windows has taken 31 s
+        assert time.monotonic() - started < sheet.BROWSER_TIMEOUT_S
         captured = capsys.readouterr()
         return json.loads(captured.out), captured.err
 
