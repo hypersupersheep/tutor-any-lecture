@@ -489,6 +489,8 @@ def test_governance_files_say_what_they_must():
     assert "pytest" in contributing
     security = read(SECURITY)
     assert "Report a vulnerability" in security and "public issue" in security
+    in_scope = security.split("\n## In scope\n", 1)[1].split("\n## ", 1)[0]
+    assert "Text in lecture material" in in_scope
     for template in (BUG_TEMPLATE, ADAPTER_TEMPLATE):
         meta = front_matter(template)
         assert meta.get("name") and meta.get("about"), template.name
