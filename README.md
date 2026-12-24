@@ -2,7 +2,7 @@
 
 **A tutor built from your own lectures: it tests you, cites the lecturer, schedules your review.**
 
-It quizzes you first, explains the lecture in the lecturer's own words, cites the minute and the slide, quizzes you again, and sends your misses to Anki.
+It quizzes you first, explains the lecture step by step, cites the minute and the slide, quizzes you again, and sends your misses to Anki.
 
 [简体中文](README.zh-CN.md)
 
@@ -14,7 +14,7 @@ Each lecture becomes a unit: the folder `<workspace>/courses/<course>/<unit>/`, 
 
 | File | What it is |
 |---|---|
-| `explanation.md` | The note, in lecture order. Every claim about what the lecturer said is cited `(slide N)` or `(mm:ss)`; for a video link, each time links to that second of the video. It holds a pretest section, short checks with folded answers, the slides the lecture did not cover, and an errata list for misheard captions. |
+| `explanation.md` | The note, in lecture order. What comes from the lecture is cited `(slide N)` or `(mm:ss)`; for a video link, each time links to that second of the video. What the tutor adds ends with `(tutor)`. It holds a pretest section, short checks with folded answers, the slides and stretches it leaves out, and a list of the slips in the captions and on the slides. |
 | `items.json`, `assignment.json` | The questions: three parallel variants of each tracked concept, assigned at random to the pretest, the post quiz and the day-7 review. |
 | `cards.json`, `cards.tsv` | Anki cards. `cards.tsv` imports through Anki's File, Import. |
 | `map.json`, `overview.mmd` or `overview-<view>.mmd` | The concept map: five node kinds (definition, theorem, method, example, pitfall), a verb on every edge, at most 12 nodes per view, written out as Mermaid that GitHub renders. |

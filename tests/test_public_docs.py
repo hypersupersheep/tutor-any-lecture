@@ -28,10 +28,10 @@ POSITION = {
 }
 SUBTITLE = {
     README: (
-        "It quizzes you first, explains the lecture in the lecturer's own words, cites the minute and the slide, "
+        "It quizzes you first, explains the lecture step by step, cites the minute and the slide, "
         "quizzes you again, and sends your misses to Anki."
     ),
-    README_ZH: "先考你,再按老师原话讲,标到分钟和课件页,讲完再考,错题进 Anki。",
+    README_ZH: "先考你,再把课一步步讲清楚,标到分钟和课件页,讲完再考,错题进 Anki。",
 }
 OTHER_LANGUAGE_LINK = {README: "[简体中文](README.zh-CN.md)", README_ZH: "[English](README.md)"}
 
