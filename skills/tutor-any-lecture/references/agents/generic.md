@@ -12,12 +12,14 @@ Pass each `tutor-any-lecture …` call as an argument list when your tool takes 
 
 ## No browser tools
 
-Panopto and Moodle pages are out of reach: they need a browser that already holds the learner's login. Ask for files instead:
+Panopto, Moodle and the platform adapters' pages are out of reach: they need a browser that already holds the learner's login. Ask for files instead:
 - the slide PDF (see [moodle](../adapters/moodle.md) for where it usually is);
 - a transcript or caption export, SRT, VTT or TXT (see [import](../adapters/import.md));
 - or the recording itself when the platform offers a download (see [local](../adapters/local.md)).
 
 Public video links still work through `acquire url` (see [url](../adapters/url.md)). Never ask for passwords or cookies to make up for the missing browser.
+
+With browser tools, use the browser's existing login and stop at a sign-in page. Where the school or the platform allows it, suggest that the learner ticks the option to stay signed in when they sign in, so the agent stops at sign-in pages less often. If the agent is connected to a password manager that asks the learner to confirm each item it fills, the learner may let it fill the sign-in; the agent never sees, types or stores the password.
 
 ## Claude.ai upload
 

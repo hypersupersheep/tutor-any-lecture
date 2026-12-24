@@ -522,3 +522,42 @@ def test_new_agent_notes_cite_their_sources(stem):
     assert cited and len(cited) == len(lines) - 1
     hosts = [re.match(r"https://([^/?#]+)", url).group(1).lower() for url in cited]
     assert [h for h in hosts if h.endswith(INSTITUTION_ENDINGS)] == []
+
+
+# B7, over the older notes too
+@pytest.mark.parametrize("path", agent_notes(), ids=lambda p: p.name)
+def test_agent_notes_hold_the_sign_in_advice(path):
+    text = read(path)
+    # where each note gives it: codex.md in its last paragraph, the others in their browser section
+    if path.stem == "codex":
+        advice = text.rstrip().split("\n\n")[-1]
+    elif path.stem == "generic":
+        advice = h2_section(text, "No browser tools").strip().split("\n\n")[-1]
+        assert advice.startswith("With browser tools, use the browser's existing login and stop at a sign-in page.")
+    else:
+        advice = h2_section(text, "Browser tools")
+    assert STAY in advice and PWM in advice
+    assert "Panopto and Moodle pages" not in text
+    if path.stem in OLD_AGENTS:
+        assert "Panopto, Moodle and the platform adapters' pages" in text
+
+
+# B8
+def test_claude_code_note_describes_the_plugin_route():
+    install = h2_section(agent_note("claude-code"), "Install")
+    (plugin,) = [p for p in install.split("\n\n") if p.strip().startswith("**Plugin route.**")]
+    add, get = "/plugin marketplace add hypersupersheep/tutor-any-lecture", "/plugin install tutor-any-lecture@tutor-any-lecture"
+    assert plugin.index(add) < plugin.index(get)
+    for s in ("pyproject.toml", "without git or a release tag", "skill_version", "--cli-only"):
+        assert s in plugin, s
+    assert plugin.count("](https://") == 1
+    assert plugin.strip().endswith("This route has not yet been run end to end.")
+
+
+def test_codex_note_says_the_installer_needs_network():
+    (paragraph,) = [p for p in agent_note("codex").split("\n\n") if p.startswith("A sandbox")]
+    needs = [paragraph.index(s) for s in ("installer", "acquire url", "first local transcription", "map render",
+                                          "sheet render", "handout render")]
+    assert needs == sorted(needs)
+    for s in ("PyPI", "GitHub", "--no-png", "every other command works offline"):
+        assert s in paragraph, s
