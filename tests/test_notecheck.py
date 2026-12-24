@@ -330,11 +330,19 @@ def test_duplicate_heading_slugs_get_suffixes():
     ("`read_csv()` and `summary`", "read_csv-and-summary", "-and-"),
     ("ดอกเบี้ยทบต้นคืออะไร", "ดอกเบี้ยทบต้นคืออะไร", "ดอกเบยทบตนคออะไร"),
     ("चक्रवृद्धि ब्याज", "चक्रवृद्धि-ब्याज", "चकरवदध-बयज"),
-    # Marks that belong to no script are dropped: an emoji's variation selector, the dot of a small Turkish İ.
-    ("\u26a0\ufe0f Warning", "-warning", "warning"),
-    ("İki yöntem", "iki-yöntem", "ki-yöntem"),
+    # Every mark stays: an emoji's variation selector, the dot of a small Turkish İ.
+    ("\u26a0\ufe0f Warning", "\ufe0f-warning", "-warning"),
+    ("\u2764\ufe0f Contributing", "\ufe0f-contributing", "-contributing"),
+    ("İki yöntem", "i\u0307ki-yöntem", "iki-yöntem"),
+    # Superscripts, subscripts, circled numbers and fractions go; letter numbers and enclosed letters stay.
+    ("R² Score", "r-score", "r²-score"),
+    ("CO₂ Emissions", "co-emissions", "co₂-emissions"),
+    ("① Using a class", "-using-a-class", "①-using-a-class"),
+    ("The ½ rule for x_1", "the--rule-for-x_1", "the-½-rule-for-x_1"),
+    ("Ⅱ. Pre-compiled", "ⅱ-pre-compiled", "-pre-compiled"),
+    ("\U0001f172 CO₂ & Air", "\U0001f172-co--air", "-co--air"),
 ])
-def test_a_slug_keeps_code_and_vowel_signs(heading, right, wrong):
+def test_a_slug_is_the_one_of_github(heading, right, wrong):
     for slug, problems in ((right, []), (wrong, [f"TOC link #{wrong} matches no H2"])):
         md = f"- [x](#{slug})\n\n## {heading}\n\nText.\n"
         assert details_of(check_note(md, "en", "deep", 90, "markdown"), "toc_mismatch") == problems
@@ -601,6 +609,49 @@ def test_apostrophe_does_not_close_a_single_quote():
 ])
 def test_typed_single_marks_are_quotes_and_apostrophes_are_not(sentence, quotes):
     assert quotes_in(sentence) == quotes
+
+
+SAME = "the rate is the same here"
+
+
+@pytest.mark.parametrize("sentence, quotes", [
+    # A ' in a formula, behind code, bold text, a link or a formula, and in an elision is an apostrophe or a prime.
+    (r"The estimator $\hat\beta=(\mathbf{X}'\mathbf{X})^{-1}\mathbf{X}'y$ solves the normal equations "
+     r"$\mathbf{X}'\mathbf{X}b=\mathbf{X}'y$", []),
+    ("Here `lm()`'s output is a table, and the functions' names stay the same", []),
+    ("**Keynes**'s view of the rate is older than the banks' view of it", []),
+    ("[Keynes](https://x.org/a)'s view of the rate is older than the banks' view", []),
+    ("The slope is $x$'s value here and the errors' sum is zero", []),
+    ("He pays more, 'cause the rate is the same as the banks' own rates", []),
+    ("'Tis the same rate as in the banks' own book, he says", []),
+    ("Rock 'n' roll is what the banks' own people play at night", []),
+    ("the students' answers and the teachers' answers are the same here", []),
+    (f"The '90s were good and '{SAME}' he says", [SAME]),
+    ("f'(x) and g'(x) are the derivatives, he says 'the slope is what counts here'", ["the slope is what counts here"]),
+    # Where a ' does open one.
+    (f"He says '{SAME}, the base is bigger'", [f"{SAME}, the base is bigger"]),
+    (f"He says ('{SAME}, the base is bigger') and stops", [f"{SAME}, the base is bigger"]),
+    (f"He says: *'{SAME}, the base is bigger'*", [f"{SAME}, the base is bigger"]),
+    ("He says '...the base is smaller than before'", ["...the base is smaller than before"]),
+    ("He says '(the base) is smaller than before'", ["(the base) is smaller than before"]),
+    ("He says '$x$ is smaller than before, always'", ["$x$ is smaller than before, always"]),
+    ("他说'基数变大了所以利息更多'", ["基数变大了所以利息更多"]),
+    # An inch mark opens none, a " behind a letter or digit only when words follow it.
+    ('A pipe of 5" wide. "The base is smaller than before" is what he says', ["The base is smaller than before"]),
+    (f'The pipe is 5" wide. He says "{SAME}, the base is bigger"', [f"{SAME}, the base is bigger"]),
+    (f'A board of 5"x3" and he says "{SAME}"', [SAME]),
+    (f'He is 6\'2" tall and says "{SAME}"', [SAME]),
+    ('他说GDP"增长了三个百分点以上"，然后停下', ["增长了三个百分点以上"]),
+    ('他说2008年"经济增长了三个百分点"，然后停下', ["经济增长了三个百分点"]),
+    ('He says "we grow 5 percent a year", then "the rate is the same"', ["we grow 5 percent a year", "the rate is the same"]),
+    (f'He writes `x = "a b c d"` and says "{SAME}"', [SAME]),
+])
+def test_which_marks_open_a_quotation(sentence, quotes):
+    assert quotes_in(f"{sentence} (2:59).") == quotes
+
+
+def test_a_formula_over_two_lines_hides_its_marks():
+    assert quotes_in(f"The sum $$X'X\n= 'a + b + c + d + e'$$ is what counts, and '{SAME}' (2:59).") == [SAME]
 
 
 def test_short_cjk_quote_counts_from_six_characters():
@@ -943,6 +994,11 @@ def test_equation_numbers_need_their_tag():
     ):
         assert found(text) == [f"equation ({n}) has no \\tag{{{n}}}"], text
     assert found("equation (3), formula (2)") == ["equation (3) has no \\tag{3}", "equation (2) has no \\tag{2}"]
+    # A quotation goes on over the end of a line, and the note's own words stand behind it.
+    assert found('He says "put the rate\ninto equation (3)" (slide 1).') == []
+    assert found('> [!NOTE]\n> He says "put the rate\n> into equation (3)" (slide 1).') == []
+    assert found('He says "put the rate\ninto it" (slide 1), so by equation (3) it is "the same".') == [
+        "equation (3) has no \\tag{3}"]
     # The words of a slip are the lecture's, not the note's.
     errata = "<!-- tal:errata -->\n| Place | As given | Should be |\n|---|---|---|\n| 5:22 | equation (3) | (1) |\n<!-- /tal:errata -->"
     assert found(errata) == []

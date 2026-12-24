@@ -946,14 +946,19 @@ def page_ranges(numbers) -> str:
     return ", ".join(str(first) if first == last else f"{first}-{last}" for first, last in runs)
 
 
+def _slide_numbers(pages: list[Page]) -> list[int]:
+    """The slide number of each page: its label when it has one, else its place in the file."""
+    return [int(p.label) if p.label is not None else p.n for p in pages]
+
+
 def max_label(pages: list[Page]) -> int:
-    """The highest slide number: the page's label when it has one, else its place in the file."""
-    return max((int(p.label) if p.label is not None else p.n for p in pages), default=0)
+    """The highest slide number; 0 without pages."""
+    return max(_slide_numbers(pages), default=0)
 
 
 def min_label(pages: list[Page]) -> int:
-    """The lowest number a slide citation may have: 1, or 0 in a deck that prints 0 on a slide."""
-    return 0 if any(p.label is not None and int(p.label) == 0 for p in pages) else 1
+    """The lowest slide number; 1 without pages."""
+    return min(_slide_numbers(pages), default=1)
 
 
 def _strip_outer(chunk: str) -> str:

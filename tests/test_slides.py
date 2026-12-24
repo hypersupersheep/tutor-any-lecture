@@ -93,6 +93,13 @@ def test_a_deck_may_count_from_zero():
     assert (min_label([title, second]), min_label([second]), min_label([])) == (0, 1, 1)
 
 
+def test_the_lowest_slide_number_is_counted_as_the_highest():
+    part = [Page(n, str(40 + n), "a") for n in (1, 2, 3)]
+    assert (min_label(part), max_label(part)) == (41, 43)
+    assert min_label([Page(1, None, "Title"), *(Page(n, str(39 + n), "a") for n in (2, 3))]) == 1
+    assert min_label([Page(1, None, "a"), Page(2, None, "b")]) == 1
+
+
 def test_term_list_order_dedup_and_footer():
     page = Page(1, "1", "martingale pricing under Black-Scholes\nGBM paths, Martingale\n1/3")
     assert term_list([page]) == ["Black-Scholes", "GBM", "martingale", "pricing"]

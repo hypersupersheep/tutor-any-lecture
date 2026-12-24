@@ -595,6 +595,17 @@ def test_the_other_documents_follow_the_contract():
     assert [(rel, s) for rel, sentences in expected.items() for s in sentences if s not in documents[rel]] == []
 
 
+def test_the_contents_links_of_the_documents_are_right():
+    from tutor_any_lecture.notecheck import check_note
+
+    contents = paragraph_starting(read("references/output-targets/markdown.md"), "- **Table of contents.**")
+    examples = re.findall(r"`## ([^`]+)` becomes `#([^`]+)`", contents)
+    assert ("What R² measures", "what-r-measures") in examples and len(examples) == 2
+    for heading, slug in examples:
+        results = check_note(f"- [x](#{slug})\n\n## {heading}\n\nText.\n", "en", "deep", 90, "markdown")
+        assert [r.status for r in results if r.name == "toc_mismatch"] == ["PASS"], heading
+
+
 def test_documents_say_what_the_speech_prompt_does():
     documents = skill_documents()
     local = documents["references/adapters/local.md"]
@@ -613,7 +624,7 @@ def test_documents_say_what_the_gate_reads():
         return line
 
     assert "45 seconds or longer" in row("coverage")
-    for s in ("compared by its value and its unit", "has_picture", "万"):
+    for s in ("compared by its value and its unit", "has_picture", "`$25亿`"):
         assert s in row("numbers"), s
     for heading, s in {
         "## Length": "code, formulas, citations, pictures, contents, the how-to-read text and marker sections count "

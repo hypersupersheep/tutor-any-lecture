@@ -63,6 +63,9 @@ def test_a_slide_that_cannot_be_there():
     assert resolve(parse("(0:10)"), max_slide=0, duration=60) == []
     assert resolve(parse("(slide 0) (slides 0–2)"), max_slide=3, duration=None) == ["slide 0 < 1", "slide 0 < 1"]
     assert resolve(parse("(slide 0)"), max_slide=3, duration=None, min_slide=0) == []
+    assert resolve(parse("(slide 0)"), max_slide=0, duration=None, min_slide=0) == []  # the one slide prints 0
+    assert resolve(parse("(slide 7) (slides 40–42)"), max_slide=43, duration=None, min_slide=41) == [
+        "slide 7 < 41", "slide 40 < 41"]
 
 
 def test_full_width_comma_separates_citations():

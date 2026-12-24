@@ -202,7 +202,7 @@ def hide_escaped_dollars(text: str, mark: str) -> str:
 
 
 # Stands for each character of a formula in ``mask_math``, and for each of the two of ``\\$`` while it looks for them.
-_MATH_MASK = "\ue009"
+MATH_MASK = "\ue009"
 _ESCAPED_DOLLAR_MASK = "\ue00a"
 
 
@@ -213,7 +213,7 @@ def mask_math(text: str) -> str:
     """
     text = hide_escaped_dollars(text, _ESCAPED_DOLLAR_MASK * 2)
     for pattern in (DISPLAY_MATH_RE, BRACKET_MATH_RE, PAREN_MATH_RE, INLINE_MATH_RE):
-        text = pattern.sub(lambda m: re.sub(r"[^\n]", _MATH_MASK, m.group()), text)
+        text = pattern.sub(lambda m: re.sub(r"[^\n]", MATH_MASK, m.group()), text)
     return text.replace(_ESCAPED_DOLLAR_MASK * 2, "\\$")
 
 

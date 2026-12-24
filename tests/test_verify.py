@@ -2088,6 +2088,20 @@ def test_a_quotation_in_typed_single_marks_is_looked_up(tmp_path):
     assert status == "FAIL" and NOT_FOUND in detail
 
 
+def test_marks_that_open_no_quotation_hide_none(tmp_path):
+    def details(name, text):
+        u = copy_fixture("ok", tmp_path / name)
+        add_segment(u, 178, 180, SAME_RATE)
+        append_to_note(u, f"\n\n{text}\n")
+        return quote_source_details(run_verify(u))
+
+    assert details("transpose", r"$\hat\beta=(\mathbf{X}'\mathbf{X})^{-1}\mathbf{X}'y$ solves the normal equations "
+                                r"$\mathbf{X}'\mathbf{X}b=\mathbf{X}'y$ (2:59).") == []
+    assert details("right", 'A pipe of 5" wide.\n"The base is bigger, so the second year pays" is what he says (2:59).') == []
+    [detail] = details("wrong", 'A pipe of 5" wide.\n"The base is smaller than before" is what he says (2:59).')
+    assert NOT_FOUND in detail
+
+
 @pytest.mark.parametrize("quote, missing", [
     ("The rate is the same … always smaller", "always smaller"),
     ("Never … the base is bigger", "never"),
@@ -2116,6 +2130,40 @@ def test_the_signs_of_a_quotation_from_a_slide(tmp_path, quote, same):
     assert quoted(tmp_path, f'"{quote}"', "(slide 3)", SIGNS_PAGE) == ("PASS" if same else "WARN", expected)
 
 
+@pytest.mark.parametrize("page, quote, same", [
+    ("(1+r) − 1 is the gain", "(1+r)-1 is the gain", True),
+    ("(1+r)-1 is the gain", "(1+r) − 1 is the gain", True),
+    ("so x > -1 holds here", "so x > 1 holds here", False),
+    ("so x > 1 holds here", "so x > -1 holds here", False),
+])
+def test_a_minus_is_read_alike_however_it_is_spaced(tmp_path, page, quote, same):
+    expected = [] if same else [f"quote '{quote}' has other signs (<, >, =, + or −) than (slide 3)"]
+    assert quoted(tmp_path, f'"{quote}"', "(slide 3)", page) == ("PASS" if same else "WARN", expected)
+
+
+ON_THE_BOARD = "We know x > 3 and the profit is always rising"
+
+
+@pytest.mark.parametrize("sentence, slide_2, warns", [
+    # The words are not on the slide at all: the page that the section names comes along with the time.
+    ('The page is about compounding (slide 2). On the board stands "the profit is always rising" (1:35).', None, False),
+    (f'On the board stands "{ON_THE_BOARD}" (slide 2, 1:35).', None, False),
+    # The slide has another sign, and the board has the one of the quotation.
+    (f'On the board stands "{ON_THE_BOARD}" (slide 2, 1:35).', ON_THE_BOARD.replace(">", "<"), False),
+    (f'On the slide stands "{ON_THE_BOARD}" (slide 2).', ON_THE_BOARD.replace(">", "<"), True),
+    (f'On the slide stands "{ON_THE_BOARD.replace(">", "=")}" (slide 2, 1:35).', ON_THE_BOARD.replace(">", "<"), True),
+])
+def test_the_signs_of_a_quotation_from_a_key_frame(tmp_path, sentence, slide_2, warns):
+    u = copy_fixture("ok", tmp_path)
+    pages = _read_json(UnitPaths(u).pages)
+    _write_json(UnitPaths(u).pages, [*pages, key_frame(4, 100.0, ON_THE_BOARD)])
+    if slide_2 is not None:
+        change_page(u, 2, text=slide_2)
+    append_to_note(u, f"\n\n{sentence}\n")
+    assert [d for d in quote_source_details(run_verify(u)) if "other signs" not in d] == []
+    assert len(quote_source_details(run_verify(u))) == warns
+
+
 def test_signs_are_not_asked_of_what_was_said(tmp_path):
     page = "The rate is the same = the base is bigger"
     quote = f'"{SAME_RATE[:-1]}"'
@@ -2140,6 +2188,15 @@ def test_a_word_that_opens_a_sentence_is_no_part_of_the_name(tmp_path):
         f"not in the transcript or slides: {term}" for term in ("When Friedmann", "Bayes Theorem", "The Theorem")]
 
 
+def test_what_is_left_of_a_name_is_a_whole_word(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    add_segment(u, 178, 180, "Monitoring is Friedman's idea, and two Keynesians agreed; ask Nash.")
+    append_to_note(u, "\n\nWhen Friedman wrote, it was new. When Keynesian ideas came, he left. But Nash stayed (2:59).\n")
+    assert entry(run_verify(u), "terms") == {"name": "terms", "status": "PASS", "details": []}
+    append_to_note(u, "\n\nWhen Ito wrote, it was new (2:59).\n")
+    assert entry(run_verify(u), "terms")["details"] == ["not in the transcript or slides: When Ito"]
+
+
 # ---- Chinese ordinals, decades and school years ----
 
 
@@ -2161,17 +2218,29 @@ def test_a_spaced_ordinal_of_the_transcript_is_not_asked_for(tmp_path):
 # ---- a reason in the not-covered section lists nothing ----
 
 
+IN_A_REASON = "slide {} stands only in a reason of the not-covered section: give it an entry of its own"
+
+
 @pytest.mark.parametrize("line, missing", [
     ("- slide 3: says the same as slide 4, unlike slides 5–6", [4, 5]),
     ("- slide 3：与 slide 4 相同\n- slide 5：2 道题", [4]),
     ("- **slides 3–4:** a joke, taken up on slide 5", [5]),
     ("- slide 3: a joke; slides 4–5: small talk", []),
+    # Places side by side share the colon behind the last of them.
+    ("- 0:00–0:20: a joke; slide 3 (0:21–0:30): small talk\n- slides 4–5", []),
+    ("- 0:00–0:20: a joke; **slide 3**, slides 4–5 (0:21–0:30): small talk", []),
+    ("- 0:00–0:20: a joke; slide 3 is one too, slides 4–5: small talk", [3]),
+    # A line that begins no entry goes on with the one before it.
+    ("- 0:00–0:20: says the same as\n  slide 3\n- slides 4–5", [3]),
+    ("- 0:00–0:20: says the same\n\nslide 3\n\n| slides 4–5 | a joke |", []),
+    ("Left out:\nslides\n3–5", []),
+    ("- Jokes: 0:00–0:20; ads: slide 3\n- slides 4–5", [3]),
     ("- Left out: slide 3 and slides 4–5", []),
     ("- slide 3, slides 4-5: the title pages", []),
 ])
 def test_a_slide_named_in_a_reason_is_not_listed(tmp_path, line, missing):
     assert entry(run_verify(five_slide_unit(tmp_path, line + "\n")), "coverage")["details"] == [
-        f"slide {n} is neither cited nor listed in the not-covered section" for n in missing]
+        IN_A_REASON.format(n) for n in missing]
 
 
 @pytest.mark.parametrize("line, details", [
@@ -2188,13 +2257,16 @@ def test_a_time_named_in_a_reason_is_not_listed(tmp_path, line, details):
 # ---- what a note in another language writes alike, slides that are not there, answers and wrapped lines ----
 
 
+NOT_APPLIED_NUMBERS = (
+    "units of time, amounts of money and decimals: not applied for this language, compare them yourself")
+
+
 @pytest.mark.parametrize("lang, right, wrong", [
     ("es", "Tras 5 años y 30 días, 3,5 % y 5 %, unos 100 €", "Tras 50 años, 6 %"),
     ("ru", "Через 5 лет и 30 дней, 3,5 % и 5 %, это 100 €", "Через 50 лет, 6 %"),
 ])
 def test_numbers_compares_only_what_a_note_in_another_language_writes_alike(tmp_path, lang, right, wrong):
     said = "After 5 years and 30 days it is 3.5% and 5%, about €100."
-    not_applied = "units of time, amounts of money and decimals: not applied for this language, compare them yourself"
     for i, (written, missing) in enumerate(((right, []), (wrong, [
             "in the sources, not in the note: 5%", "in the note, not in the sources: 6 %"]))):
         u = copy_fixture("ok", tmp_path / str(i))
@@ -2202,7 +2274,67 @@ def test_numbers_compares_only_what_a_note_in_another_language_writes_alike(tmp_
         add_segment(u, 170, 175, said)
         append_to_note(u, f"\n\n{written} (2:52).\n")
         assert entry(run_verify(u), "numbers") == {
-            "name": "numbers", "status": "WARN", "details": [*missing, not_applied]}
+            "name": "numbers", "status": "WARN", "details": [*missing, NOT_APPLIED_NUMBERS]}
+
+
+@pytest.mark.parametrize("lang, said, written, details", [
+    # A separator may stand before decimals or thousands: such a percentage is not compared.
+    ("es", "It is 3.125% and 0.125% here.", "Es 3,125 % y 0,125 %", []),
+    ("es", "It is 1500% here.", "Es 1.500 % o 1500 %", []),
+    ("en", "It is 3.125% here.", "It is 3,125 %", [
+        "in the sources, not in the note: 3.125%", "in the note, not in the sources: 3,125 %"]),
+    ("fr", "It is 1,000% here.", "C'est 1\u202f000 %, ou 1 000 000 %", []),
+    ("de", "It is 1,000,000% here.", "Es sind 1.000.000 % oder 1'000 %", []),
+    ("tr", "It is 5% and 7% here.", "Oran %5, sonra %7 ve %3,5", []),
+    ("tr", "It is 5% here.", "Oran %6", [
+        "in the sources, not in the note: 5%", "in the note, not in the sources: %6"]),
+    ("es", "It is 5% here.", "Es %5", ["in the sources, not in the note: 5%"]),
+])
+def test_percentages_that_other_languages_write_in_their_own_way(tmp_path, lang, said, written, details):
+    u = copy_fixture("ok", tmp_path)
+    set_languages(u, lang)
+    add_segment(u, 170, 175, said)
+    append_to_note(u, f"\n\n{written} (2:52).\n")
+    more = [] if lang == "en" else [NOT_APPLIED_NUMBERS]
+    assert entry(run_verify(u), "numbers")["details"] == [*details, *more]
+
+
+@pytest.mark.parametrize("lang", ["yue", "cmn", "zh"])
+def test_numbers_reads_every_tag_of_chinese(tmp_path, lang):
+    u = copy_fixture("ok", tmp_path)
+    set_languages(u, lang)
+    add_segment(u, 170, 175, "After 5 years it is 3.5%.")
+    append_to_note(u, "\n\n5 年之后是 3.5% (2:52)。\n")
+    assert entry(run_verify(u), "numbers") == {"name": "numbers", "status": "PASS", "details": []}
+    append_to_note(u, "\n\n等了 6 周 (2:52)。\n")
+    assert entry(run_verify(u), "numbers")["details"] == ["in the note, not in the sources: 6 周"]
+
+
+def test_a_slide_below_the_first_one_of_the_deck_fails(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    for n in (1, 2, 3):
+        change_page(u, n, label=str(40 + n))
+    path = UnitPaths(u).explanation
+    path.write_text("# A part\n\n## The rate\n\nIt is fixed (slides 41–43), as before (slide 7).\n",
+                    encoding="utf-8", newline="\n")
+    assert entry(run_verify(u), "citations")["details"] == ["slide 7 < 41"]
+
+
+def test_banned_phrases_pair_quotation_marks_over_the_end_of_a_line(tmp_path):
+    def details(name, text):
+        u = copy_fixture("ok", tmp_path / name)
+        append_to_note(u, f"\n\n{text}\n")
+        return entry(run_verify(u), "banned_phrases")["details"]
+
+    delve = ["banned phrase: delve"]
+    assert details("wrapped", 'He says "the rate is the same, let us delve\ninto the base" (2:59).') == []
+    assert details("box", '> [!WARNING]\n> He says "the rate, let us delve\n> into the base" (2:59).') == []
+    assert details("own words", 'He says "the rate is the same\nhere" (2:59), so we delve into "the base".') == delve
+    assert details("next paragraph", 'A pipe of "5 inches.\n\nWe delve into "the base".') == delve
+    # The closing mark right behind an address, and the description of a picture.
+    assert details("address", 'See "https://example.org/a" and then we delve into "the base".') == delve
+    assert details("picture", "![We delve](figures/a.png)") == delve
+    assert details("question", '<!-- tal:check -->\n1. He asks "will you\n   delve"?\n<!-- /tal:check -->') == []
 
 
 def test_a_slide_cited_in_a_unit_without_slides_fails(tmp_path):

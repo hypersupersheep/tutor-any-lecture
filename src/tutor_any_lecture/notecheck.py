@@ -39,11 +39,13 @@ from .plan import QUOTE_DENSITIES
 from .textstats import (
     ANGLE_URL_RE,
     BARE_URL_RE,
+    CJK_CLASS,
     CJK_RE,
     DISPLAY_MATH_RE,
     HTML_TAG_RE,
     INLINE_MATH_RE,
     MARK_RE,
+    MATH_MASK,
     MD_LINK_URL_RE,
     _outside_code,
     _short,
@@ -115,25 +117,40 @@ QUOTE_PAIRS = (
 )
 
 
+# What stands right before a typed ' that opens a quotation: the start of the text, a blank, an opening bracket or
+# mark, a dash, emphasis, one of = / | : ~ > or a CJK character, the punctuation of these scripts included.
+_BEFORE_SINGLE = (rf"(?:(?<![\s\S])|(?<=[\s(\[{{<\"“‘„‚«‹\-\u2010-\u2015*_=/|:~>{CJK_CLASS}"
+                  r"\u3001-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]))")
+# 's behind code, bold text, a link or a formula, and the words that English writes with an apostrophe in front.
+_ELISION = r"(?!(?:s|n|em|til|till|bout|round|[Cc](?:ause|os|oz)|[Tt](?:is|was|were|will|would))(?![^\W_]))"
+_NO_WORD_BEFORE = rf"(?<!(?![{CJK_CLASS}])[^\W_])"
+_BRACKET_CUT_OR_FORMULA = rf"[\[(（…{MATH_MASK}]|\.\.\."
+
+
 def _inline_quote_pattern(pairs) -> re.Pattern:
     """One alternative per opening mark, its text in a group, up to the first of its closing marks.
 
-    An ’ or a ' followed by a letter or digit is an apostrophe and closes nothing. A ' opens a quotation
-    only when no letter or digit outside CJK stands before it and a letter, a bracket or a cut follows, so
-    that the ones in "the students' answers" and "the '90s" open none.
+    It is for a text whose formulas are masked (``mask_math``): a ' in one is a prime or a transpose.
+    An ’ or a ' followed by a letter or digit is an apostrophe and closes nothing. A ' opens a quotation only
+    where one can begin (``_BEFORE_SINGLE``), before a letter, a bracket, a cut or a formula: those in "the
+    students' answers", "the '90s", "**Keynes**'s" and "'cause" open none. A " behind a letter or digit
+    outside CJK opens one only when a letter, a digit, a bracket, a cut or a formula follows: 5" is a length.
     """
+    opening = {
+        "'": rf"{_BEFORE_SINGLE}'{_ELISION}(?=[^\W\d_]|{_BRACKET_CUT_OR_FORMULA})",
+        '"': rf'(?:{_NO_WORD_BEFORE}"|"(?=[^\W_]|{_BRACKET_CUT_OR_FORMULA}))',
+    }
     closers: dict[str, list[str]] = {}
     for o, c in pairs:
         closers.setdefault(o, []).append(c)
     alternatives = []
     for o, cs in closers.items():
         close = "|".join(rf"{c}(?![^\W_])" if c in "'’" else re.escape(c) for c in cs)
-        opening = rf"(?<!(?!{CJK_RE.pattern})[^\W_])'(?=[^\W\d_]|[\[…$])" if o == "'" else re.escape(o)
-        alternatives.append(f"{opening}(.*?)(?:{close})")
+        alternatives.append(f"{opening.get(o, re.escape(o))}(.*?)(?:{close})")
     return re.compile("|".join(alternatives))
 
 
-INLINE_QUOTE_RE = _inline_quote_pattern(QUOTE_PAIRS)
+_INLINE_QUOTE_RE = _inline_quote_pattern(QUOTE_PAIRS)
 # Where a quote's lead-in starts and its tail ends.
 CLAUSE_END_RE = re.compile(r"[.!?;。！？；]")
 BOLD_RE = re.compile(r"\*\*[^*\n]+\*\*")
@@ -266,14 +283,17 @@ class _Quoted(NamedTuple):
     tail: str  # the text after the closing mark up to the next clause end or the text's end
 
 
-def _quoted_spans(line: str) -> list[_Quoted]:
-    """The quoted spans of ``line`` long enough to be a quotation, marks paired left to right."""
+def _quoted_spans(lines: list[str]) -> list[_Quoted]:
+    """The quoted spans of ``lines``, read as one text with a space between two of them, marks paired left to right.
+
+    The marks of a formula pair with none; the words are the text's own, formulas included.
+    """
+    masked = mask_math("\n".join(lines)).replace("\n", " ")
+    text = " ".join(lines)
     out = []
-    for m in INLINE_QUOTE_RE.finditer(line):
-        inner = next(g for g in m.groups() if g is not None)
-        if _is_quote(inner):
-            out.append(_Quoted(inner, *m.span(), CLAUSE_END_RE.split(line[: m.start()])[-1],
-                               CLAUSE_END_RE.split(line[m.end() :])[0]))
+    for m in _INLINE_QUOTE_RE.finditer(masked):
+        out.append(_Quoted(text[slice(*m.span(m.lastindex))], *m.span(), CLAUSE_END_RE.split(text[: m.start()])[-1],
+                           CLAUSE_END_RE.split(text[m.end() :])[0]))
     return out
 
 
@@ -334,10 +354,10 @@ def _quoted_words(text: str) -> str:
     return _without_citations(text.replace(PICTURE_HOLD, " "))
 
 
-def _quotes_in(note: CutNote, place: Place) -> list[tuple[tuple[int, int], tuple[int, int], _Quoted]]:
-    """(start, end, quotation) of each one in ``place``, a blockquote apart; start and end are (line, position).
+def _quoted_in(note: CutNote, place: Place) -> list[tuple[tuple[int, int], tuple[int, int], _Quoted]]:
+    """(start, end, span) of each quoted span in ``place``, a blockquote apart; start and end are (line, position).
 
-    A quotation goes on over the end of a line as its paragraph does: up to an empty line, a list item or a table row.
+    A span goes on over the end of a line as its paragraph does: up to an empty line, a list item or a table row.
     """
     runs: list[list[tuple[int, str]]] = [[]]
     for i in range(place.start, place.end):
@@ -359,8 +379,33 @@ def _quotes_in(note: CutNote, place: Place) -> list[tuple[tuple[int, int], tuple
             k = bisect_right(starts, position) - 1
             return run[k][0], position - starts[k]
 
-        found += [(at(q.start), at(q.end), q) for q in _quoted_spans(" ".join(line for _, line in run))]
+        found += [(at(q.start), at(q.end), q) for q in _quoted_spans([line for _, line in run])]
     return found
+
+
+def _quotes_in(note: CutNote, place: Place) -> list[tuple[tuple[int, int], tuple[int, int], _Quoted]]:
+    """Those of ``_quoted_in`` that are long enough to be a quotation."""
+    return [found for found in _quoted_in(note, place) if _is_quote(found[2].words)]
+
+
+def without_quotations(md: str) -> str:
+    """The view of ``md`` (``CutNote.lines``), marker sections included, with spaces in place of every quoted span.
+
+    Marks pair as they do for the quotations that are looked up (``_quoted_in``), and short spans go too. Lines and
+    positions stay, and so does the ``>`` of a box. A blockquote that is no box stays whole.
+    """
+    note = cut(md, set())
+    places = note.places()
+    in_place = {i for place in places for i in range(place.start, place.end)}
+    places += [Place("line", i, i + 1, (i, i + 1)) for i in range(len(note.lines)) if i not in in_place]
+    lines = list(note.lines)
+    for place in places:
+        for (first, start), (last, end), _ in _quoted_in(note, place):
+            for i in range(first, last + 1):
+                a = start if i == first else len(lines[i]) - len(BLOCKQUOTE_PREFIX_RE.sub("", lines[i]))
+                b = end if i == last else len(lines[i])
+                lines[i] = lines[i][:a] + " " * (b - a) + lines[i][b:]
+    return "\n".join(lines)
 
 
 def cited_quotes(md: str, every_citation: bool = False) -> list[tuple[str, list[Citation]]]:
@@ -490,8 +535,8 @@ def _equation_numbers(note: CutNote) -> list[str]:
     for a, b in _blockquotes(note.lines):
         if not CALLOUT_START_RE.match(note.lines[a]):
             left_out |= set(range(a, b))
-    text = "\n".join("" if i in left_out else line for i, line in enumerate(note.lines))
-    own = "\n".join(INLINE_QUOTE_RE.sub(" ", line) for line in mask_math(text).split("\n"))
+    lines = without_quotations("\n".join(note.raw)).split("\n")
+    own = mask_math("\n".join("" if i in left_out else line for i, line in enumerate(lines)))
     named = dict.fromkeys(str(int(n)) for n in EQUATION_RE.findall(own))
     tags = {n.strip() for n in re.findall(r"\\tag\*?\{([^{}]*)\}", "\n".join(note.lines))}
     return [f"equation ({n}) has no \\tag{{{n}}}" for n in named if n not in tags]
@@ -501,17 +546,21 @@ def _nonspace(s: str) -> int:
     return sum(1 for c in s if not c.isspace())
 
 
-def _is_script_mark(c: str) -> bool:
-    """A vowel or tone sign of a script, such as Thai or Hindi: GitHub keeps it in a heading's link.
+# The enclosed letters (Ⓐ, 🄰, 🅐, 🅰), which are symbols to Unicode and letters to GitHub.
+_ENCLOSED_LETTER_RE = re.compile("[\u24b6-\u24e9\U0001f130-\U0001f149\U0001f150-\U0001f169\U0001f170-\U0001f189]")
 
-    The generic COMBINING marks and an emoji's variation selector belong to no script.
-    """
-    return unicodedata.category(c)[0] == "M" and not unicodedata.name(c, "").startswith(("COMBINING", "VARIATION"))
+
+def _stays_in_a_slug(c: str) -> bool:
+    """Whether GitHub keeps ``c`` in the link of a heading: letters, every mark (vowel signs, an emoji's variation
+    selector), decimal digits, letter numbers (Ⅱ), connectors (_), hyphens and spaces. A superscript, a subscript,
+    a circled number and a fraction go, as punctuation does."""
+    category = unicodedata.category(c)
+    return (c in "- " or category[0] in "LM" or category in ("Nd", "Nl", "Pc")
+            or _ENCLOSED_LETTER_RE.match(c) is not None)
 
 
 def _slug(h: str) -> str:
-    kept = re.sub(r"[^\w\- ]", lambda m: m.group() if _is_script_mark(m.group()) else "", h.strip().lower())
-    return kept.replace(" ", "-")
+    return "".join(filter(_stays_in_a_slug, h.strip().lower())).replace(" ", "-")
 
 
 def _num(x: float) -> str:

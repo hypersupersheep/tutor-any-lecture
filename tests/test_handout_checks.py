@@ -381,8 +381,7 @@ def test_citation_outside_the_lecture(unit):
 
 def test_a_slide_cited_in_a_unit_without_slides(unit):
     UnitPaths(unit).pages.unlink()
-    ((status, details),) = found(unit, "citations")
-    assert (status, details[0]) == ("FAIL", f"line 2: slide 1: {NO_SLIDES}")
+    assert found(unit, "citations") == [("FAIL", [f"line 2: slide 1: {NO_SLIDES}"])]  # once for all of them
 
 
 def test_each_citation_has_the_line_it_stands_in(unit):

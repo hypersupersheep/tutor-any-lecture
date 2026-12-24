@@ -472,7 +472,7 @@ def test_gate_md_says_how_it_counts():
         ),
         "Quotations": (
             "from 15 characters on, or from 6 when it holds a CJK character", "left to right in one paragraph, list item or table row, also over the end of a line, never nested",
-            "an `’` followed by a letter or digit is an apostrophe", "the first one after it in the same place",
+            "an `’` followed by a letter or digit is an apostrophe", "Marks in formulas and code are none", "the first one after it in the same place",
             "the page that the section named last", "60 seconds to either side", "Letter case and punctuation do not matter",
             "three words or six CJK characters", "box, caption, list item or table row",
             "doubles each backslash", "drop the quotation marks",

@@ -237,6 +237,8 @@ def _check_citations(doc: Handout, facts: LectureFacts) -> tuple[list[Problem], 
             for c in citations.parse(mask_formulas(text.raw)):
                 problems += [Problem(text.line, detail)
                              for detail in citations.resolve([c], last_slide, facts.duration, first_slide)]
+                if c.kind == "slide" and not facts.pages:
+                    last_slide = None  # that there are no slides is said once
                 if c.kind == "time":
                     time_lines.append(text.line)
                     if facts.slides_only:
