@@ -424,13 +424,15 @@ write_cli_path() {
 }
 
 # skill_source NAME prints the physical folder NAME is copied from: this skill folder,
-# or the companion of that name beside it. It fails when the companion is not there.
+# or the companion of that name beside it. It fails when no companion is there whose
+# SKILL.md names tutor-any-lecture: another author's skill of that name is not ours to copy.
 skill_source() {
   if [ "$1" = "tutor-any-lecture" ]; then
     printf '%s\n' "$SKILL_SRC"
     return 0
   fi
   [ -f "$SKILL_SRC/../$1/SKILL.md" ] || return 1
+  LC_ALL=C grep -q -F -e tutor-any-lecture -- "$SKILL_SRC/../$1/SKILL.md" 2>/dev/null || return 1
   (cd -- "$SKILL_SRC/../$1" 2>/dev/null && pwd -P)
 }
 
@@ -508,9 +510,9 @@ copy_skills() {
   for skill in tutor-any-lecture handwritten-notes-pdf excalidraw-concept-map; do
     if ! source="$(skill_source "$skill")"; then
       if [ "$1" = "plan" ]; then
-        say "PLAN: skip $skill (not beside the skill folder)"
+        say "PLAN: skip $skill (no copy from this project beside the skill folder)"
       else
-        say "skip $skill (not beside the skill folder)"
+        say "skip $skill (no copy from this project beside the skill folder)"
       fi
       continue
     fi

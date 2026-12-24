@@ -449,15 +449,20 @@ function Get-PhysicalPath([string]$Path) {
 }
 
 # The folder a skill is copied from: this skill folder, or the companion of that
-# name beside it. Empty when the companion is not there.
+# name beside it. Empty when no companion is there whose SKILL.md names
+# tutor-any-lecture: another author's skill of that name is not ours to copy.
 function Get-SkillSource([string]$Skill) {
     if ($Skill -eq 'tutor-any-lecture') {
         return $SkillSrc
     }
     $folder = Join-Path (Split-Path -Parent $SkillSrc) $Skill
-    if (Test-Path -LiteralPath (Join-Path $folder 'SKILL.md') -PathType Leaf) {
-        return $folder
-    }
+    $skillFile = Join-Path $folder 'SKILL.md'
+    try {
+        if ((Test-Path -LiteralPath $skillFile -PathType Leaf) -and
+            [System.IO.File]::ReadAllText($skillFile).Contains('tutor-any-lecture')) {
+            return $folder
+        }
+    } catch { }
     return ''
 }
 
@@ -567,9 +572,9 @@ function Copy-Skills([string]$Mode) {
         $source = Get-SkillSource $skill
         if ($source -eq '') {
             if ($Mode -eq 'plan') {
-                Say "PLAN: skip $skill (not beside the skill folder)"
+                Say "PLAN: skip $skill (no copy from this project beside the skill folder)"
             } else {
-                Say "skip $skill (not beside the skill folder)"
+                Say "skip $skill (no copy from this project beside the skill folder)"
             }
             continue
         }

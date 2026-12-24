@@ -225,7 +225,7 @@ def write_version(skill, version):
 
 # The skills the installers copy, in their order, and the plan lines of a lone main skill for the other two.
 SKILLS = ["tutor-any-lecture", "handwritten-notes-pdf", "excalidraw-concept-map"]
-SKIPPED = [f"PLAN: skip {name} (not beside the skill folder)" for name in SKILLS[1:]]
+SKIPPED = [f"PLAN: skip {name} (no copy from this project beside the skill folder)" for name in SKILLS[1:]]
 
 
 def skill_lines(out):
@@ -254,6 +254,15 @@ def one_foreign_skill(tmp_path):
     put(skills / SKILLS[1] / "SKILL.md", FOREIGN)
     put(skills / SKILLS[2] / "SKILL.md", OURS)
     return skills
+
+
+def skill_with_a_foreign_companion(tmp_path):
+    """An installed copy of the main skill with somebody else's handwritten-notes-pdf and our
+    excalidraw-concept-map beside it; return the main skill's folder."""
+    skill = copied_skill(tmp_path)
+    put(skill.parent / SKILLS[1] / "SKILL.md", FOREIGN)
+    shutil.copytree(ROOT / "skills" / SKILLS[2], skill.parent / SKILLS[2])
+    return skill
 
 
 def two_agents_with_skills(home_dir):
@@ -483,6 +492,21 @@ def test_sh_skill_only_copy_skips_the_companions(tmp_path):
     # Once for each companion, however many agents there are.
     proc = run_rc(["bash", script, "--dry-run", "--agents", "claude,codex"], env)
     assert skill_lines(proc.stdout)[2:] == SKIPPED
+
+
+@needs_bash
+def test_sh_never_copies_another_skill_as_ours(tmp_path):
+    skill = skill_with_a_foreign_companion(tmp_path)
+    fake_git(tmp_path / "fakes", tmp_path / "git.log", 0)
+    env = with_fakes(home(tmp_path / "h"), tmp_path / "fakes")
+    proc = run_rc(["bash", str(skill / "scripts" / "install.sh"), "--dry-run", "--agents", "codex"], env)
+    assert proc.returncode == 0, proc.stderr
+    target = tmp_path / "h" / ".codex" / "skills"
+    assert skill_lines(proc.stdout) == [
+        f"PLAN: copy {skill.resolve()} to {target / SKILLS[0]}",
+        SKIPPED[0],
+        f"PLAN: copy {(skill.parent / SKILLS[2]).resolve()} to {target / SKILLS[2]}",
+    ]
 
 
 @needs_bash
@@ -814,6 +838,20 @@ def test_ps1_skill_only_copy_skips_the_companions(tmp_path):
     # Once for each companion, however many agents there are.
     proc = run_rc(ps("-DryRun", "-Agents", "claude,codex", script=script), env)
     assert skill_lines(proc.stdout)[2:] == SKIPPED
+
+
+@needs_ps
+def test_ps1_never_copies_another_skill_as_ours(tmp_path):
+    skill = skill_with_a_foreign_companion(tmp_path)
+    fake_git(tmp_path / "fakes", tmp_path / "git.log", 0)
+    env = with_fakes(home(tmp_path / "h"), tmp_path / "fakes")
+    proc = run_rc(ps("-DryRun", "-Agents", "codex", script=skill / "scripts" / "install.ps1"), env)
+    assert proc.returncode == 0, proc.stderr
+    lines = skill_lines(proc.stdout)
+    assert len(lines) == 3
+    assert lines[0].startswith("PLAN: copy ") and lines[0].endswith(SKILLS[0])
+    assert lines[1] == SKIPPED[0]
+    assert lines[2].startswith("PLAN: copy ") and lines[2].endswith(SKILLS[2])
 
 
 @needs_ps
