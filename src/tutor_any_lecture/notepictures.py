@@ -195,10 +195,11 @@ _LOOSE_MARKS_RE = re.compile(r"(?<!\S)[*_]+(?!\S)")
 _WORD_UNDERSCORE_RE = re.compile(r"(?<=[^\W_])_+(?=[^\W_])")
 
 
-def _is_italic(line: str) -> bool:
-    """Whether one pair of ``*`` or ``_`` encloses the whole of ``line``; bold inside is allowed.
+def _enclosed(line: str) -> tuple[str, str] | None:
+    """The ``*`` or ``_`` at both ends of ``line`` and what stands between them, or None without such a pair.
 
-    Marks in math, in the address of a link and after a backslash do not count.
+    There every mark that ends no italics is masked: one of bold, in math, in the address of a link, after
+    a backslash, with a space on both sides, and a ``_`` inside a word.
     """
     text = line.replace("\\$", _MASK * 2)
     for pattern in (DISPLAY_MATH_RE, BRACKET_MATH_RE, PAREN_MATH_RE, INLINE_MATH_RE, ANGLE_URL_RE):
@@ -207,11 +208,23 @@ def _is_italic(line: str) -> bool:
     text = MD_LINK_URL_RE.sub(lambda m: m.group(1) + _MASK, text).strip()
     mark, inner = text[:1], text[1:-1]
     if mark not in ("*", "_") or text[-1:] != mark or not inner or inner != inner.strip():
-        return False
+        return None
     inner = _LOOSE_MARKS_RE.sub(_MASK, _BOLD_RE.sub(_MASK, inner))
     if mark == "_":
         inner = _WORD_UNDERSCORE_RE.sub(_MASK, inner)
-    return mark not in inner
+    return mark, inner
+
+
+def _is_italic(line: str) -> bool:
+    """Whether one pair of ``*`` or ``_`` encloses the whole of ``line``; bold inside is allowed."""
+    enclosed = _enclosed(line)
+    return enclosed is not None and enclosed[0] not in enclosed[1]
+
+
+def _mark_inside(line: str) -> str | None:
+    """The mark that ends the italics of ``line`` before its end, or None. A line that begins in bold has none."""
+    mark, inner = _enclosed(line) or ("", "")
+    return mark if mark and mark in inner[1:] and inner[0] != mark and any(map(str.isalnum, inner)) else None
 
 
 def _is_caption(masked: str) -> bool:
@@ -241,12 +254,17 @@ class PictureBlock:
         return (self.picture if self.caption is None else self.caption) + 1
 
 
+def _line_below(masked: list[str], i: int) -> int | None:
+    """The index of the first line below line ``i`` that is not empty."""
+    return next((k for k in range(i + 1, len(masked)) if masked[k].strip()), None)
+
+
 def _blocks(masked: list[str], pictures: list[list[Picture]]) -> list[PictureBlock]:
     blocks = []
     for i, found in enumerate(pictures):
         if len(found) != 1 or masked[i].strip() != masked[i][found[0].start : found[0].end]:
             continue
-        below = next((k for k in range(i + 1, len(masked)) if masked[k].strip()), None)
+        below = _line_below(masked, i)
         blocks.append(PictureBlock(i, below if below is not None and _is_caption(masked[below]) else None))
     return blocks
 
@@ -434,7 +452,7 @@ def check_pictures(md: str, target: str, unit: Path) -> list[CheckResult]:
     """``picture_file`` (FAIL) and ``picture_text`` (WARN) of the note ``md`` in the folder ``unit``, in line order."""
     masked = _masked_lines(md)
     pictures = _by_line(md, masked, target == "obsidian")
-    captioned = {block.picture + 1 for block in _blocks(masked, pictures) if block.caption is not None}
+    captioned = {block.picture + 1: block.caption is not None for block in _blocks(masked, pictures)}  # those alone
     files = [(n, "a picture's description runs over several lines; write the whole picture on one line")
              for n in _wrapped_descriptions(md, masked)]
     texts: list[str] = []
@@ -447,7 +465,12 @@ def check_pictures(md: str, target: str, unit: Path) -> list[CheckResult]:
         shown = f"line {picture.line}: the picture {_short(picture.written)}"
         if not _describes(picture):
             texts.append(f"{shown} has no description; say in the brackets what it shows")
-        if picture.line not in captioned:
+        if captioned.get(picture.line):
+            continue
+        below = _line_below(masked, picture.line - 1) if picture.line in captioned else None
+        if below is not None and (mark := _mark_inside(masked[below])):
+            texts.append(f"{shown}: its caption has a {mark} inside it; write a title there without marks")
+        else:
             texts.append(f"{shown} has no caption; put it on a line of its own and below it a line in italics "
                          "that ends with a citation or (tutor)")
     problems = [f"line {n}: {problem}" for n, problem in sorted(files, key=lambda file: file[0])]

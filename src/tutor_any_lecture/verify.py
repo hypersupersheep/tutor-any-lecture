@@ -106,6 +106,12 @@ CALLOUT_TAG_RE = re.compile(r"\[![A-Za-z]+\][+-]?")
 LINK_TARGET_RE = re.compile(r"\]\([^)\n]*\)")
 URL_RE = re.compile(r"<https?://[^>\s]*>|https?://\S+")
 LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ɏḀ-ỿ]+")
+# A word of a term: a letter first, and the digits behind it belong to it ("F1").
+TERM_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ɏḀ-ỿ][A-Za-zÀ-ÖØ-öø-ɏḀ-ỿ0-9]*")
+# "Mendel's Law" is one term, although a small letter stands in it.
+_OWNED_RE = re.compile(r"['’]s ")
+# A number such as XX, as the Romans wrote it. One letter alone has no capital inside and is no term anyway.
+ROMAN_NUMBER_RE = re.compile(r"(?=[IVXLCDM]{2})M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})")
 # What stands before the first word of a sentence, a line or a cell, bullets and opening marks aside.
 SENTENCE_START_RE = re.compile(r"(?:^|[.!?:;|…。！？：；])[^\w\n]*\Z", re.MULTILINE)
 # Words that open a sentence and are no name. A lecture may never say them, so its text cannot show that.
@@ -263,11 +269,17 @@ def _without_math(text: str, put) -> str:
 def _own_words(note: CutNote, lines: list[str]) -> str:
     """The note's own prose, which the terms and numbers checks read: without NOTE boxes and formulas.
 
-    ``lines`` are those of ``note``, whole or without what the tutor's mark covers.
+    ``lines`` are those of ``note``, whole or without what the tutor's mark covers. An empty line parts
+    two that do not follow one another in the note, so that a paragraph can be told from the next.
     """
     boxes = {i for b in note.blocks if b.kind == "box" and NOTE_CALLOUT_RE.match(note.lines[b.start])
              for i in range(b.start, b.end)}
-    return _without_math("\n".join(lines[i] for i in note.prose_lines() if i not in boxes), " ")
+    text, last = "", -1
+    for i in note.prose_lines():
+        if i not in boxes:
+            text += ("" if last < 0 else "\n" if i == last + 1 else "\n\n") + lines[i]
+            last = i
+    return _without_math(text, " ")
 
 
 def _link_text(m: re.Match) -> str:
@@ -1163,14 +1175,15 @@ def _terms_text(note_text: str) -> str:
     return URL_RE.sub(" ", text)
 
 
-def _terms(text: str, in_lower_case: set[str]) -> list[tuple[str, str]]:
-    """(term, what of it must be in a source): runs of 2+ Capitalized words joined by one space or
-    hyphen, and words with an internal capital that lie in no such run, in document order.
+def _terms(text: str, in_lower_case: set[str]) -> list[tuple[int, str, str]]:
+    """(where it stands first, term, what of it must be in a source): runs of 2+ Capitalized words joined by
+    one space or hyphen, one such word and the one that is its own ("Mendel's Law"), and words with an internal
+    capital that lie in no such term, in document order. A Roman number alone is no term.
 
     The first word of a sentence has its capital from there. When it is one of the words
     ``in_lower_case``, it need not belong to the name after it: "When Friedman" asks for "Friedman".
     """
-    words = list(LATIN_WORD_RE.finditer(text))
+    words = list(TERM_WORD_RE.finditer(text))
     found: list[tuple[int, str, str]] = []
     in_run: set[int] = set()
     i = 0
@@ -1190,10 +1203,41 @@ def _terms(text: str, in_lower_case: set[str]) -> list[tuple[str, str]]:
             found.append((start, text[start:end], text[words[i + 1].start() if opens else start : end]))
             in_run.update(range(i, j + 1))
         i = j + 1
+    for k in range(len(words) - 2):  # the "s" is a word of its own
+        owner, own = words[k], words[k + 2]
+        if (owner.group()[0].isupper() and own.group()[0].isupper() and in_run.isdisjoint((k, k + 2))
+                and owner.group().lower() not in in_lower_case
+                and _OWNED_RE.fullmatch(text, owner.end(), own.start())):
+            term = text[owner.start() : own.end()]
+            found.append((owner.start(), term, term))
+            in_run.update((k, k + 2))
     for k, w in enumerate(words):
         if k not in in_run and any(ch.isupper() for ch in w.group()[1:]):
             found.append((w.start(), w.group(), w.group()))
-    return list(dict.fromkeys((term, asked) for _, term, asked in sorted(found)))
+    first: dict[tuple[str, str], int] = {}
+    for start, term, asked in sorted(found):
+        if not ROMAN_NUMBER_RE.fullmatch(asked):
+            first.setdefault((term, asked), start)
+    return [(start, term, asked) for (term, asked), start in first.items()]
+
+
+# What the message on a term shows on each side of it.
+CONTEXT_CHARACTERS = 30
+
+
+def _in_context(text: str, start: int, end: int) -> str:
+    """``text[start:end]`` with the words around it in its paragraph, "…" where they are cut."""
+    top, bottom = text.rfind("\n\n", 0, start), text.find("\n\n", end)
+    before = re.sub(r"\s+", " ", text[top + 1 : start]).lstrip()
+    after = re.sub(r"\s+", " ", text[end : bottom if bottom >= 0 else len(text)]).rstrip()
+    # A word that the cut would part goes with its blank; where there is none, as in Chinese, the cut stays.
+    if len(before) > CONTEXT_CHARACTERS:
+        kept = before[-CONTEXT_CHARACTERS - 1 :]
+        before = "…" + (kept[kept.index(" ") :] if " " in kept[:-1] else kept[1:])
+    if len(after) > CONTEXT_CHARACTERS:
+        kept = after[: CONTEXT_CHARACTERS + 1]
+        after = (kept[: kept.rindex(" ") + 1] if " " in kept[1:] else kept[:-1]) + "…"
+    return f"{before}{text[start:end]}{after}"
 
 
 # The callout type names (NOTE, WARNING, …) are the note's own vocabulary, not lecture terms.
@@ -1209,18 +1253,21 @@ def _check_terms(note_text: str, sources: str, lang: str) -> dict:
     haystack, words = _normalise(sources), _quote_norm(sources)
 
     def is_there(term: str, asked: str) -> bool:
-        if asked == term or not LATIN_WORD_RE.fullmatch(asked):
+        if _OWNED_RE.search(asked):  # "Mendel's Law", with either apostrophe or none
+            return any(_quote_norm(_OWNED_RE.sub(joint, asked)) in words for joint in (" s ", " "))
+        if asked == term or not TERM_WORD_RE.fullmatch(asked):
             return _normalise(asked) in haystack
         # One word is left of a name: it is no part of another word ("Ito" in "monitoring"), but may end in ’s or s.
         return re.search(f"{WORD_EDGE_BEFORE}{re.escape(_quote_norm(asked))}(?: ?s)?{WORD_EDGE_AFTER}", words) is not None
 
     in_lower_case = {word for word in LATIN_WORD_RE.findall(f"{text}\n{sources}") if word.islower()}
     in_lower_case |= SENTENCE_OPENERS
-    details = _dedupe([
-        f"not in the transcript or slides: {term}"
-        for term, asked in _terms(text, in_lower_case)
-        if term.casefold() not in _CALLOUT_NAMES and not is_there(term, asked)
-    ])
+    missing: dict[str, int] = {}  # a term once, where it stands first
+    for start, term, asked in _terms(text, in_lower_case):
+        if term.casefold() not in _CALLOUT_NAMES and not is_there(term, asked):
+            missing.setdefault(term, start)
+    details = [f'not in the transcript or slides: {term} ("{_in_context(text, start, start + len(term))}")'
+               for term, start in missing.items()]
     return _entry("terms", "WARN" if details else "PASS", details)
 
 

@@ -1469,8 +1469,13 @@ def test_other_failures_are_not_tried_again(monkeypatch, fake_asr, tmp_path, pro
      "[x] 1: Cannot refresh access token"),
     ("Session cookies are required for this URL and can be passed with the --cookies option. The "
      "--cookies-from-browser option will not work", "DownloadError"),
+    # Nothing but yt-dlp's own tag is left.
+    ("[TikTok] 1: Log in for access. Use --cookies-from-browser or --cookies for the authentication", "[TikTok] 1: Log in for access."),
+    ("[TikTok] 1: Use --cookies-from-browser or --cookies for the authentication", "DownloadError"),
+    ("[youtube:tab] PLab_c-d: Use --cookies for the authentication", "DownloadError"),
+    ("[TikTok] 1", "DownloadError"),
 ], ids=["list-formats", "proxy", "issue", "a-dash-of-its-own", "update", "clean", "challenge", "challenge-and-install",
-        "old-server", "token", "cookies-only"])
+        "old-server", "token", "cookies-only", "tag-and-reason", "tag", "tag-of-a-list", "tag-alone"])
 def test_no_reason_advises_an_option_of_ytdlp(said, kept):
     assert url_module._reason(yt_dlp.utils.DownloadError(f"ERROR: {said}")) == kept
 

@@ -345,6 +345,7 @@ def add_misses(unit: Path, course: str, workspace: Path) -> int:
         misses += 1
         added += 1
 
-    _write_cards(paths.cards_json, cards)
+    if added or not paths.cards_json.exists():
+        _write_cards(paths.cards_json, cards)
     export_tsv(unit)
     return added

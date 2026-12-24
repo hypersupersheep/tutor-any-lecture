@@ -482,3 +482,14 @@ def test_gate_warns_on_a_miss_card_not_rewritten(tmp_path):
     write_json(unit / "cards.json", data + [miss])
     entry = next(c for c in run_verify(unit)["checks"] if c["name"] == "cards")
     assert entry["status"] == "PASS"
+
+
+def test_add_misses_leaves_cards_json_alone_when_it_adds_nothing(tmp_path):
+    """Whoever wrote the file may have set it out in another way."""
+    u, ws = unit_with_misses(tmp_path, misses=1)
+    assert add_misses(u, "C", ws) == 1
+    path = UnitPaths(u).cards_json
+    path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")), indent=4), encoding="utf-8", newline="\n")
+    before = path.read_bytes()
+    assert add_misses(u, "C", ws) == 0
+    assert path.read_bytes() == before and UnitPaths(u).cards_tsv.exists()

@@ -272,3 +272,11 @@ def test_formulas_are_not_slide_terms():
     heard = Transcript([Segment(0.0, 4.0, "a consistant estimate")], "en")
     page = Page(1, None, r"consistent $\text{consistant}$", formulas=1)
     assert [s["heard"] for s in flag_suspects(heard, [page], "en")] == ["consistant"]
+
+
+@pytest.mark.parametrize("slide, said, found", [
+    ("AP", "a map of it", []), ("AP and SD", "a map, and sad", []), ("SUP", "the soup", [("soup", "SUP")]),
+    ("AP SUP", "a map of soup", [("soup", "SUP")]),
+])
+def test_a_term_of_one_or_two_letters_flags_nothing(slide, said, found):
+    assert [(s["heard"], s["nearest"]) for s in flag_suspects(spoken(said), [Page(1, None, slide)], "en")] == found

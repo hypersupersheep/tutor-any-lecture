@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 
 import pytest
@@ -55,6 +56,13 @@ def set_outputs(u, outputs):
 
 def entry(r, name):
     return next(c for c in r["checks"] if c["name"] == name)
+
+
+def terms_not_found(r):
+    """The terms that the check ``terms`` names, without the words around them."""
+    found = [re.fullmatch(r'not in the transcript or slides: (.+?) \(".*"\)', d) for d in entry(r, "terms")["details"]]
+    assert all(found)
+    return [m[1] for m in found]
 
 
 # ---------------------------------------------------------------- tests
@@ -210,7 +218,8 @@ def test_terms_numbers_and_banned_phrases_warn(tmp_path):
     r = run_verify(u)
     assert r["overall"] == "PASS"
     assert entry(r, "terms") == {"name": "terms", "status": "WARN", "details": [
-        "not in the transcript or slides: Monte Carlo", "not in the transcript or slides: GBM"]}
+        'not in the transcript or slides: Monte Carlo ("In practice the Monte Carlo run took 3 days, a tapestry …")',
+        'not in the transcript or slides: GBM ("… took 3 days, a tapestry of GBM output (slide 1).")']}
     assert entry(r, "numbers") == {"name": "numbers", "status": "WARN", "details": [
         "in the note, not in the sources: 3 days"]}
     assert entry(r, "banned_phrases") == {"name": "banned_phrases", "status": "WARN", "details": [
@@ -631,7 +640,7 @@ def test_terms_ignore_marker_sections(tmp_path):
     )
     assert entry(run_verify(u), "terms") == before
     append_to_note(u, "\nIn the end a Monte Carlo run would agree (slide 1).\n")
-    assert "not in the transcript or slides: Monte Carlo" in entry(run_verify(u), "terms")["details"]
+    assert terms_not_found(run_verify(u)) == ["Monte Carlo"]
 
 
 def test_a_page_not_yet_transcribed_warns(tmp_path):
@@ -829,7 +838,7 @@ def test_terms_read_in_short(tmp_path):
     assert entry(r, "terms")["details"] == [] and entry(r, "numbers")["details"] == []
     in_head(u, "**In short.** With a Monte Carlo run it is 9% (slide 1).")
     r = run_verify(u)
-    assert entry(r, "terms")["details"] == ["not in the transcript or slides: Monte Carlo"]
+    assert terms_not_found(r) == ["Monte Carlo"]
     assert entry(r, "numbers")["details"] == ["in the note, not in the sources: 9%"]
 
 
@@ -892,7 +901,7 @@ def test_terms_ignore_the_how_to_read_paragraph(tmp_path):
     append_to_note(u, "\n\nThe note marks a common mistake with a WARNING box and a tutor addition with a NOTE box (slide 1).\n")
     assert entry(run_verify(u), "terms")["status"] == "PASS"
     append_to_note(u, "\n\nHere the Reading Guide Convention applies (slide 1).\n")
-    assert entry(run_verify(u), "terms")["details"] == ["not in the transcript or slides: Reading Guide Convention"]
+    assert terms_not_found(run_verify(u)) == ["Reading Guide Convention"]
 
 
 def test_card_with_an_unknown_concept_fails_the_gate(tmp_path):
@@ -1088,8 +1097,8 @@ def test_terms_not_applied_for_german(tmp_path):
     sentence = "\n\nDie Zinsen werden Im Zweiten Jahr berechnet (slide 1).\n"
     en = copy_fixture("ok", tmp_path / "en")
     append_to_note(en, sentence)
-    assert entry(run_verify(en), "terms") == {"name": "terms", "status": "WARN", "details": [
-        "not in the transcript or slides: Die Zinsen", "not in the transcript or slides: Im Zweiten Jahr"]}
+    r = run_verify(en)
+    assert entry(r, "terms")["status"] == "WARN" and terms_not_found(r) == ["Die Zinsen", "Im Zweiten Jahr"]
     de = copy_fixture("ok", tmp_path / "de")
     set_languages(de, "de")
     append_to_note(de, sentence)
@@ -1292,13 +1301,13 @@ def test_terms_and_numbers_leave_formulas_out(tmp_path):
     change_page(u, 2, text=text + "\n" + r"Fee \$7 $\text{GrossRate over 5 years}$", formulas=1)
     append_to_note(u, "\n\nIt moves the GrossRate (slide 2).\n")
     r = run_verify(u)
-    assert "not in the transcript or slides: GrossRate" in entry(r, "terms")["details"]
+    assert "GrossRate" in terms_not_found(r)
     numbers = entry(r, "numbers")["details"]
     assert "in the sources, not in the note: $7" in numbers
     assert not any("5 years" in d for d in numbers)
     change_page(u, 2, formulas=None)
     r = run_verify(u)
-    assert "not in the transcript or slides: GrossRate" not in entry(r, "terms")["details"]
+    assert "GrossRate" not in terms_not_found(r)
     assert "in the sources, not in the note: 5 years" in entry(r, "numbers")["details"]
 
 
@@ -2184,8 +2193,7 @@ def test_a_word_that_opens_a_sentence_is_no_part_of_the_name(tmp_path):
                       "\n- As Keynes said (2:59)\n\n| a | b |\n|---|---|\n| Unlike Java | x (2:59) |\n")
     assert entry(run_verify(u), "terms") == {"name": "terms", "status": "PASS", "details": []}
     append_to_note(u, "\n\nWhen Friedmann wrote, Bayes Theorem was old, and The Theorem too (2:59). Bayes Theorem holds.\n")
-    assert entry(run_verify(u), "terms")["details"] == [
-        f"not in the transcript or slides: {term}" for term in ("When Friedmann", "Bayes Theorem", "The Theorem")]
+    assert terms_not_found(run_verify(u)) == ["When Friedmann", "Bayes Theorem", "The Theorem"]
 
 
 def test_what_is_left_of_a_name_is_a_whole_word(tmp_path):
@@ -2194,7 +2202,7 @@ def test_what_is_left_of_a_name_is_a_whole_word(tmp_path):
     append_to_note(u, "\n\nWhen Friedman wrote, it was new. When Keynesian ideas came, he left. But Nash stayed (2:59).\n")
     assert entry(run_verify(u), "terms") == {"name": "terms", "status": "PASS", "details": []}
     append_to_note(u, "\n\nWhen Ito wrote, it was new (2:59).\n")
-    assert entry(run_verify(u), "terms")["details"] == ["not in the transcript or slides: When Ito"]
+    assert terms_not_found(run_verify(u)) == ["When Ito"]
 
 
 # ---- Chinese ordinals, decades and school years ----
@@ -2434,3 +2442,57 @@ def test_the_gate_says_what_quick_and_slides_alone_leave_out():
     assert "at `quick`" in row
     paragraph = next(line for line in gate.splitlines() if line.startswith("**Unknown duration.**"))
     assert "slides alone" in paragraph and len(paragraph) <= 829
+
+
+def terms_of(tmp_path, text, said=""):
+    """The details of ``terms`` for the unit ``ok`` whose note ends with ``text`` and whose lecture ends with ``said``."""
+    u = copy_fixture("ok", tmp_path)
+    assert entry(run_verify(u), "terms")["details"] == []
+    if said:
+        add_segment(u, 170, 178, said)
+    append_to_note(u, f"\n\n{text}\n")
+    return entry(run_verify(u), "terms")["details"]
+
+
+def test_a_term_is_shown_with_the_words_around_it(tmp_path):
+    said = "not in the transcript or slides: "
+    text = ("Every plant of the first cross looked the same, and the second Mendel's Law says that\npairs are split "
+            "again at random when the plant grows (slide 1), as Mendel's Law is no Monte Carlo run.")
+    assert terms_of(tmp_path / "a", text) == [
+        f"""{said}Mendel's Law ("… the same, and the second Mendel's Law says that pairs are split …")""",
+        f"""{said}Monte Carlo ("… 1), as Mendel's Law is no Monte Carlo run.")"""]
+    for n, (words, shown) in enumerate({
+        "Monte Carlo runs": "Monte Carlo runs",  # the whole paragraph
+        "这一段讲的是一个很长很长的例子，它没有任何空格，所以在这里只能从中间切开Monte Carlo方法":
+            "…一个很长很长的例子，它没有任何空格，所以在这里只能从中间切开Monte Carlo方法",
+    }.items()):
+        assert terms_of(tmp_path / str(n), words) == [f'{said}Monte Carlo ("{shown}")']
+
+
+def test_the_words_round_a_term_are_at_most_60_characters(tmp_path):
+    [detail] = terms_of(tmp_path, "abcd " * 30 + "Monte Carlo" + " efgh" * 30)
+    before, after = re.fullmatch(r'.*\("… (.*)Monte Carlo(.*) …"\)', detail).groups()
+    assert 50 <= len(before + after) <= 60 and set((before + after).split()) == {"abcd", "efgh"}
+
+
+@pytest.mark.parametrize("text, terms", [
+    ("The cross gives La F1 and then La F2 seeds.", ["La F1", "La F2"]),
+    ("En el siglo XX y en el XIV la red creció. XX fue largo.", []),
+    ("Siglo XX fue largo, y el siglo fue frío.", []),
+    ("It was World War II, then came the MMX chip and the IIX.", ["World War II", "IIX"]),
+    ("It is Newton's method, and Today's Lecture is here; today's.", []),
+    ("Keynes's General Theory is long.", ["General Theory"]),
+    ("So the second Mendel’s Law holds.", ["Mendel’s Law"]),
+])
+def test_what_is_a_term(tmp_path, text, terms):
+    details = terms_of(tmp_path, text)
+    assert [re.match(r"[^:]*: (.*?) \(\"", d)[1] for d in details] == terms
+
+
+@pytest.mark.parametrize("said", ["mendel's law", "Mendel’s laws", "the Mendel law"])
+def test_a_law_by_its_owner_is_found_however_it_is_written(tmp_path, said):
+    assert terms_of(tmp_path, "So the second Mendel's Law holds.", said) == []
+
+
+def test_a_term_with_a_digit_is_found_in_the_sources(tmp_path):
+    assert terms_of(tmp_path, "The cross gives La F1 seeds.", "we call it la F1") == []

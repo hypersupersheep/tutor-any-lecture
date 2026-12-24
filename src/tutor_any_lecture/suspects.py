@@ -24,6 +24,8 @@ THRESHOLD = 0.8
 INFLECTION_ENDINGS = ("ing", "ed", "es", "s", "e", "d")
 # Word endings cut off to find a plain English derived form of the nearest slide term ("certainly").
 DERIVED_ENDINGS = ("ly", "ally", "able", "ably", "ible", "ibly", "ation", "ating")
+# A slide term of fewer letters is as close to a common word as to a mishearing ("map" for "AP").
+LETTERS_MIN = 3
 # The lengths of a CJK slide term that is compared: a shorter one leaves too little to tell
 # a mishearing from another word, and term_list keeps no run longer than 10.
 CJK_TERM_MIN, CJK_TERM_MAX = 4, 10
@@ -77,13 +79,13 @@ def _is_heard(term: str, heard_stems: set[str]) -> bool:
 
 
 def _best_match(key: str, matchers: list[tuple[str, difflib.SequenceMatcher]]) -> tuple[str, float]:
-    """The slide term closest to ``key`` and its ratio; ties go to the earlier term.
+    """The slide term closest to ``key`` and its ratio, -1 without one; ties go to the earlier term.
 
     Each matcher holds one normalised term as its second sequence. Terms whose quick
     upper bounds are already below the threshold are skipped: they cannot be flagged,
     and a best ratio below the threshold is never reported.
     """
-    best_term, best = matchers[0][0], -1.0
+    best_term, best = "", -1.0
     for term, matcher in matchers:
         matcher.set_seq1(key)
         if matcher.real_quick_ratio() < THRESHOLD or matcher.quick_ratio() < THRESHOLD:
@@ -127,7 +129,7 @@ def flag_suspects(transcript: Transcript, pages: list[Page], lang: str) -> list[
     """Transcript tokens close to, but not found in, the slides (their words, without equations).
 
     Latin path: each run of letters of no CJK script (``cjk_runs``) is a token, compared
-    after ``norm`` with every slide term; a ratio of ``THRESHOLD`` or more is a suspect. A
+    after ``norm`` with every slide term of ``LETTERS_MIN`` letters or more; a ratio of ``THRESHOLD`` or more is a suspect. A
     token whose stems meet the stems of a slide term is a plain inflection of that term
     ("payments" for "payment"), not a suspect. Its nearest term, chosen among all slide terms,
     then decides alone: the token is no suspect when the transcript has that term anywhere, as
@@ -153,7 +155,8 @@ def flag_suspects(transcript: Transcript, pages: list[Page], lang: str) -> list[
         return []
     term_stems = set().union(*(_stems(norm(t)) for t in terms))
     # Token first, term second, as in SequenceMatcher(None, norm(token), norm(term), autojunk=False).
-    matchers = [(t, difflib.SequenceMatcher(None, "", norm(t), autojunk=False)) for t in terms]
+    matchers = [(t, difflib.SequenceMatcher(None, "", norm(t), autojunk=False)) for t in terms
+                if sum(map(str.isalpha, norm(t))) >= LETTERS_MIN]
     page_text = "\n".join(page_words(p) for p in pages)
     slide_text = norm(page_text)
     slide_nfkc = _nfkc(page_text)
