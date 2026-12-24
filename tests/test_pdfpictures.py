@@ -176,8 +176,94 @@ def test_fewer_lines_do_not_make_up_for_more_boxes(tmp_path):
 def test_the_images_of_a_page_count_together(tmp_path):
     halves = page(image(400, 200, 80, 72, 1), image(400, 100, 80, 72, 2), words(T1))
     quarters = page(*(image(160 * k, 0, 160, 360, 3 + k) for k in range(4)))
-    # Four quarters are a picture, but none alone is large enough to hold the words of the page.
-    assert found_in(make_pdf_from_streams(tmp_path, [halves, quarters])) == ([1, 2], [])
+    photographs = page(*(image(160 * k, 0, 160, 300, 7 + k) for k in range(4)), words("Four photographs"))
+    # Four quarters are the page only when it has no word of its own beside them.
+    assert found_in(make_pdf_from_streams(tmp_path, [halves, quarters, photographs])) == ([1, 2, 3], [2])
+
+
+def test_a_scan_in_strips_is_a_scan(tmp_path):
+    strips = [page(*(image(0, 45 * k, 640, 45, 1 + 8 * n + k) for k in range(8))) for n in range(6)]
+    assert found_in(make_pdf_from_streams(tmp_path, strips)) == ([1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6])
+
+
+@pytest.mark.parametrize("strips, extra, listed", [
+    (4, "", [1]), (3, "", []),  # half of the page
+    (8, words("- ."), [1]), (8, words("- 7"), []),  # no letter and no digit
+])
+def test_the_bounds_of_a_scan_in_strips(tmp_path, strips, extra, listed):
+    scanned = page(*(image(0, 45 * k, 640, 45, 1 + k) for k in range(strips)), extra)
+    assert found_in(make_pdf_from_streams(tmp_path, [scanned])) == ([1], listed)
+
+
+# ---- charts in a deck of charts ----
+
+@pytest.mark.parametrize("boxes, expected", [
+    ([0, 12, 12, 0, 12, 12, 12, 0], [2, 3, 5, 6, 7]),
+    ([0, 12, 0, 0, 12, 0, 0, 0], [2, 5]),
+    ([0, 10, 9, 0, 10, 10, 9, 0], [2, 5, 6]),
+    ([12] * 10, []),
+    ([0] * 3 + [12] * 7, [4, 5, 6, 7, 8, 9, 10]),
+    # The price of the rule: where fewer than a quarter of the pages have no chart, a chart is the measure.
+    ([0] * 2 + [12] * 8, []),
+])
+def test_charts_on_most_pages_count(tmp_path, boxes, expected):
+    assert found_in(make_pdf_from_streams(tmp_path, [rects(count) for count in boxes])) == (expected, [])
+
+
+def test_flat_rules_on_most_pages_are_no_charts(tmp_path):
+    ruled = [lines(12) if n in (2, 3, 5, 6, 7) else "" for n in range(1, 9)]
+    assert found_in(make_pdf_from_streams(tmp_path, ruled)) == ([], [])
+
+
+@pytest.mark.parametrize("w, h, expected", [
+    (200, 1.4, []), (200, 1.6, [2, 3, 5, 6, 7]),  # no higher than 1.5 points
+    (1, 1.4, [2, 3, 5, 6, 7]),  # wider than it is high
+])
+def test_what_a_flat_rule_is(tmp_path, w, h, expected):
+    marks = "\n".join(f"{100 + 5 * k} {20 + 10 * k} {w} {h} re f" for k in range(12))
+    pages = [marks if n in (2, 3, 5, 6, 7) else "" for n in range(1, 9)]
+    assert found_in(make_pdf_from_streams(tmp_path, pages)) == (expected, [])
+
+
+def upright(x=100, y=60, length=200):
+    return f"{x} {y} m {x} {y + length} l S"
+
+
+def flat(x=100, y=60, length=300):
+    return f"{x} {y} m {x + length} {y} l S"
+
+
+@pytest.mark.parametrize("streams, expected", [
+    ([page(upright(100 + 20 * k), flat(100 + 20 * k)) for k in range(4)], [1, 2, 3, 4]),
+    ([page(upright(), flat())] * 4, []),
+    ([page(upright(), flat())] * 3 + [""] * 3, [1, 2, 3]),
+    ([page(upright(length=53), flat())] * 2, []),
+    ([page(upright(length=55), flat())] * 2, [1, 2]),
+    ([page(upright(), flat(length=79))] * 2, []),
+    ([page(upright(), flat(length=81))] * 2, [1, 2]),
+    ([upright()] * 2, []),
+    ([page(upright(), flat(300, 300))] * 2, []),
+    (["100 60 300 200 re S"] * 2, []),
+    # A rule of the template, on every page, is no axis on the two pages where a flat line meets it.
+    ([page(upright(), flat())] * 2 + [upright()] * 4, []),
+], ids=["four-places", "template", "three-pages", "short", "just-high-enough", "narrow", "just-wide-enough",
+        "no-flat-line", "apart", "a-box", "template-met-twice"])
+def test_a_drawn_axis_is_a_chart(tmp_path, streams, expected):
+    assert found_in(make_pdf_from_streams(tmp_path, streams)) == (expected, [])
+
+
+@pytest.mark.parametrize("stream, counts", [
+    # They may miss each other by 0.03 of the page's width, 19.2, and by 0.05 of its height, 18.
+    (page(upright(), flat(119)), True), (page(upright(), flat(120)), False),
+    (page(upright(439), flat(120)), True), (page(upright(440), flat(120)), False),
+    (page(upright(), flat(y=43)), True), (page(upright(), flat(y=41)), False),
+    (page(upright(), flat(y=277)), True), (page(upright(), flat(y=279)), False),
+    # Thin is up to 0.005 of the page's longer side, 3.2.
+    (page("100 60 3.1 200 re f", flat()), True), (page("100 60 3.3 200 re f", flat()), False),
+    (page(upright(), "100 60 300 3.1 re f"), True), (page(upright(), "100 60 300 3.3 re f"), False),
+])
+def test_the_bounds_of_a_drawn_axis(tmp_path, stream, counts):
+    assert found_in(make_pdf_from_streams(tmp_path, [stream])) == ([1] if counts else [], [])
 
 
 def unknown(count, first=0o200):
