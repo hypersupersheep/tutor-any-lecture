@@ -76,7 +76,7 @@ A command that finds plan.json, items.json, assignment.json, cards.json or map.j
 
 ## Gate
 
-Run `tutor-any-lecture cite link --unit DIR` first, then `tutor-any-lecture cards export --unit DIR` when "cards" is in plan.outputs and `tutor-any-lecture map mermaid --unit DIR` when "map" is; then `tutor-any-lecture verify --unit DIR`. Fix and rerun until overall is PASS (exit 0); after three verify runs in a row that FAIL with the same details, stop and tell the learner the note did not pass. Report the `report` line exactly as printed, with one plain sentence per WARN left, in the note language. Say `Automated checks passed; reviewed once visually.` only after the visual check in [gate](references/gate.md); never claim a visual review that did not happen. The `measures:` line shows how close the note is to each limit. Check names: [gate](references/gate.md); exit codes: [commands](references/commands.md).
+Run `tutor-any-lecture cite link --unit DIR` first, then `tutor-any-lecture cards export --unit DIR` when "cards" is in plan.outputs and `tutor-any-lecture map mermaid --unit DIR` when "map" is; then `tutor-any-lecture verify --unit DIR`. Fix and rerun until overall is PASS (exit 0); after three verify runs in a row that FAIL with the same details, stop and tell the learner the note did not pass. Report the `report` line exactly as printed, with one plain sentence per WARN left, in the note language. Say `Automated checks passed; reviewed once visually.` only after [the visual check](references/visual-check.md); never claim a visual review that did not happen. The `measures:` line shows how close the note is to each limit. Check names: [gate](references/gate.md); exit codes: [commands](references/commands.md).
 
 ## Pretest, then deliver
 

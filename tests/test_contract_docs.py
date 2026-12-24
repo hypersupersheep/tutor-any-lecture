@@ -325,23 +325,30 @@ NUMBERED_RE = re.compile(r"^(\d+)\. ")
 
 def test_gate_lists_the_eight_visual_points():
     gate = read("references/gate.md")
-    visual = section(gate, "## The visual check")
-    for sub in ("### When", "### How to render", "### The eight points", "### One round"):
-        assert sub in visual.split("\n"), sub
-        section(visual, sub)
-    points = [line for line in section(visual, "### The eight points").split("\n") if NUMBERED_RE.match(line)]
+    visual = read("references/visual-check.md")
+    assert visual.startswith("# The visual check\n")
+    assert h2(visual) == ["How to render", "The eight points", "One round"]
+    points = [line for line in section(visual, "## The eight points").split("\n") if NUMBERED_RE.match(line)]
     assert [int(NUMBERED_RE.match(line).group(1)) for line in points] == list(range(1, 9))
     for line, word in zip(points, VISUAL_POINT_WORDS):
         assert word in line.lower(), (word, line)
-    for s in (
-        "a showcase unit",
-        "only rendering can confirm",
-        "never uploaded",
-        "cannot see the rendered page",
-        "there is no second visual round",
-    ):
+    for s in ("never uploaded", "cannot see the rendered page", "there is no second visual round"):
         assert s in visual, s
-    assert "**Visual check.**" not in gate
+    after = paragraph_starting(gate, "**After a visual check.**")
+    for s in ("[The visual check](visual-check.md)", "a showcase unit", "only rendering can confirm"):
+        assert s in after, s
+    assert "**Visual check.**" not in gate and "The visual check" not in h2(gate)
+    assert "only after [the visual check](references/visual-check.md)" in section(read("SKILL.md"), "## Gate")
+
+
+# About what a shell tool prints before it cuts a file off.
+MAX_DOCUMENT_CHARACTERS = 26_000
+
+
+def test_every_document_can_be_read_in_one_go():
+    lengths = {rel: len(text) for rel, text in skill_documents().items()}
+    assert "references/visual-check.md" in lengths
+    assert {rel: n for rel, n in lengths.items() if n > MAX_DOCUMENT_CHARACTERS} == {}
 
 
 def test_gate_has_the_second_report_line():

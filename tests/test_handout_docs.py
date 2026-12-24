@@ -293,7 +293,7 @@ def test_references_name_the_handout():
     assert missing(["`handout validate`", "`handout render`"], table_row(codes, "1")) == []
     assert "`handout render`" in table_row(codes, "3")
     assert '{"path", "pages", "theme", "warnings"}' in line_starting(commands, "**Commands that write a file**")
-    assert "every page of a handout or review sheet" in sections(gate)["The visual check"]
+    assert "every page of a handout or review sheet" in line_starting(gate, "**After a visual check.**")
 
     markdown = sections(read(REFERENCES / "output-targets" / "markdown.md"))
     for name, writer in (("handout.md", "you"), ("figures/", "you"), ("handout.pdf", "`handout render`")):

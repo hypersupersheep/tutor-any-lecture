@@ -682,7 +682,8 @@ def test_documents_name_the_pictures_of_a_note():
         assert s in table_row(codes, "2"), s
     (writers,) = [line for line in commands.splitlines() if line.startswith("**Commands that write a file**")]
     assert "`slides figure`" in writers
-    points = [line for line in section(gate, "The visual check").splitlines() if re.match(r"\d\. ", line)]
+    visual = read(REFERENCES / "visual-check.md")
+    points = [line for line in section(visual, "The eight points").splitlines() if re.match(r"\d\. ", line)]
     assert len(points) == 8
     assert "every picture shows, sharp enough to read, with its caption below" in points[5]
 

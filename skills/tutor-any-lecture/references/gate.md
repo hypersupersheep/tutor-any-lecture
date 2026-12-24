@@ -10,7 +10,7 @@ Each check is PASS, WARN or FAIL. **Overall is PASS iff no check is FAIL**; warn
 
 Exit 0 on PASS, 1 on FAIL. The exit codes of every command, and what each prints, are in [commands](commands.md).
 
-**After a visual check.** After a visual check (below), and only then, say in chat `Automated checks passed; reviewed once visually.` in place of the printed PASS line. Say it only when you rendered the note and walked the eight points yourself in this session. verify still prints and records its own line; never edit verify.json.
+**After a visual check.** [The visual check](visual-check.md) is only for a showcase unit (one made to be shown to others) and for a problem that a check or the learner reported and only rendering can confirm. After it, and only then, say in chat `Automated checks passed; reviewed once visually.` in place of the printed PASS line. Say it only when you rendered the note and walked the eight points yourself in this session. verify still prints and records its own line; never edit verify.json. For every learner every page of a handout or review sheet is looked at before delivery; that is not this check, and the report line stays the printed one.
 
 **What was measured.** `measures` records, whether the checks passed or not: `minutes`; `minutes_basis`, where they come from: `"lecture"` (a length from outside the transcript), `"transcript"` (the end of the transcript stood in for an unknown duration, or the duration in source.json is itself the transcript's own last time stamp, as for a Panopto unit) or null when `minutes` is null; `length` (`unit`, `total`, `per_min` and its `window`); `time_citations` and `quotes` (`per_min`); `quote_share` or `quote_ratio` (`value` and `max`; the other is null); `h2` (the topics: `count` and `max`); `read_off_pictures`, the numbers of the note that only a cited picture may show. Per-minute values and limits are null when the duration is unknown. `length`'s `total`, `per_min` and `window` are null when the length rules are not applied for the note's language. After its table, verify prints them on one line before the report line, for example `measures: length 48.33 words/min (26-133.3); time citations 1.33/min; quotes 0.33/min; quote share 0.13 (<= 0.25); H2 1 (<= 16)`. With the basis `"transcript"` the line goes on with `; lecture 58.2 min, read off the transcript`, and with numbers read off a picture it ends in `; read off a picture, compare with it: 64%`: the gate cannot read a chart, so compare each of them with the picture yourself before you deliver. Read it on PASS too.
 
@@ -119,34 +119,3 @@ A range links its start only: on YouTube `([13:42](<url>&t=822s)–14:05)`. Link
 5. Stop at PASS. Fix WARNs that point at a real problem; leave the rest and explain them at delivery.
 
 **Honest reporting.** At delivery, give the `report` line exactly as printed (or the visual line above, after a visual check), then one plain sentence per WARN left, in the note language, saying what it means for the learner. For `numbers: in the sources, not in the note: 20 years`, an English note says "The recording mentions 20 years, which the note does not."; a Chinese note says "录音里提到了 20 年，笔记里没有写。". For a stretch of the recording that is left out, an English note says "The note leaves out what was said from 8:20 to 10:21.". Never say the note was reviewed visually, read by a person or checked against the recording when it was not.
-
-## The visual check
-
-### When
-
-Only for a showcase unit (one made to be shown to others), or when a check or the learner reported a problem that only rendering can confirm. Never otherwise.
-
-One look is separate from this check: every page of a handout or review sheet is looked at before delivery, for every learner. That look is not the note's visual review, so the report line stays the printed one.
-
-### How to render
-
-- A markdown note: a Markdown preview that shows GitHub alerts, `<details>` and `$` math. For a showcase unit that is GitHub's own file view; for a learner's unit it is a local preview, and the unit is never uploaded to a site to be rendered.
-- An obsidian note: Obsidian's reading view of the vault copy.
-- Each map file (`overview.mmd`, or `overview-<view>.mmd` for each view): inside a `mermaid` code fence of a scratch note, shown the same way; the scratch note is not delivered.
-
-An agent that cannot see the rendered page does not do the check, and its report line stays the printed one.
-
-### The eight points
-
-1. Callouts render as boxes of their type; no `[!NOTE]` or stray `>` shows as text.
-2. Every `<details>` shows only its summary until opened, opens to its answer, and the text after it is visible.
-3. Every formula renders, numbered equations show their numbers, no raw `\tag` or lone `$` shows, and a `\$` shows as a currency sign.
-4. Every table of contents entry jumps to its section.
-5. Citations read as plain parentheses and, where `cite link` linked the times, one time link per section opens the video at the cited second.
-6. The errata table and any formula table show as tables with a header row, and every picture shows, sharp enough to read, with its caption below.
-7. The prose reads as paragraphs, not walls of bullets or bold; headings are in sentence case; no template traces show (headings in capitals, middle-dot separators, an arrow after a link).
-8. Each map view renders as a diagram, every label reads whole, and no view shows more than 12 nodes.
-
-### One round
-
-Render once, walk the eight points, and fix what they show in one round. Then run `tutor-any-lecture cite link --unit DIR` (when explanation.md changed) and `tutor-any-lecture verify --unit DIR` again, and stop: there is no second visual round.
