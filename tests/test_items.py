@@ -132,6 +132,11 @@ ZH_ITEMS_COPYING = bank(
     practice=[])
 
 
+QUESTION_KEYS = ["id", "concept", "kind", "difficulty", "variant", "prompt"]
+NEXT_NOTE = ("answers and rubrics are left out: after the learner has answered, "
+             "run items get --unit DIR --id ID")
+
+
 def pre_items(items, assignment):
     """Local helper: the pre variant of each assigned concept, in sorted concept-id order."""
     return [items["tracked"][cid][a["pre"]] for cid, a in sorted(assignment["concepts"].items())]
@@ -268,9 +273,55 @@ def test_items_next_prints_phase_items_missing(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["phase"] == "d1" and [i["id"] for i in out["items"]] == ["c1-D"]
     assert out["missing"] == ["c2", "c3", "c4", "c5"]
+    assert list(out) == ["phase", "items", "missing", "note"]
+    assert [list(i) for i in out["items"]] == [QUESTION_KEYS]
+    assert out["note"] == NEXT_NOTE
     assert main(["items", "next", "--unit", str(u), "--phase", "pre"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert [i["concept"] for i in out["items"]] == ["c1", "c2", "c3", "c4", "c5"] and out["missing"] == []
+    assert [list(i) for i in out["items"]] == [QUESTION_KEYS] * 5
+    assert out["note"] == NEXT_NOTE
+
+
+@pytest.mark.parametrize("phase", ["pre", "post", "d1", "d7", "d21"])
+def test_items_next_gives_no_answer_away(tmp_path, capsys, phase):
+    items = {"tracked": {}, "practice": ITEMS["practice"]}
+    for cid in ITEMS["tracked"]:
+        items["tracked"][cid] = {
+            letter: Item(f"{cid}-{letter}", cid, "apply", f"Question {letter} on {cid}?", f"the answer {cid}{letter}",
+                         f"the rubric {cid}{letter}", f"(slide 9{n}, {cid}{letter})", 2, letter)
+            for n, letter in enumerate("ABCDE")
+        }
+    u = unit_with_items(tmp_path, items=items)
+    assert main(["items", "assign", "--unit", str(u)]) == 0
+    capsys.readouterr()
+    assert main(["items", "next", "--unit", str(u), "--phase", phase]) == 0
+    printed = capsys.readouterr().out
+    out = json.loads(printed)
+    assert len(out["items"]) == 5 and out["note"] == NEXT_NOTE
+    for variants in items["tracked"].values():
+        for it in variants.values():
+            assert not any(secret in printed for secret in (it.answer, it.rubric, it.citation))
+    for entry in out["items"]:
+        whole = dataclasses.asdict(find_item(items, entry["id"]))
+        assert entry == {key: whole[key] for key in QUESTION_KEYS}
+        assert main(["items", "get", "--unit", str(u), "--id", entry["id"]]) == 0
+        assert json.loads(capsys.readouterr().out) == whole
+
+
+def test_items_next_without_items_has_no_note(tmp_path, capsys):
+    u = unit_with_items(tmp_path)
+    assert main(["items", "next", "--unit", str(u), "--phase", "d21"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out == {"phase": "d21", "items": [], "missing": ["c1", "c2", "c3", "c4", "c5"]}
+
+
+def test_items_help_says_which_command_shows_answers(capsys):
+    with pytest.raises(SystemExit):
+        main(["items", "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "print the questions to ask in one phase, without their answers" in text
+    assert "print one item by id, with its answer and rubric" in text
 
 
 def test_malformed_assignment_structure_raises_value_error(tmp_path):

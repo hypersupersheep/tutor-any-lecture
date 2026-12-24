@@ -27,7 +27,7 @@ Nothing else is checked. `content_type`, `sections`, each concept's `name`, `typ
 - `note_language`, `lecture_language`: lowercase primary subtags such as "en", "zh", "ja"; never "auto".
 - `duration_s`: the lecture length in seconds, a number, or null when unknown.
 - `outputs`: a list of strings from explanation, pretest, quiz, cards, map, review_sheet, handout. It always holds explanation: the gate reads explanation.md, so `profile set outputs`, the profile loader and every command that reads plan.json reject a list without it.
-- `concepts`: a list of `{"id", "name", "type", "citations"}`. `type` is one of `definition`, `theorem`, `method`, `example`, `pitfall` (the map node types); `citations` are plain strings such as `"(slide 1)"` or `"(13:42)"`. Give every concept its own id, in the map's id style (letters, digits and underscores, starting with a letter), so a concept can also be a map node.
+- `concepts`: a list of `{"id", "name", "type", "citations"}`. `type` is one of `definition`, `theorem`, `method`, `example`, `pitfall` (the map node types; a finding is a `theorem`); `citations` are plain strings such as `"(slide 1)"` or `"(13:42)"`. Give every concept its own id, in the map's id style (letters, digits and underscores, starting with a letter), so a concept can also be a map node.
 - `tracked`: `min(5, len(concepts))` distinct concept ids.
 - `sections`: a list of objects, one per planned H2 section of the note: `{"title": "…", "concepts": [ids], "citations": ["(slide 1)", …]}`.
 
@@ -101,7 +101,7 @@ In-note checks (`tal:check`), extra practice and interleaved items use practice 
 
 1. Write items.json.
 2. Run `tutor-any-lecture items assign --unit DIR`.
-3. Write the pretest section of explanation.md from `tutor-any-lecture items next --unit DIR --phase pre` (its `items`, in the printed order).
+3. Write the pretest section of explanation.md: the prompts from `tutor-any-lecture items next --unit DIR --phase pre` (its `items`, in the printed order), the answers from items.json.
 4. Write the rest of the note with plain time citations, then always run `tutor-any-lecture cite link --unit DIR`, again after every edit (it links them where the video's address allows); then cards.json and map.json for the listed outputs.
 
 ## Item kinds by content_type
@@ -124,12 +124,12 @@ Goal quick: a quiz session asks 5–8 items. items.json still carries A, B and C
 The same protocol for every phase: pre, post, d1, d7, d21 and practice.
 1. Ask one item at a time. The learner answers in their own words.
 2. Before you say whether the answer was right, ask how sure they are: 1 guessing, 2 unsure, 3 sure.
-3. Grade 0, 0.5 or 1 against the rubric, and name the rubric line you applied. Then show the cited answer; never before the attempt.
+3. Run `tutor-any-lecture items get --unit DIR --id ID` now, not earlier: its output holds the answer and the rubric, and the learner may be able to open it. Grade 0, 0.5 or 1 against the rubric, and name the rubric line you applied. Then show the cited answer; never before the attempt.
 4. Log the score and the confidence together: `tutor-any-lecture progress log --unit DIR --item ID --phase P --score S --confidence K [--exposure E] [--date YYYY-MM-DD] [--answer TEXT]` (no `--course`: course and unit come from plan.json). It appends one line to `<workspace>/progress/<course>.jsonl`, with the item's prompt and the concepts its phase holds, and prints that attempt with `path`, the log file. `--answer TEXT` keeps the learner's answer (surrounding spaces dropped); the progress page shows it beside a confident wrong answer. An answer given on another day (a review done late, or logged afterwards) takes that day as `--date`, so gain and retention count the right days; the default is today. An unknown item id exits 2; a date not written YYYY-MM-DD exits 2.
 
 **Each item in its own phase.** A practice item is logged only with `--phase practice`, a D variant only with d1, an E variant only with d21, and an A, B or C variant only in the phase of pre, post and d7 that assignment.json gives its letter. Any other `--phase` exits 1 with `item ID belongs to phase OWN, not GIVEN` and writes nothing. An A, B or C item needs assignment.json: a missing one exits 1 and names the file.
 
-`tutor-any-lecture items next --unit DIR --phase P` prints `{"phase", "items", "missing"}` for P in pre|post|d1|d7|d21 (`practice` is not a phase there). Practice uses items of the `practice` list of items.json only (`tutor-any-lecture items get --unit DIR --id ID` fetches one by id), logged with `--phase practice`; a tracked item is logged only in its own phase.
+`tutor-any-lecture items next --unit DIR --phase P` prints `{"phase", "items", "missing", "note"}` for P in pre|post|d1|d7|d21 (`practice` is not a phase there). Each entry of `items` holds `id`, `concept`, `kind`, `difficulty`, `variant` and `prompt`; the answer, the rubric and the citation are left out, and `note`, there whenever `items` has an entry, says how to get them. Practice uses items of the `practice` list of items.json only (`tutor-any-lecture items get --unit DIR --id ID` fetches one by id), logged with `--phase practice`; a tracked item is logged only in its own phase.
 
 A line of the log that cannot be read (not JSON, a missing key, a value outside its set) is skipped: every command that reads the log prints `warning: <log file>: line N skipped: <reason>` on stderr and carries on. Logs written by earlier versions load as they are.
 
@@ -189,7 +189,7 @@ GUIDs are stable (derived from course, unit and card id), so re-importing cards.
 ## Overview map
 
 map.json is `{"nodes": [{"id", "label", "type", "order"?, "key"?, "citation"?}], "edges": [{"from", "to", "verb"}], "views": [{"id", "nodes"}]?}`.
-- Node types: definition, theorem, method, example, pitfall.
+- Node types: definition, theorem, method, example, pitfall. `theorem` is for a theorem, a law, or a finding that a study has shown; the drawing calls it "theorem or result".
 - A node id uses letters, digits and underscores, starts with a letter, and is not `end`.
 - Every edge names existing nodes and has a verb.
 - `order` numbers the main line in lecture order, each value used once. `key: true` marks the idea the rest of the view depends on, at most one per view.
@@ -197,9 +197,9 @@ map.json is `{"nodes": [{"id", "label", "type", "order"?, "key"?, "citation"?}],
 - A handout needs map.json also when plan.outputs leaves out map.
 - At most 12 nodes per view. A map of more than 12 nodes needs views, and then every node belongs to at least one view.
 
-`tutor-any-lecture map validate --unit DIR` checks it. `tutor-any-lecture map mermaid --unit DIR` writes one Mermaid file per view, `overview-<view>.mmd` (a view id must be usable in a file name), and prints `{"paths": […]}`; a map without views goes whole into `overview.mmd` and prints `{"path"}`. `--view ID` writes only that view, to `overview.mmd`; an unknown view exits 2. Deliver the per-view files of a map with views, never a whole map of more than 12 nodes.
+`tutor-any-lecture map validate --unit DIR` checks it. `tutor-any-lecture map mermaid --unit DIR` writes one Mermaid file per view, `overview-<view>.mmd` (a view id must be usable in a file name, and two view ids must differ in more than letter case), and prints `{"paths": […]}`; a map without views goes whole into `overview.mmd` and prints `{"path"}`. `--view ID` writes only that view, to `overview.mmd`; an unknown view exits 2. Deliver the per-view files of a map with views, never a whole map of more than 12 nodes.
 
-`tutor-any-lecture map render --unit DIR` draws the map as an editable Excalidraw file and a PNG: `map-<view>.excalidraw` and `map-<view>.png` for each view, or `map.excalidraw` and `map.png` for a map without views or with `--view ID`. `--obsidian` writes `.excalidraw.md` files in place of the `.excalidraw` ones, for the Obsidian Excalidraw plugin. An existing drawing or PNG is kept: the command exits 3 and writes nothing unless you add `--force`, which you never do once the learner may have edited it. The main line runs down one column in order, each other node sits beside the main-line node it joins, shape and stroke tell the five kinds apart, a key node is highlighted, and the legend is in Chinese when plan.note_language is zh, otherwise in English.
+`tutor-any-lecture map render --unit DIR` draws the map as an editable Excalidraw file and a PNG: `map-<view>.excalidraw` and `map-<view>.png` for each view, or `map.excalidraw` and `map.png` for a map without views or with `--view ID`. `--obsidian` writes `.excalidraw.md` files in place of the `.excalidraw` ones, for the Obsidian Excalidraw plugin. An existing drawing or PNG is kept: the command exits 3 and writes nothing unless you add `--force`, which you never do once the learner may have edited it. The main line runs down one column in order; what joins a node stands beside it, in the next column; shape and stroke tell the kinds apart; a key node is highlighted; the legend names the kinds that occur, in Chinese when plan.note_language is zh, otherwise in English.
 
 The PNG is drawn by a browser on the learner's computer, found as `tutor-any-lecture doctor` finds it (`CHROME_PATH` first), with the Excalidraw library. The library is downloaded once from pinned addresses, checked by SHA-256 and kept in the configuration folder's `render-assets`, so later renders work offline. Without a browser, or without the library when it cannot be downloaded, the command exits 3, names what is missing and writes nothing; `--no-png` writes the editable file alone and needs neither. A browser that fails to draw ends the command with exit 1, and again nothing is written.
 

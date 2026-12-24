@@ -48,6 +48,11 @@ class Item:
 ITEM_FIELDS = frozenset(f.name for f in dataclasses.fields(Item))
 # Fields the checks, the progress log and the cards use as text.
 STRING_FIELDS = ("id", "concept", "prompt", "answer", "rubric", "citation")
+# What ``items next`` prints of an item: the learner may be able to open the output before answering.
+QUESTION_FIELDS = ("id", "concept", "kind", "difficulty", "variant", "prompt")
+QUESTION_NOTE = (
+    "answers and rubrics are left out: after the learner has answered, run items get --unit DIR --id ID"
+)
 
 
 # ---------------------------------------------------------------- loading
@@ -350,7 +355,10 @@ def assign_unit(unit: Path, force: bool = False) -> dict:
 
 
 def next_for_unit(unit: Path, phase: str) -> dict:
-    """``items next``: the phase's items, and (d1, d21) the tracked concepts lacking that variant."""
+    """``items next``: the phase's questions, and (d1, d21) the tracked concepts lacking that variant.
+
+    A question is an item without its answer, rubric and citation; ``note`` says how to get those.
+    """
     paths = UnitPaths(unit)
     if phase in OPTIONAL_PHASES:
         items = load_items(paths.items)
@@ -366,7 +374,11 @@ def next_for_unit(unit: Path, phase: str) -> dict:
         missing = []
     else:
         raise ValueError(f"unknown phase: {phase!r}")
-    return {"phase": phase, "items": [dataclasses.asdict(i) for i in chosen], "missing": missing}
+    questions = [{field: getattr(it, field) for field in QUESTION_FIELDS} for it in chosen]
+    out = {"phase": phase, "items": questions, "missing": missing}
+    if questions:
+        out["note"] = QUESTION_NOTE
+    return out
 
 
 def get_from_unit(unit: Path, item_id: str) -> Item:

@@ -370,3 +370,22 @@ def test_documents_say_what_the_gate_reads():
     for s in ("is four words", "only for slide numbers"):
         assert s not in writing, s
     assert [rel for rel, text in documents.items() if "per-minute checks become warnings" in text] == []
+
+
+def test_documents_fetch_the_answer_after_the_question():
+    skill = read("SKILL.md")
+    pretest = section(skill, "## Pretest, then deliver")
+    post = section(skill, "## Post quiz")
+    asking = section(read("references/teaching.md"), "## Asking one item")
+    (step,) = [line for line in asking.split("\n") if line.startswith("3. ")]
+    for text, grading in ((pretest, "grade"), (post, "grade"), (step, "Grade")):
+        assert 0 <= text.find("items get") < text.index(grading)
+    assert step.startswith(
+        "3. Run `tutor-any-lecture items get --unit DIR --id ID` now, not earlier: its output holds the answer and "
+        "the rubric, and the learner may be able to open it.")
+    (write,) = [line for line in section(skill, "## Write").split("\n") if line.startswith("2. ")]
+    (order,) = [line for line in section(read("references/teaching.md"), "## Order of work").split("\n")
+                if line.startswith("3. ")]
+    (marker,) = [line for line in read("references/writing.md").split("\n") if line.startswith("- `pretest`:")]
+    for line in (write, order, marker):
+        assert "--phase pre`" in line and "items.json" in line

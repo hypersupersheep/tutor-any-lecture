@@ -865,8 +865,11 @@ def test_documents_describe_map_render():
     assert "excalidraw-concept-map" not in text
     text = read("references", "teaching.md")
     assert '"key"?' in text and "map-<view>.excalidraw" in text and "--force" in text
+    assert "theorem or result" in text and "the kinds that occur" in text
     text = read("references", "gate.md")
     assert "for `map mermaid` or `map render`" in text and "an `order` used twice" in text
+    (row,) = [line for line in text.split("\n") if line.startswith("| `map` |")]
+    assert "letter case" in row
     assert "map-<view>.excalidraw" in read("references", "output-targets", "markdown.md")
     assert "tutor-any-lecture map render --unit DIR --obsidian" in read("references", "output-targets", "obsidian.md")
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")

@@ -66,7 +66,7 @@ Read the transcript, slides, chapters and suspects, then write plan.json in the 
 
 Follow [writing](references/writing.md) (the note contract) and [teaching](references/teaching.md) (items, cards, map; items.json layout). Order of work:
 1. write items.json, then run `tutor-any-lecture items assign --unit DIR`;
-2. write the pretest section of explanation.md from `tutor-any-lecture items next --unit DIR --phase pre`;
+2. write the pretest section of explanation.md: the prompts from `tutor-any-lecture items next --unit DIR --phase pre`, the answers from items.json;
 3. write the rest of the note with plain time citations such as `(13:42)`, then always run `tutor-any-lecture cite link --unit DIR`, again after every edit: it links each time to its second where the video's address allows, and otherwise changes nothing and says why;
 4. write cards.json and map.json for the outputs listed in plan.json.
 
@@ -80,7 +80,7 @@ Run `tutor-any-lecture cite link --unit DIR` first, then `tutor-any-lecture card
 
 ## Pretest, then deliver
 
-After the gate passes, when "quiz" and "pretest" are in plan.outputs, run the pretest in chat before the learner sees the note: the `items` of `tutor-any-lecture items next --unit DIR --phase pre`, one at a time. Ask how sure the learner is before you say whether the answer was right; then grade; then log both with `tutor-any-lecture progress log --unit DIR --item ID --phase pre --score S --confidence K`. Say that a low pretest score is normal. After the last item, tell the learner which sections to read closely ([teaching](references/teaching.md), Pretest).
+After the gate passes, when "quiz" and "pretest" are in plan.outputs, run the pretest in chat before the learner sees the note: the `items` of `tutor-any-lecture items next --unit DIR --phase pre`, one at a time. Ask how sure the learner is before you say whether the answer was right; then fetch the answer and rubric (`items get --unit DIR --id ID`) and grade; then log both with `tutor-any-lecture progress log --unit DIR --item ID --phase pre --score S --confidence K`. Say that a low pretest score is normal. After the last item, tell the learner which sections to read closely ([teaching](references/teaching.md), Pretest).
 
 Map drawing: with "map" in plan.outputs, after the gate run `tutor-any-lecture map render --unit DIR` (add `--obsidian` when output_target is obsidian); per view it writes an editable Excalidraw file and a PNG, and keeps existing ones unless you add `--force`, which you never do once the learner may have edited one. The PNG needs a Chromium-family browser and, the first time, the network. Exit 3 names what is missing: tell the learner, and rerun with `--no-png` for the editable file alone.
 Only then deliver the files: explanation.md, cards.tsv, the map files (`overview-<view>.mmd` for each view, or `overview.mmd`, and the drawings of map render) and, when plan.outputs lists them or the learner asked, the handout and the review sheet (make them first: Optional extras); where they go per `output_target` is in [markdown](references/output-targets/markdown.md) and [obsidian](references/output-targets/obsidian.md). With "quiz" listed, ask the learner to read the note and to tell you when they have.
@@ -88,7 +88,7 @@ Only then deliver the files: explanation.md, cards.tsv, the map files (`overview
 ## Post quiz
 
 When the learner says they have read the note (only with "quiz" in plan.outputs):
-1. run `tutor-any-lecture items next --unit DIR --phase post` and ask its `items` one at a time, with the note closed: confidence first, then grade, then log each with `tutor-any-lecture progress log --unit DIR --item ID --phase post --score S --confidence K`;
+1. run `tutor-any-lecture items next --unit DIR --phase post` and ask its `items` one at a time, with the note closed: confidence first, then fetch the answer and rubric with `items get`, then grade, then log each with `tutor-any-lecture progress log --unit DIR --item ID --phase post --score S --confidence K`;
 2. run `tutor-any-lecture cards add-misses --unit DIR` (when "cards" is in plan.outputs).
 
 Reviews are counted from the day the post quiz is complete, that is, when every item it printed has an attempt. Until then nothing else is due. For an answer given on another day, pass that day to `progress log` as `--date YYYY-MM-DD`; `progress due --date YYYY-MM-DD` shows what is due on a given day.
