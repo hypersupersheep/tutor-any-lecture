@@ -8,14 +8,16 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .. import __version__, ffmpeg
-from ..citations import format_seconds
+from ..citations import format_seconds, plain_address, time_link_platform
 from ..office import docx_lines
 from ..rolling import is_rolling, unroll
-from ..source import SourceInfo, sha256_file, slide_digests
+from ..source import SourceInfo, sha256_file, slide_digests, url_without_tokens
 from ..transcript import (
     AcquireError,
     EmptyTranscript,
@@ -89,6 +91,33 @@ def _late_start_message(start: float, moved: bool) -> str:
     return f"the first line stands at {clock}. If it comes earlier in the recording, {again}"
 
 
+_SCHEME_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+
+
+def video_address(given: str) -> str:
+    """The address of a video as source.json stores it; nothing is fetched.
+
+    Without a scheme it gets ``https://``; a language in a Bilibili address and a token in a
+    capture platform's are left out, as ``acquire url`` does. ValueError when it is not a web
+    address: another scheme, no host, or a port that is none.
+    """
+    # Here, because it loads yt-dlp, which an import without an address does not need.
+    from .url import is_capture_platform
+
+    url = given.strip()
+    if not _SCHEME_RE.match(url):
+        url = f"https://{url}"
+    try:
+        parts = urlsplit(url)
+        parts.port  # read for its check
+    except ValueError:
+        parts = None
+    if parts is None or parts.scheme not in ("http", "https") or not parts.hostname or re.search(r"\s", parts.netloc):
+        raise ValueError(f"not a web address: {given}")
+    url = plain_address(url)
+    return url_without_tokens(url) if is_capture_platform(url, {}) else url
+
+
 def import_transcript(
     file: Path,
     unit: Path,
@@ -97,8 +126,12 @@ def import_transcript(
     media: Path | None = None,
     first_line: float | None = None,
     say: Callable[[str], None] | None = None,
+    url: str | None = None,
 ) -> Health:
     """Import ``file`` into the unit. ``media``, the lecture's recording, gives the duration.
+
+    ``url`` is the address of the video the transcript belongs to: source.json then describes an
+    online video, so the note's times can link to it.
 
     ``first_line`` is where the first line stands in the recording, in seconds: every time moves
     with it. Without it, the times of day of a meeting transcript are counted from the first line,
@@ -112,6 +145,7 @@ def import_transcript(
     # Checked before the media file is probed, and before the input is read.
     if suffix not in _SUFFIXES:
         raise AcquireError(f"{file.name} is not a transcript file: {IMPORT_ACCEPTS}")
+    address = None if url is None else video_address(url)
     if media is not None:
         if duration is not None:
             raise ValueError("give the duration or a media file, not both")
@@ -139,10 +173,10 @@ def import_transcript(
     # An import never claims a language, also when a Whisper JSON file names one.
     paths.transcript.write_text(Transcript(segments, None).to_json(), encoding="utf-8", newline="\n")
     SourceInfo(
-        kind="transcript",
+        kind="transcript" if address is None else "url",
         title=file.stem,
-        url=None,
-        platform=None,
+        url=address,
+        platform=None if address is None else time_link_platform(address),
         duration=duration,
         lecture_language=None,
         acquisition="import",

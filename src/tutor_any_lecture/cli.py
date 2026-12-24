@@ -210,7 +210,7 @@ def _cmd_acquire_import(args) -> int:
     return _run_acquire(
         lambda: import_transcript(
             Path(args.file), Path(args.unit), args.duration, args.force, media=args.media,
-            first_line=args.first_line_at, say=notes.append,
+            first_line=args.first_line_at, say=notes.append, url=args.url,
         ),
         notes=notes,
     )
@@ -880,6 +880,16 @@ def _clock_time(value: str) -> float:
     return clock_seconds(value)
 
 
+def _web_address(value: str) -> str:
+    """argparse type for acquire import --url: the address as source.json stores it."""
+    from .acquire.importer import video_address
+
+    try:
+        return video_address(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
+
+
 def _seconds(value: str) -> float:
     """argparse type for --time: a finite number of seconds from 0."""
     try:
@@ -997,6 +1007,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="the lecture's video or audio file; its length is read from it")
     imp.add_argument("--first-line-at", type=_clock_time, default=None, metavar="M:SS",
                      help="where the transcript's first line stands in the recording, as M:SS; every time moves with it")
+    imp.add_argument("--url", type=_web_address, default=None, metavar="U",
+                     help="the video this transcript belongs to: the note's times then link to it")
     imp.add_argument("--force", action="store_true", help="replace an existing transcript")
     imp.set_defaults(func=_cmd_acquire_import)
     pan = acquire_sub.add_parser("panopto", help="import the JSON that panopto_extract.js returns")

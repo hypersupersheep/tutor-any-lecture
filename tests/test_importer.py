@@ -599,10 +599,77 @@ def test_a_caption_file_that_starts_late_is_named_not_moved(tmp_path, capsys):
 def test_the_import_adapter_says_what_a_late_first_line_means():
     root = Path(__file__).resolve().parents[1] / "skills" / "tutor-any-lecture" / "references"
     adapter = (root / "adapters" / "import.md").read_text(encoding="utf-8")
-    assert "[--duration SEC | --media FILE] [--first-line-at M:SS] [--force]`" in adapter
+    assert "[--duration SEC | --media FILE] [--first-line-at M:SS] [--url U] [--force]`" in adapter
     assert "time of day" in adapter
     assert "whose times stand alone on a line, or after a name without brackets" in adapter
     assert "at which time of the recording it is said" in adapter and "--force --first-line-at M:SS" in adapter
     (keys,) = [line for line in (root / "commands.md").read_text(encoding="utf-8").splitlines()
                if line.startswith("`health` has the keys")]
     assert "`warning`" in keys and "first line" in keys
+
+
+# ---- the video a transcript belongs to: --url (Task 20j) ------------------------
+
+
+def source_of(tmp_path, address):
+    """Local helper: source.json after the import of cues.vtt with ``address``."""
+    unit = tmp_path / "课程 资料" / "第1周"
+    import_transcript(fx("transcripts", "cues.vtt"), unit, None, True, url=address)
+    return json.loads(UnitPaths(unit).source.read_text(encoding="utf-8"))
+
+
+VIEWER = "https://example.hosted.panopto.com/Panopto/Pages/Viewer.aspx"
+
+
+@pytest.mark.parametrize("given, stored, platform", [
+    ("www.bilibili.com/zh-Hans/video/BV1?p=3", "https://www.bilibili.com/video/BV1?p=3", "bilibili"),
+    ("  https://youtu.be/abc?si=x  ", "https://youtu.be/abc?si=x", "youtube"),
+    (f"{VIEWER}?id=abc-123&instance=x&token=SecretWord", f"{VIEWER}?id=abc-123", "panopto"),
+    ("https://www.example.com/v/1", "https://www.example.com/v/1", None),
+    ("http://localhost:8000/v/1", "http://localhost:8000/v/1", None),
+    # A second address inside the first is no scheme.
+    ("www.example.com/v?from=https://x.example/", "https://www.example.com/v?from=https://x.example/", None),
+])
+def test_an_import_knows_its_video(tmp_path, given, stored, platform):
+    s = source_of(tmp_path, given)
+    assert (s["kind"], s["url"], s["platform"]) == ("url", stored, platform)
+    assert s["acquisition"] == "import" and s["title"] == "cues"
+    assert s["lecture_language"] is None and s["inputs_sha256"] == {
+        "cues.vtt": sha256_file(fx("transcripts", "cues.vtt"))}
+
+
+def test_cli_import_takes_the_address(tmp_path, capsys):
+    unit = tmp_path / "unit"
+    command = ["acquire", "import", "--file", str(fx("transcripts", "cues.vtt")), "--unit", str(unit)]
+    assert main([*command, "--url", "www.bilibili.com/zh-Hans/video/BV1?p=3"]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "ok"
+    assert SourceInfo.read(UnitPaths(unit).source).url == "https://www.bilibili.com/video/BV1?p=3"
+
+
+def test_an_import_without_an_address_is_as_before(tmp_path):
+    s = source_of(tmp_path, None)
+    assert (s["kind"], s["url"], s["platform"]) == ("transcript", None, None)
+    assert s["acquisition"] == "import" and s["title"] == "cues"
+
+
+def test_a_wrong_address_writes_nothing(tmp_path):
+    with pytest.raises(ValueError, match="not a web address: ftp://x.example/a"):
+        import_transcript(fx("transcripts", "cues.vtt"), tmp_path / "unit", None, False, url="ftp://x.example/a")
+    assert not (tmp_path / "unit").exists()
+
+
+def test_documents_say_what_the_address_of_an_import_does():
+    root = Path(__file__).resolve().parents[1] / "skills" / "tutor-any-lecture" / "references"
+    adapter = (root / "adapters" / "import.md").read_text(encoding="utf-8")
+    platform = adapter.split("## Platform", 1)[1].split("## URL patterns", 1)[0]
+    assert "[--first-line-at M:SS] [--url U] [--force]`" in platform and "`--url` names the video" in platform
+    patterns = adapter.split("## URL patterns", 1)[1].split("## Where", 1)[0]
+    assert "None" not in patterns and "`--url`" in patterns
+    url_doc = (root / "adapters" / "url.md").read_text(encoding="utf-8")
+    assert "import it with `--url U`, so that the times still open the video" in url_doc
+    assert (
+        "- Bilibili shows many captions only to signed-in viewers. Expect needs_user_file: with the learner's "
+        "agreement the sound is transcribed here (the audio switch), or they save the captions themselves and you "
+        "import the file with --url. Never ask for cookies or a login."
+    ) in url_doc.split("## Known pitfalls", 1)[1]
+    assert "`acquire import --url U`" in (root / "commands.md").read_text(encoding="utf-8")

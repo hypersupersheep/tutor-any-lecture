@@ -2,11 +2,11 @@ Adapter: transcript import. A transcript or caption file the learner already has
 
 ## Platform
 
-Any source that exports timed text: caption files, a speech-to-text tool's output, and the transcript exports of meeting and lecture-capture platforms such as Zoom, Teams and Panopto. Command: `tutor-any-lecture acquire import --file F --unit DIR [--duration SEC | --media FILE] [--first-line-at M:SS] [--force]`; `--media` reads the lecture's length from its video or audio file.
+Any source that exports timed text: caption files, a speech-to-text tool's output, and the transcript exports of meeting and lecture-capture platforms such as Zoom, Teams and Panopto. Command: `tutor-any-lecture acquire import --file F --unit DIR [--duration SEC | --media FILE] [--first-line-at M:SS] [--url U] [--force]`; `--media` reads the lecture's length from its video or audio file. `--url` names the video the transcript belongs to: source.json stores the address, nothing is fetched, and `cite link` then links the note's times to the video on a site with a time form (YouTube, Bilibili, Vimeo, a Panopto viewer).
 
 ## URL patterns
 
-None: a file path. Paths with spaces or non-Latin characters work.
+The transcript is a file path; paths with spaces or non-Latin characters work. `--url` takes the address of the video's page, http or https; without `https://` in front it is added, and a token in a lecture-capture address is not stored. Anything else is a usage error (exit 2).
 
 ## Where transcripts/captions live
 
@@ -25,9 +25,9 @@ Files may be UTF-8 with or without a byte-order mark, with Windows or Unix line 
 
 1. When the recording itself is at hand, pass it as `--media FILE`; otherwise, when the learner already gave the lecture's length, pass it in seconds as `--duration SEC` (not both). If they did not, do not ask for it on the first run. Without it the duration is unknown: the health check cannot measure coverage, and the gate reads the length off the end of the transcript.
 2. If there are slides, run `tutor-any-lecture slides --pdf F --unit DIR` (or `--pptx F` for a PowerPoint deck), before or after the import; the source.json the import writes only gains the deck's digest, and nothing else in it changes.
-3. Run `tutor-any-lecture acquire import --file F --unit DIR`, with the `--media FILE` or `--duration SEC` of step 1 when there is one.
+3. Run `tutor-any-lecture acquire import --file F --unit DIR`, with the `--media FILE` or `--duration SEC` of step 1 when there is one, and with `--url U` when the transcript belongs to a video page whose address you have.
 4. Outcome, one JSON object on stdout:
-   - `{"status": "ok", "health": {…}}`, exit 0: `sources/transcript.json` and `sources/source.json` (`"kind": "transcript"`, `"acquisition": "import"`) are written. A `warning` that begins with "the first line", here or in `unhealthy`, says that the times may not be the recording's: read the learner the first line, ask at which time of the recording it is said, and import again with that time, `--force --first-line-at M:SS`;
+   - `{"status": "ok", "health": {…}}`, exit 0: `sources/transcript.json` and `sources/source.json` (`"kind": "transcript"`, with `--url` `"kind": "url"` and the `url`; `"acquisition": "import"`) are written. A `warning` that begins with "the first line", here or in `unhealthy`, says that the times may not be the recording's: read the learner the first line, ask at which time of the recording it is said, and import again with that time, `--force --first-line-at M:SS`;
    - `{"status": "unhealthy", "health": {…}}`, exit 1: the files are written, but read `status`, show the health numbers (`coverage`, `repetition`, `spots_ok`, `overrun`, `loop`) and tell the learner before planning on that transcript. A transcript that covers only part of the lecture, or ends after the given duration, lands here;
    - `{"status": "error", "message": …}`, exit 1, nothing written: the file does not exist, is not one of these kinds, holds no times that can be read (the message says which exports have them), was not UTF-8, or could not be parsed. Show `message` to the learner and ask for another export;
    - exit 3, one line on stderr: the unit already has `sources/transcript.json`; rerun with `--force` to replace it.

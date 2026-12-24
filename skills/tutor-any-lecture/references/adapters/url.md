@@ -33,7 +33,7 @@ A healthy track is used at once. Rolling repeats in automatic captions are remov
    - other exit-3 cases, one line on stderr and no JSON: the transcript already exists (rerun with `--force` to replace it); speech recognition is needed and not installed (with the learner's agreement, run the installer again with `--with-asr`, Windows `-WithAsr`; see SKILL.md, Step 0); the speech model could not be fetched, before any sound was ([local](local.md), step 4, says what to do); it ran out of time budget (rerun with a larger `--budget-minutes`); or `public_video_audio` is on without a recorded consent (the notice is printed on stderr; see below).
 5. On `needs_user_file`, offer the learner the ways forward the message names (the third only when the switch is off). When the page does not say which language is spoken, the message may name the languages of the captions and `tutor-any-lecture profile set lecture_language CODE` first: ask the learner which one is spoken, set it and rerun. When it says that the captions are shown only to viewers who are signed in, tell the learner so, and never offer to sign in for them. The other ways:
    - provide the video or audio file: use [local](local.md);
-   - provide a transcript or caption file: use [import](import.md);
+   - provide a transcript or caption file: import it with `--url U`, so that the times still open the video (see [import](import.md));
    - enable `public_video_audio` in the profile: show the consent notice through `tutor-any-lecture profile set public_video_audio on` (see [profile](../profile.md)); only after the learner agrees, rerun it with `--i-understand`, then rerun `acquire url`. Never turn it on for them.
 6. With a transcript, run `tutor-any-lecture slides suspects --unit DIR`.
 
@@ -54,6 +54,7 @@ Caption files are always fetched; they are text. Audio is downloaded only then, 
 - An automatic track in another language may be a machine translation; it is never picked when an original exists. When the only tracks are translations, the run behaves as if there were no captions.
 - Automatic captions have no punctuation and mis-hear names: slides and `slides suspects` matter more here.
 - A video that needs a login, age check or membership cannot be read. Do not offer cookies or a login; use the platform's captions, or ask the learner for a file they downloaded themselves. On Coursera, edX and the Chinese course platforms, follow their experimental adapters.
+- Bilibili shows many captions only to signed-in viewers. Expect needs_user_file: with the learner's agreement the sound is transcribed here (the audio switch), or they save the captions themselves and you import the file with --url. Never ask for cookies or a login.
 - Time links follow the platform's own time form (the table in [gate](../gate.md), Time links), and only `cite link` writes them: always run `tutor-any-lecture cite link --unit DIR`. On a site with no time form the times stay plain, and its output says so in `reason`.
 
 ## Verified by (name/date) or "experimental"

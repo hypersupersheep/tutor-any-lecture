@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from tutor_any_lecture.acquire.importer import import_transcript
 from tutor_any_lecture.citations import (
     NO_SLIDES,
     TIME_LINK_FORMS,
@@ -195,6 +196,17 @@ def test_cite_link_links_a_panopto_unit(tmp_path):
     assert link_unit(u) == {"path": str(UnitPaths(u).explanation), "linked": 8}
     note = UnitPaths(u).explanation.read_text(encoding="utf-8")
     assert f"([13:42]({viewer}&start=822))" in note
+
+
+def test_an_imported_transcript_links_its_times(tmp_path):
+    captions = tmp_path / "captions.srt"
+    captions.write_text("1\n00:01:05,000 --> 00:01:09,000\nWelcome back\n", encoding="utf-8", newline="\n")
+    u = tmp_path / "课程 资料" / "第1周"
+    import_transcript(captions, u, None, False, url="https://www.bilibili.com/zh-Hans/video/BV1?p=3")
+    UnitPaths(u).explanation.write_text("She greets them (1:05).\n", encoding="utf-8", newline="\n")
+    assert link_unit(u) == {"path": str(UnitPaths(u).explanation), "linked": 1}
+    note = UnitPaths(u).explanation.read_text(encoding="utf-8")
+    assert note == "She greets them ([1:05](https://www.bilibili.com/video/BV1?p=3&t=65)).\n"
 
 
 # ---- one table of time forms --------------------------------------------------

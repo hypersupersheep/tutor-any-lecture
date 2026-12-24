@@ -416,6 +416,17 @@ def test_first_line_at_moves_the_transcript(tmp_path, capsys, value, start):
     assert [s.start for s in segments] == [start, start + 7]
 
 
+@pytest.mark.parametrize("value", ["file:///x", "ftp://x.example/a", "https://", " ", "", "http://[x", "C:\\a.srt",
+                                   "https://my video/1", "https:///v/1"])
+def test_import_refuses_what_is_no_web_address(tmp_path, capsys, value):
+    with pytest.raises(SystemExit) as e:
+        main([*import_argv(tmp_path), "--url", value])
+    assert e.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err.endswith(f"not a web address: {value}\n")
+    assert not (tmp_path / "unit").exists()
+
+
 def test_import_warns_of_times_of_day(tmp_path, capsys):
     assert main(import_argv(tmp_path)) == 0
     printed = json.loads(capsys.readouterr().out)
