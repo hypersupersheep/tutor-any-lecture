@@ -177,7 +177,7 @@ The full notice is in THIRD_PARTY_NOTICES.md.
 
 **Card text.** Write fronts and backs as plain text. `cards export` converts three things for Anki: `$…$` and `$$…$$` math (into MathJax delimiters; write `\$` for a literal dollar sign), backticked code, and fenced code blocks; line breaks become line breaks. Write no HTML: `<`, `>` and `&` are escaped, so a tag shows as text. Put the source in `citation`, not in the back: the export appends the citation under the back, unless the back already ends with it (trailing punctuation and spaces aside, full-width parentheses counting as ordinary ones).
 
-GUIDs are stable (derived from course, unit and card id), so re-importing cards.tsv updates cards without losing review history: never renumber card ids. cards.json is a top-level list of `{"id", "concept", "front", "back", "citation", "kind"?}`; `kind` is "core" (the default) or "miss", and every value is a string. A card's `concept` must be a concept id of plan.json, or the `concept` check of `cards` fails. `tutor-any-lecture cards export --unit DIR` writes cards.tsv for Anki's import.
+GUIDs are stable (derived from course, unit and card id), so a second import finds the same cards: it keeps their review history and replaces their text and tags ([markdown](output-targets/markdown.md), Delivering). Never renumber card ids. cards.json is a top-level list of `{"id", "concept", "front", "back", "citation", "kind"?}`; `kind` is "core" (the default) or "miss", and every value is a string. A card's `concept` must be a concept id of plan.json, or the `concept` check of `cards` fails. `tutor-any-lecture cards export --unit DIR` writes cards.tsv for Anki's import.
 
 ```json
 [

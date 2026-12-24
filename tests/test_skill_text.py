@@ -535,6 +535,10 @@ def test_delivery_says_what_an_import_into_anki_replaces():
     said = ["Front and Back", "正面", "背面", "due dates and review history", "text and tags",
             "leave existing notes as they are"]
     assert [s for s in said if s not in delivering] == []
+    assert "by its English name" in delivering
+    # An agent that reads only one of these two files is told it, or where it stands.
+    assert "replaces their text and tags" in read(REFERENCES / "teaching.md")
+    assert "`cards.tsv`" in read(REFERENCES / "output-targets" / "obsidian.md")
 
 
 def test_changelog_names_the_review_sheet():

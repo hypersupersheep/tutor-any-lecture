@@ -8,7 +8,7 @@ edX, an online course site whose course videos play in the edX video player. A t
 
 Its public documentation does not list the address of a course or a video. Write them with placeholders:
 - the site: `https://www.edx.org`; a course: `<course>`; one unit with a video: `<id>`;
-- courses on an Open edX site, which has its own guide for learners ([Open edX documentation for learners](https://docs.openedx.org/en/latest/learners/index.html)), live at that site's own address: set the profile's `edx` value to it, and it replaces `https://www.edx.org` above.
+- courses on an Open edX site, which has its own guide for learners ([Open edX Learner's Guide](https://docs.openedx.org/en/latest/learners/index.html)), live at that site's own address: set the profile's `edx` value to it, and it replaces `https://www.edx.org` above.
 
 ## Where transcripts/captions live
 
@@ -47,4 +47,4 @@ Written from public documentation read on 2026-12-22; not yet run on a real lect
 - [Watching Videos on the edX Video Player](https://edx.readthedocs.io/projects/open-edx-learner-guide/en/latest/SFD_video_player.html)
 - [Do edX course videos have transcripts or captions?](https://support.edx.org/hc/en-us/articles/207205917-Do-edX-course-videos-have-transcripts-or-captions)
 - [Manage Video Transcripts](https://docs.openedx.org/en/latest/educators/how-tos/course_development/manage_video_transcripts.html)
-- [Open edX documentation for learners](https://docs.openedx.org/en/latest/learners/index.html)
+- [Open edX Learner's Guide](https://docs.openedx.org/en/latest/learners/index.html)
