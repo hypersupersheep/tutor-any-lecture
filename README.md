@@ -182,7 +182,7 @@ Windows x64; Windows PowerShell 5.1 or PowerShell 7 to run `install.ps1` (`bash 
 
 ### Upgrading
 
-Route C: run `git pull` in the checkout, then the installer again (`bash install.sh --yes`, or on Windows `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Yes`), which rebuilds the command and copies the three skills again. Routes A, B and D: get the skill again, by rerunning `npx skills add hypersupersheep/tutor-any-lecture`, by updating it from Claude Code's `/plugin` menu, or by uploading a new ZIP. Such an update brings a new skill but keeps the old command, so when the skill's Step 0 reports that the command and the skill differ (the `skill_version` check of `tutor-any-lecture doctor --json --skill <skill folder>`), it offers to rerun the skill's installer with `--cli-only` (`-CliOnly` on Windows). Your settings and units are kept.
+Route C: run `git pull` in the checkout, then the installer again (`bash install.sh --yes`, or on Windows `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Yes`), which rebuilds the command and copies the three skills again. Speech recognition stays installed when it was. Routes A, B and D: get the skill again, by rerunning `npx skills add hypersupersheep/tutor-any-lecture`, by updating it from Claude Code's `/plugin` menu, or by uploading a new ZIP. Such an update brings a new skill but keeps the old command, so when the skill's Step 0 reports that the command and the skill differ (the `skill_version` check of `tutor-any-lecture doctor --json --skill <skill folder>`), it offers to rerun the skill's installer with `--cli-only` (`-CliOnly` on Windows). Your settings and units are kept.
 
 ### Removing
 

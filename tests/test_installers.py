@@ -35,6 +35,8 @@ def home(tmp_path):
             folder = tmp_path / "AppData" / sub
             folder.mkdir(parents=True, exist_ok=True)
             env[key] = str(folder)
+    for key in ("UV_TOOL_DIR", "XDG_DATA_HOME"):  # where a real uv would look for its tools
+        env.pop(key, None)
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
     # PowerShell would otherwise write a telemetry id into the home folder it is given.
     env["POWERSHELL_TELEMETRY_OPTOUT"] = "1"
@@ -296,6 +298,9 @@ def left_alone(target):
     return f"skip {target.name} (another skill stands at {target}; rename or remove it, then run this again)"
 
 
+# The first line of a real run that keeps the speech recognition of an earlier install.
+ASR_STAYS = "Speech recognition is installed already, and stays."
+
 REPO_URL = "https://github.com/hypersupersheep/tutor-any-lecture"
 # VERSION as written into a skill copy -> the release tag it installs from (None: the default branch).
 VERSION_CASES = {
@@ -386,6 +391,7 @@ def test_installers_carry_the_real_run_lines():
         text = (ROOT / CANON / name).read_text(encoding="utf-8")
         assert "Installing from the default branch: VERSION " in text, name
         assert "Installing from the default branch: the skill folder has no release id in VERSION." in text, name
+        assert f"'{ASR_STAYS}'" in text or f'"{ASR_STAYS}"' in text, name
 
 
 # ---- install.sh ---------------------------------------------------------------
@@ -1064,7 +1070,7 @@ def test_ps1_plan_asks_doctor_about_this_skill(tmp_path):
 # What stands behind a fake Python: the real one, which says that it is another version. It writes
 # down every call that is no `-c`, and `-m venv` leaves a Python of its own version in the folder.
 FAKE_PYTHON = r"""
-import json, os, shutil, sys
+import json, os, shlex, shutil, subprocess, sys
 
 path, version, log, *argv = sys.argv[1:]
 if argv[0] == "-c":
@@ -1077,11 +1083,24 @@ else:
     if argv[:2] == ["-m", "venv"]:
         if "--clear" in argv:
             shutil.rmtree(argv[-1], ignore_errors=True)
+        if sys.platform == "win32":
+            # install.ps1 goes on with Scripts\python.exe: a real one, whose pip writes its call down.
+            subprocess.run([sys.executable, "-m", "venv", "--without-pip", argv[-1]], check=True)
+            pip = os.path.join(argv[-1], "Lib", "site-packages", "pip")
+            os.makedirs(pip, exist_ok=True)
+            open(os.path.join(pip, "__init__.py"), "w", encoding="utf-8").close()
+            with open(os.path.join(pip, "__main__.py"), "w", encoding="utf-8", newline="\n") as f:
+                f.write(
+                    "import json, sys\n"
+                    f"with open({log!r}, 'a', encoding='utf-8', newline='\\n') as f:\n"
+                    "    f.write(json.dumps(['python.exe', '-m', 'pip', *sys.argv[1:]]) + '\\n')\n"
+                )
+            sys.exit()
         folder = os.path.join(argv[-1], "bin")
         os.makedirs(folder, exist_ok=True)
         for name in ("python", "tutor-any-lecture"):
             with open(path, encoding="utf-8") as f, open(os.path.join(folder, name), "w", encoding="utf-8") as g:
-                g.write(f.read().replace(path, os.path.join(folder, name)))
+                g.write(f.read().replace(shlex.quote(path), shlex.quote(os.path.join(folder, name))))
             os.chmod(os.path.join(folder, name), 0o755)
 """
 
@@ -1104,24 +1123,48 @@ def calls(log):
     return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
 
 
-def only_fakes(tmp_path, *tools):
+def only_fakes(tmp_path, *tools, home_dir="h"):
     """An environment whose PATH holds tmp_path/fakes and the named real tools, and no Python and no uv."""
-    env = home(tmp_path / "h")
-    (tmp_path / "h").mkdir(exist_ok=True)
+    env = home(tmp_path / home_dir)
+    (tmp_path / home_dir).mkdir(exist_ok=True)
     env.pop("UV_PYTHON", None)
     env["PATH"] = str(tmp_path / "fakes") + os.pathsep + str(tool_dir(tmp_path, *tools))
     return env
 
 
-def fake_uv(tmp_path, log):
-    """A uv that writes the arguments of `tool install` down, one on a line, and has an empty command to show."""
-    bin_dir = tmp_path / "uv bin"
+def uv_asked(tmp_path):
+    """The first three words of every call of the fake uv."""
+    log = tmp_path / "uv-asked.log"
+    return [line.strip() for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+
+def fake_uv(tmp_path, log, tools="h/uv tools", code=0):
+    """A uv that writes the arguments of `tool install` down (one on a line; on Windows all on one,
+    as cmd passes them on) and then exits ``code``. `tool dir` names the folder ``tools`` of the
+    test, or fails when that is None, and `tool dir --bin` a folder with an empty command."""
+    bin_dir, asked, answer = tmp_path / "uv bin", tmp_path / "uv-asked.log", tmp_path / "uv-tool-dir.txt"
     fake_tool(bin_dir, "tutor-any-lecture", *exits(0))
+    if tools is None:
+        sh_dir, cmd_dir = "echo 'error: no folder' >&2; exit 1", "echo error: no folder>&2\r\nexit /b 1"
+    else:
+        # From a file, so that cmd's code page has no say in the characters of the path.
+        answer.write_text(f"{tmp_path / tools}\n", encoding="utf-8", newline="\n")
+        sh_dir, cmd_dir = f"printf '%s\\n' {shlex.quote(str(tmp_path / tools))}", f'type "{answer}"\r\nexit /b 0'
     fake_tool(
         tmp_path / "fakes",
         "uv",
-        f"if [ \"$2\" = dir ]; then echo '{bin_dir}'; else printf '%s\\n' \"$@\" >'{log}'; fi",
-        "exit /b 1",
+        f"echo \"$1 $2 $3\" >>'{asked}'\n"
+        'case "$2 $3" in\n'
+        f"'dir --bin') echo '{bin_dir}' ;;\n"
+        f"'dir ') {sh_dir} ;;\n"
+        f"*) printf '%s\\n' \"$@\" >'{log}'; exit {code} ;;\n"
+        "esac",
+        f'>>"{asked}" echo %1 %2 %3\r\n'
+        'if not "%~2"=="dir" goto install\r\n'
+        'if "%~3"=="--bin" goto bin\r\n'
+        f"{cmd_dir}\r\n"
+        f":bin\r\necho {bin_dir}\r\nexit /b 0\r\n"
+        f':install\r\n>>"{log}" echo %*\r\nexit /b {code}',
     )
 
 
@@ -1139,14 +1182,14 @@ def uv_plan(out):
 
 
 COMPUTERS = {
-    "linux": (("Linux", "x86_64"), ">=3.11,<3.15"),
+    "linux": (("Linux", "x86_64"), ">=3.11, <3.15"),
     "apple-silicon-26": (("Darwin", "arm64", "26.1"), None),
     "apple-silicon-14": (("Darwin", "arm64", "14.0"), None),
-    "apple-silicon-13": (("Darwin", "arm64", "13.7"), ">=3.11,<3.14"),
-    "intel": (("Darwin", "x86_64", "26.1"), ">=3.11,<3.14"),
-    "sw_vers-fails": (("Darwin", "arm64", ""), ">=3.11,<3.14"),
-    "uname-m-fails": (("Darwin", "", "26.1"), ">=3.11,<3.14"),
-    "uname-fails": (("",), ">=3.11,<3.14"),
+    "apple-silicon-13": (("Darwin", "arm64", "13.7"), ">=3.11, <3.14"),
+    "intel": (("Darwin", "x86_64", "26.1"), ">=3.11, <3.14"),
+    "sw_vers-fails": (("Darwin", "arm64", ""), ">=3.11, <3.14"),
+    "uname-m-fails": (("Darwin", "", "26.1"), ">=3.11, <3.14"),
+    "uname-fails": (("",), ">=3.11, <3.14"),
 }
 
 
@@ -1187,7 +1230,7 @@ def test_sh_uv_python_wins(tmp_path):
 def test_sh_an_empty_uv_python_chooses_nothing(tmp_path):
     fake_computer(tmp_path, "Linux", "x86_64")
     plan, args = sh_uv_install(tmp_path, "--with-asr", UV_PYTHON="")
-    assert '--python ">=3.11,<3.15"' in plan and args[4:6] == ["--python", ">=3.11,<3.15"]
+    assert '--python ">=3.11, <3.15"' in plan and args[4:6] == ["--python", ">=3.11, <3.15"]
 
 
 @needs_bash
@@ -1293,9 +1336,166 @@ def test_sh_an_environment_on_another_python_is_made_anew(tmp_path, old, clear):
     assert made == [["python3.13", "-m", "venv", *flag, str(venv)]]
 
 
+# ---- an update keeps speech recognition, install.sh ----------------------------------
+
+# Where the earlier install is, and how the update installs.
+UPDATES = [("uv", "uv"), ("own", "uv"), ("own", "python")]
+UPDATE_IDS = ["uv-to-uv", "own-to-uv", "own-to-python"]
+SH_ASR_KEPT = "PLAN: --with-asr on (speech recognition is installed already, and stays)"
+SH_ASR_ON = "PLAN: --with-asr on (speech recognition is installed)"
+SH_ASR_OFF = "PLAN: --with-asr off (no speech recognition; add it for audio or video without captions)"
+
+
+def sh_earlier(tmp_path, where, *packages, home_dir="h"):
+    """An earlier install with these packages, in the folder of the fake uv or in the tool's own
+    environment. It holds no Python."""
+    folder = tmp_path / home_dir / ("uv tools/tutor-any-lecture" if where == "uv" else ".tutor-any-lecture/venv")
+    for package in ("tutor_any_lecture", *packages):
+        put(folder / "lib" / "python3.12" / "site-packages" / package / "__init__.py", b"")
+    return folder
+
+
+def sh_update(tmp_path, now, *args, home_dir="h"):
+    """The lines of a dry run and of the real run after it, and what the fake uv or pip gets there.
+    On this computer 3.15 is too new for speech recognition, and `python3` is one."""
+    fake_computer(tmp_path, "Linux", "x86_64")
+    env = only_fakes(tmp_path, "dirname", "mkdir", home_dir=home_dir)
+    uv_log, log = tmp_path / "uv.log", tmp_path / "python.log"
+    if now == "uv":
+        fake_uv(tmp_path, uv_log, tools=f"{home_dir}/uv tools")
+    else:
+        fake_python(tmp_path / "fakes", "python3", "3.15", log)
+        fake_python(tmp_path / "fakes", "python", "3.13", log)
+    before = snapshot(tmp_path / home_dir)
+    plan = run_rc([*canonical_sh(), *args], env)
+    assert plan.returncode == 0 and plan.stderr == "", plan.stderr
+    # The dry run changes nothing, and asks uv for its folder at the most.
+    assert snapshot(tmp_path / home_dir) == before and not uv_log.exists() and calls(log) == []
+    assert set(uv_asked(tmp_path)) <= {"tool dir"}
+    real = run_rc([a for a in canonical_sh() if a != "--dry-run"] + ["--yes", "--cli-only", *args], env)
+    assert real.returncode == 0, real.stderr
+    if now == "uv":
+        got = uv_log.read_text(encoding="utf-8").splitlines()
+    else:
+        (made,) = [c for c in calls(log) if c[1:3] == ["-m", "venv"]]
+        (pip,) = [c for c in calls(log) if c[1:3] == ["-m", "pip"]]
+        got = [made[0], *pip[3:]]
+    return plan.stdout.splitlines(), real.stdout.splitlines(), got
+
+
+def sh_asr_spec():
+    return "tutor-any-lecture[asr] @ file://" + quote(str(ROOT.resolve()))
+
+
+def assert_sh_keeps_asr(plan, real, got, now, venv):
+    spec = sh_asr_spec()
+    assert plan[0] == SH_ASR_KEPT and real[0] == ASR_STAYS and real.count(ASR_STAYS) == 1
+    assert not any(line.startswith("PLAN: ") for line in real)
+    if now == "uv":
+        assert f'PLAN: uv tool install --force --reinstall --python ">=3.11, <3.15" "{spec}"' in plan
+        assert got == ["tool", "install", "--force", "--reinstall", "--python", ">=3.11, <3.15", spec]
+    else:
+        assert f"PLAN: python -m venv --clear {venv}" in plan
+        assert f'PLAN: {venv}/bin/python -m pip install --upgrade --force-reinstall "{spec}"' in plan
+        # Not python3, which comes first and is too new.
+        assert got == ["python", "install", "--upgrade", "--force-reinstall", spec]
+
+
+@needs_bash
+@pytest.mark.parametrize("package", ["mlx_whisper", "faster_whisper"])
+@pytest.mark.parametrize("where, now", UPDATES, ids=UPDATE_IDS)
+def test_sh_an_update_keeps_speech_recognition(tmp_path, where, now, package):
+    folder = sh_earlier(tmp_path, where, package)
+    assert_sh_keeps_asr(*sh_update(tmp_path, now), now, folder)
+
+
+@needs_bash
+@pytest.mark.parametrize("where, now", UPDATES, ids=UPDATE_IDS)
+def test_sh_an_update_adds_no_speech_recognition(tmp_path, where, now):
+    folder = sh_earlier(tmp_path, where)
+    plan, real, got = sh_update(tmp_path, now)
+    assert plan[0] == SH_ASR_OFF and ASR_STAYS not in real
+    if now == "uv":
+        assert f'PLAN: uv tool install --force --reinstall "{ROOT.resolve()}"' in plan
+        assert got == ["tool", "install", "--force", "--reinstall", str(ROOT.resolve())]
+    else:
+        assert f'PLAN: {folder}/bin/python -m pip install --upgrade --force-reinstall "{ROOT.resolve()}"' in plan
+        assert got == ["python3", "install", "--upgrade", "--force-reinstall", str(ROOT.resolve())]
+
+
+@needs_bash
+def test_sh_an_environment_whose_python_is_gone_keeps_speech_recognition(tmp_path):
+    venv = sh_earlier(tmp_path, "own", "faster_whisper")
+    (venv / "bin").mkdir()
+    (venv / "bin" / "python").symlink_to(tmp_path / "no" / "python3.12")
+    assert_sh_keeps_asr(*sh_update(tmp_path, "python"), "python", venv)
+
+
+@needs_bash
+@pytest.mark.parametrize("where, now", UPDATES, ids=UPDATE_IDS)
+def test_sh_an_update_in_a_home_with_brackets(tmp_path, where, now):
+    folder = sh_earlier(tmp_path, where, "faster_whisper", home_dir="a [b] 学 习")
+    assert_sh_keeps_asr(*sh_update(tmp_path, now, home_dir="a [b] 学 习"), now, folder)
+
+
+@needs_bash
+@pytest.mark.parametrize("tools", [None, "no such folder"], ids=["exits-1", "missing-folder"])
+def test_sh_uv_that_names_no_folder(tmp_path, tools):
+    fake_uv(tmp_path, tmp_path / "uv.log", tools=tools)
+    proc = run_rc(canonical_sh(), only_fakes(tmp_path, "dirname", "uname"))
+    assert proc.returncode == 0 and proc.stderr == "", proc.stderr
+    assert proc.stdout.splitlines()[0] == SH_ASR_OFF
+    assert uv_plan(proc.stdout) == f'PLAN: uv tool install --force --reinstall "{ROOT.resolve()}"'
+    assert uv_asked(tmp_path) == ["tool dir"]
+
+
+@needs_bash
+@pytest.mark.parametrize("where, now", UPDATES, ids=UPDATE_IDS)
+def test_sh_with_asr_says_nothing_new_in_an_update(tmp_path, where, now):
+    sh_earlier(tmp_path, where, "faster_whisper")
+    plan, real, got = sh_update(tmp_path, now, "--with-asr")
+    assert [line for line in plan if "speech recognition" in line.lower()] == [SH_ASR_ON]
+    assert ASR_STAYS not in real and got[-1] == sh_asr_spec()
+
+
+@needs_bash
+def test_sh_speech_recognition_stays_is_the_first_line(tmp_path):
+    # Before the line about the default branch, which a skill copy of a development version prints.
+    skill = copied_skill(tmp_path)
+    write_version(skill, "2.0.0-dev.0")
+    sh_earlier(tmp_path, "uv", "faster_whisper")
+    fake_git(tmp_path / "fakes", tmp_path / "git.log", 0)
+    fake_uv(tmp_path, tmp_path / "uv.log")
+    script = str(skill / "scripts" / "install.sh")
+    env = only_fakes(tmp_path, "dirname", "mkdir", "uname")
+    proc = run_rc([shutil.which("bash"), script, "--yes", "--cli-only"], env)
+    assert proc.returncode == 0, proc.stderr
+    first, second = proc.stdout.splitlines()[:2]
+    assert first == ASR_STAYS and second.startswith("Installing from the default branch: ")
+
+
 # ---- which Python, install.ps1 -----------------------------------------------------
 
-PS_UV_FUNCTIONS = ["Exit-Installer", "Say", "Fail", "Invoke-Native", "Get-AsrTooNew", "Get-UvRange", "Install-Cli"]
+PS_UV_FUNCTIONS = [
+    "Exit-Installer", "Say", "Fail", "Invoke-Native", "Get-UvFolder", "Get-AsrTooNew", "Get-UvRange", "Install-Cli",
+]
+
+
+def ps_install_step(tmp_path, with_asr, uv=""):
+    """A script that runs install.ps1's own install step with uv; ``uv`` is source that defines one."""
+    driver = tmp_path / "driver.ps1"
+    driver.write_text(
+        "\ufeff"
+        "$ErrorActionPreference = 'Stop'\n"
+        "$script:SavedOut = $null\n$script:SavedOutputEncoding = $null\n$script:Cli = ''\n"
+        f"$Method = 'uv'\n$InstallSpec = 'a spec'\n$WithAsr = ${'true' if with_asr else 'false'}\n"
+        + shell_functions("install.ps1", r"^function %s\b.*?^\}$", PS_UV_FUNCTIONS)
+        + uv
+        + "Install-Cli 'run'\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    return driver
 
 
 def ps_uv_install(tmp_path, *args, **variables):
@@ -1308,21 +1508,14 @@ def ps_uv_install(tmp_path, *args, **variables):
     env["PATH"] = str(tmp_path / "fakes")
     plan = run_rc(canonical_ps("-DryRun", *args), env)
     assert plan.returncode == 0, plan.stderr
-    driver = tmp_path / "driver.ps1"
-    driver.write_text(
-        "\ufeff"
-        "$ErrorActionPreference = 'Stop'\n"
-        "$script:SavedOut = $null\n$script:SavedOutputEncoding = $null\n$script:Cli = ''\n"
-        f"$Method = 'uv'\n$InstallSpec = 'a spec'\n$WithAsr = ${'true' if '-WithAsr' in args else 'false'}\n"
-        + shell_functions("install.ps1", r"^function %s\b.*?^\}$", PS_UV_FUNCTIONS)
-        + "function uv {\n"
+    driver = ps_install_step(
+        tmp_path,
+        "-WithAsr" in args,
+        "function uv {\n"
         "    $global:LASTEXITCODE = 0\n"
         "    if ($args[1] -eq 'dir') { return 'bin' }\n"
         "    foreach ($a in $args) { [Console]::Out.WriteLine([string]$a) }\n"
-        "}\n"
-        "Install-Cli 'run'\n",
-        encoding="utf-8",
-        newline="\n",
+        "}\n",
     )
     real = run_rc(ps(script=driver), env)
     assert real.returncode == 0, real.stderr
@@ -1332,9 +1525,9 @@ def ps_uv_install(tmp_path, *args, **variables):
 @needs_ps
 def test_ps1_with_asr_chooses_a_python(tmp_path):
     plan, args = ps_uv_install(tmp_path, "-WithAsr")
-    start = 'PLAN: uv tool install --force --reinstall --python ">=3.11,<3.15" "tutor-any-lecture[asr] @ file:///'
+    start = 'PLAN: uv tool install --force --reinstall --python ">=3.11, <3.15" "tutor-any-lecture[asr] @ file:///'
     assert plan.startswith(start)
-    assert args == ["tool", "install", "--force", "--reinstall", "--python", ">=3.11,<3.15", "a spec"]
+    assert args == ["tool", "install", "--force", "--reinstall", "--python", ">=3.11, <3.15", "a spec"]
 
 
 @needs_ps
@@ -1349,6 +1542,19 @@ def test_ps1_without_asr_uv_chooses(tmp_path):
     plan, args = ps_uv_install(tmp_path)
     assert "--python" not in plan
     assert args == ["tool", "install", "--force", "--reinstall", "a spec"]
+
+
+@needs_ps
+@pytest.mark.skipif(sys.platform != "win32", reason="cmd reads < and > in the arguments of a .cmd file")
+def test_ps1_the_range_reaches_a_uv_cmd(tmp_path):
+    log, work = tmp_path / "uv.log", tmp_path / "work"
+    fake_uv(tmp_path, log)
+    work.mkdir()
+    proc = run_rc(ps(script=ps_install_step(tmp_path, True)), ps_env(tmp_path), cwd=work)
+    assert proc.returncode == 0, proc.stderr
+    (line,) = log.read_text(encoding="utf-8").splitlines()
+    assert '--python ">=3.11, <3.15"' in line
+    assert snapshot(work) == []
 
 
 def fake_py(tmp_path, *versions):
@@ -1377,8 +1583,8 @@ def flags_asked(asked):
     return [flag for flag, _ in itertools.groupby(flags)]
 
 
-def ps_env(tmp_path):
-    env = home(tmp_path / "h")
+def ps_env(tmp_path, home_dir="h"):
+    env = home(tmp_path / home_dir)
     env.pop("UV_PYTHON", None)
     env["PATH"] = str(tmp_path / "fakes")
     return env
@@ -1453,6 +1659,127 @@ def test_ps1_a_broken_environment_is_made_anew(tmp_path, python):
     proc = run_rc(canonical_ps("-DryRun"), env)
     assert proc.returncode == 0, proc.stderr
     assert f"PLAN: python -m venv --clear {venv}" in proc.stdout.splitlines()
+
+
+@needs_ps
+@pytest.mark.skipif(sys.platform != "win32", reason="the environment's path is a Windows path")
+def test_ps1_a_sound_environment_is_not_cleared(tmp_path):
+    fake_py(tmp_path, f"{sys.version_info[0]}.{sys.version_info[1]}")
+    env = ps_env(tmp_path)
+    venv = Path(env["LOCALAPPDATA"]) / "tutor-any-lecture" / "venv"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
+    proc = run_rc(canonical_ps("-DryRun"), env)
+    assert proc.returncode == 0, proc.stderr
+    assert f"PLAN: python -m venv {venv}" in proc.stdout.splitlines()
+
+
+# ---- an update keeps speech recognition, install.ps1 ---------------------------------
+
+PS_ASR_KEPT = "PLAN: -WithAsr on (speech recognition is installed already, and stays)"
+PS_ASR_ON = "PLAN: -WithAsr on (speech recognition is installed)"
+PS_ASR_OFF = "PLAN: -WithAsr off (no speech recognition; add it for audio or video without captions)"
+
+
+def ps_earlier(tmp_path, where, *packages, home_dir="h"):
+    """As sh_earlier, with the folders of an environment on Windows."""
+    env = home(tmp_path / home_dir)
+    local = Path(env.get("LOCALAPPDATA") or tmp_path / home_dir / "AppData" / "Local")
+    uv_folder = tmp_path / home_dir / "uv tools" / "tutor-any-lecture"
+    folder = uv_folder if where == "uv" else local / "tutor-any-lecture" / "venv"
+    for package in ("tutor_any_lecture", *packages):
+        put(folder / "Lib" / "site-packages" / package / "__init__.py", b"")
+
+
+def ps_plan(tmp_path, now, *args, home_dir="h"):
+    """The lines of a dry run. `py` knows Python 3.15 alone, which is too new for speech recognition;
+    `python`, the last one that is tried, is 3.13. The fake uv fails after it has written its call down."""
+    if now == "uv":
+        fake_uv(tmp_path, tmp_path / "uv.log", tools=f"{home_dir}/uv tools", code=1)
+    else:
+        fake_py(tmp_path, "3.15")
+        fake_python(tmp_path / "fakes", "python", "3.13", tmp_path / "python.log")
+    env = ps_env(tmp_path, home_dir)
+    (tmp_path / home_dir).mkdir(exist_ok=True)
+    before = snapshot(tmp_path / home_dir)
+    proc = run_rc(canonical_ps("-DryRun", *args), env)
+    assert proc.returncode == 0, proc.stderr
+    assert new_paths(tmp_path / home_dir, before) == []
+    assert not (tmp_path / "uv.log").exists() and calls(tmp_path / "python.log") == []
+    assert set(uv_asked(tmp_path)) <= {"tool dir"}
+    return proc.stdout.splitlines()
+
+
+def assert_ps_plans_asr(plan, now, first):
+    assert [line for line in plan if "speech recognition" in line] == [first] == plan[:1]
+    if now == "uv":
+        start = 'PLAN: uv tool install --force --reinstall --python ">=3.11, <3.15" "tutor-any-lecture[asr] @ file:///'
+        assert uv_plan("\n".join(plan)).startswith(start)
+    else:
+        assert any(line.startswith("PLAN: python -m venv --clear ") for line in plan)
+        assert any('-m pip install --upgrade --force-reinstall "tutor-any-lecture[asr] @ file:///' in ln for ln in plan)
+
+
+@needs_ps
+@pytest.mark.parametrize("package", ["mlx_whisper", "faster_whisper"])
+@pytest.mark.parametrize("where, now", UPDATES, ids=UPDATE_IDS)
+def test_ps1_an_update_keeps_speech_recognition(tmp_path, where, now, package):
+    ps_earlier(tmp_path, where, package)
+    assert_ps_plans_asr(ps_plan(tmp_path, now), now, PS_ASR_KEPT)
+    if now == "python" and sys.platform != "win32":
+        return  # the environment's Python stands behind a Windows path
+    # The real run ends in exit 1: the fake uv fails, and the fake pip installs no command.
+    proc = run_rc(canonical_ps("-Yes", "-CliOnly"), ps_env(tmp_path))
+    assert proc.returncode == 1
+    assert proc.stdout.splitlines()[0] == ASR_STAYS and "PLAN: " not in proc.stdout
+    if now == "uv":
+        got = (tmp_path / "uv.log").read_text(encoding="utf-8")
+        assert ">=3.11, <3.15" in got and "tutor-any-lecture[asr] @ file:///" in got
+    else:
+        made, pip = calls(tmp_path / "python.log")
+        # Not py -3, which comes first and is too new.
+        assert made[:4] == ["python.cmd", "-m", "venv", "--clear"]
+        assert pip[:-1] == ["python.exe", "-m", "pip", "install", "--upgrade", "--force-reinstall"]
+        assert pip[-1].startswith("tutor-any-lecture[asr] @ file:///")
+
+
+@needs_ps
+@pytest.mark.parametrize("where, now", UPDATES, ids=UPDATE_IDS)
+def test_ps1_an_update_adds_no_speech_recognition(tmp_path, where, now):
+    ps_earlier(tmp_path, where)
+    plan = ps_plan(tmp_path, now)
+    assert plan[0] == PS_ASR_OFF
+    assert not any("[asr]" in line or "--python" in line for line in plan)
+
+
+@needs_ps
+def test_ps1_an_environment_whose_python_is_gone_keeps_speech_recognition(tmp_path):
+    ps_earlier(tmp_path, "own", "faster_whisper")  # it holds no Scripts folder
+    assert_ps_plans_asr(ps_plan(tmp_path, "python"), "python", PS_ASR_KEPT)
+
+
+@needs_ps
+@pytest.mark.parametrize("where, now", UPDATES, ids=UPDATE_IDS)
+def test_ps1_an_update_in_a_home_with_brackets(tmp_path, where, now):
+    ps_earlier(tmp_path, where, "faster_whisper", home_dir="a [b] 学 习")
+    assert_ps_plans_asr(ps_plan(tmp_path, now, home_dir="a [b] 学 习"), now, PS_ASR_KEPT)
+
+
+@needs_ps
+@pytest.mark.parametrize("tools", [None, "no such folder"], ids=["exits-1", "missing-folder"])
+def test_ps1_uv_that_names_no_folder(tmp_path, tools):
+    fake_uv(tmp_path, tmp_path / "uv.log", tools=tools)
+    proc = run_rc(canonical_ps("-DryRun"), ps_env(tmp_path))
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.splitlines()[0] == PS_ASR_OFF
+    assert "[asr]" not in uv_plan(proc.stdout) and "--python" not in uv_plan(proc.stdout)
+    assert uv_asked(tmp_path) == ["tool dir"]
+
+
+@needs_ps
+@pytest.mark.parametrize("where, now", UPDATES, ids=UPDATE_IDS)
+def test_ps1_with_asr_says_nothing_new_in_an_update(tmp_path, where, now):
+    ps_earlier(tmp_path, where, "faster_whisper")
+    assert_ps_plans_asr(ps_plan(tmp_path, now, "-WithAsr"), now, PS_ASR_ON)
 
 
 # ---- packaging ------------------------------------------------------------------

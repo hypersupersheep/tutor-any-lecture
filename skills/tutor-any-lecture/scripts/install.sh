@@ -29,7 +29,8 @@ A skill of the same name that is not from this project is left alone and named.
   --dry-run         print the plan as PLAN: lines and change nothing
   --yes             never ask for confirmation
   --with-asr        also install speech recognition (the package's asr extra),
-                    needed only for audio or video without captions
+                    needed only for audio or video without captions; once it is
+                    installed, an update keeps it without this option
   --cli-only        install the command and record its path, but copy no skill
                     folder (cannot be combined with --agents)
   --agents LIST     comma-separated list of claude, codex, agents, any letter case
@@ -216,6 +217,42 @@ case "$FROM" in
     ;;
 esac
 
+# ---- an earlier install ----------------------------------------------------
+# An update keeps speech recognition: where an earlier install has it, everything goes
+# on as if --with-asr had been given. ASR_STAYS is 1 then.
+VENV="$HOME/.tutor-any-lecture/venv"
+
+# holds_asr ENVIRONMENT: true when speech recognition is installed there. It looks for
+# the folders and starts no Python: the environment's own may be gone.
+holds_asr() {
+  local folder
+  for folder in "$1"/lib/python*/site-packages/mlx_whisper "$1"/lib/python*/site-packages/faster_whisper; do
+    if [ -d "$folder" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# asr_is_installed looks in the tool's own environment and, when uv is found, in the
+# tool's folder below "uv tool dir", whichever of the two is used now.
+asr_is_installed() {
+  local tools
+  if holds_asr "$VENV"; then
+    return 0
+  fi
+  find_tool uv >/dev/null || return 1
+  tools="$(uv tool dir 2>/dev/null)" || return 1
+  [ -n "$tools" ] || return 1
+  holds_asr "$tools/tutor-any-lecture"
+}
+
+ASR_STAYS=0
+if [ "$WITH_ASR" -eq 0 ] && asr_is_installed; then
+  ASR_STAYS=1
+  WITH_ASR=1
+fi
+
 # file_url PATH prints the file:// URL of an absolute path, every byte outside
 # A-Z a-z 0-9 / . _ ~ - percent-encoded (spaces and CJK names included).
 file_url() {
@@ -290,8 +327,11 @@ fi
 # asr_too_new prints the first Python that is too new for speech recognition on this
 # computer, or nothing when none is: a package it needs (onnxruntime on Windows and
 # Linux) has no ready-made files for that version yet. For 3.11 to 3.13 every computer
-# has them. Looked up on 2026-12-24; to look again, with X the version and FILE a file
-# that holds the line faster-whisper (mlx-whisper for Apple Silicon):
+# has them.
+# Macs: the last onnxruntime for Intel (1.23) and the last mlx for macOS before 14 (0.29)
+# have files up to Python 3.13.
+# Looked up on 2026-12-24; to look again, with X the version and FILE a file that holds
+# the line faster-whisper (mlx-whisper for Apple Silicon):
 #   uv pip compile --only-binary :all: --python-version X --python-platform windows FILE
 # When uname or sw_vers fails, the answer is the lower number.
 asr_too_new() {
@@ -320,10 +360,10 @@ fi
 
 # The Pythons uv may take: it uses an installed one that fits, and else fetches the
 # newest that fits. Empty when any will do, and when UV_PYTHON is set: somebody has
-# chosen.
+# chosen. The blank is for install.ps1, which writes the range the same way: it says why.
 UV_RANGE=""
 if [ -n "$ASR_TOO_NEW" ] && [ -z "${UV_PYTHON:-}" ]; then
-  UV_RANGE=">=3.11,<$ASR_TOO_NEW"
+  UV_RANGE=">=3.11, <$ASR_TOO_NEW"
 fi
 
 # ---- install method --------------------------------------------------------
@@ -402,7 +442,6 @@ check_release_tag
 # ---- paths (joined from the environment, never resolved) -------------------
 CFG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tutor-any-lecture"
 CLI_PATH_FILE="$CFG_DIR/cli-path"
-VENV="$HOME/.tutor-any-lecture/venv"
 VENV_PY="$VENV/bin/python"
 VENV_CLI="$VENV/bin/tutor-any-lecture"
 CLI=""
@@ -422,8 +461,15 @@ fi
 # The dry run, the confirmation prompt and the real run all go through these
 # functions, so the printed plan and the real run cannot drift apart.
 
+# The real run's first line when speech recognition stays; the plan says it below.
+asr_note() {
+  if [ "$ASR_STAYS" -eq 1 ]; then
+    say "Speech recognition is installed already, and stays."
+  fi
+}
+
 # Where a skill copy installs from when that is the default branch: the plan's
-# first line, and the real run's first line.
+# first line, and the real run's next line.
 source_note() {
   case "$SOURCE_KIND" in
     dev)
@@ -445,7 +491,9 @@ source_note() {
 
 # The two optional flags, as the plan's next lines.
 plan_options() {
-  if [ "$WITH_ASR" -eq 1 ]; then
+  if [ "$ASR_STAYS" -eq 1 ]; then
+    say "PLAN: --with-asr on (speech recognition is installed already, and stays)"
+  elif [ "$WITH_ASR" -eq 1 ]; then
     say "PLAN: --with-asr on (speech recognition is installed)"
   else
     say "PLAN: --with-asr off (no speech recognition; add it for audio or video without captions)"
@@ -608,7 +656,8 @@ selftest_command() {
 }
 
 # Step 8: the last line, so the command can be reached even when it is not on PATH.
-# The dry run never runs uv, so the plan names uv's bin folder in words.
+# The dry run asks uv for its tool folder at the most, so the plan names uv's bin folder
+# in words.
 print_selftest_command() {
   if [ "$1" = "plan" ]; then
     if [ "$METHOD" = "uv" ]; then
@@ -654,6 +703,7 @@ if [ "$YES" -eq 0 ] && [ -t 0 ]; then
 fi
 
 # ---- real run --------------------------------------------------------------
+asr_note
 source_note run
 install_cli run
 write_cli_path run

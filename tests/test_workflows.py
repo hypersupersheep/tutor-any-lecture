@@ -91,7 +91,7 @@ def test_every_workflow_starts_read_only():
 def test_ci_tries_the_lowest_and_the_newest_python():
     test = job("ci.yml", "test")
     assert_three_systems(test)
-    # Strings: 3.10 without quotes would be read as 3.1.
+    # Strings: 3.20 without quotation marks would be read as 3.2.
     assert test["strategy"]["matrix"]["python"] == ["3.11", "3.15"]
     (setup,) = [s for s in test["steps"] if s.get("uses") == "actions/setup-python@v5"]
     assert setup["with"]["python-version"] == "${{ matrix.python }}"

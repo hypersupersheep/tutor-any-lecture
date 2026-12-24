@@ -182,7 +182,7 @@ x64 的 Windows;用 Windows PowerShell 5.1 或 PowerShell 7 运行 `install.ps1`
 
 ### 升级
 
-方式三:在克隆下来的文件夹里运行 `git pull`,再运行一次安装脚本(`bash install.sh --yes`,Windows 上是 `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Yes`),它会重新构建命令、重新复制三个 skill。方式一、二、四:重新获取 skill,也就是再运行一次 `npx skills add hypersupersheep/tutor-any-lecture`、在 Claude Code 的 `/plugin` 菜单里更新,或者上传新的 ZIP。这样更新只换了 skill,命令还是旧的;所以 skill 的第 0 步发现命令和 skill 版本不一致时(`tutor-any-lecture doctor --json --skill <skill folder>` 的 `skill_version` 检查),会提出带 `--cli-only`(Windows 上是 `-CliOnly`)重新运行 skill 自带的安装脚本。你的设置和单元都会保留。
+方式三:在克隆下来的文件夹里运行 `git pull`,再运行一次安装脚本(`bash install.sh --yes`,Windows 上是 `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Yes`),它会重新构建命令、重新复制三个 skill。已经装好的语音识别会保留。方式一、二、四:重新获取 skill,也就是再运行一次 `npx skills add hypersupersheep/tutor-any-lecture`、在 Claude Code 的 `/plugin` 菜单里更新,或者上传新的 ZIP。这样更新只换了 skill,命令还是旧的;所以 skill 的第 0 步发现命令和 skill 版本不一致时(`tutor-any-lecture doctor --json --skill <skill folder>` 的 `skill_version` 检查),会提出带 `--cli-only`(Windows 上是 `-CliOnly`)重新运行 skill 自带的安装脚本。你的设置和单元都会保留。
 
 ### 卸载
 

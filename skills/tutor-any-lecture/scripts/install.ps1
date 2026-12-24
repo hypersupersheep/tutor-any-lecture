@@ -14,7 +14,8 @@
 #   -DryRun          print the plan as PLAN: lines and change nothing
 #   -Yes             never ask for confirmation
 #   -WithAsr         also install speech recognition (the package's asr extra),
-#                    needed only for audio or video without captions
+#                    needed only for audio or video without captions; once it is
+#                    installed, an update keeps it without this option
 #   -CliOnly         install the command and record its path, but copy no skill
 #                    folder (cannot be combined with -Agents)
 #   -Agents LIST     comma-separated list of claude, codex, agents, any letter case
@@ -179,6 +180,75 @@ if ($From -like 'git+*') {
     $GitExe = $gitCommand.Path
 }
 
+if ([string]::IsNullOrEmpty($env:USERPROFILE)) {
+    Fail 'install.ps1: USERPROFILE is not set.' 1
+}
+$HomeDir = $env:USERPROFILE
+
+# ---- an earlier install ----------------------------------------------------
+# An update keeps speech recognition: where an earlier install has it, everything goes
+# on as if -WithAsr had been given. $AsrStays is true then.
+$LocalAppData = $env:LOCALAPPDATA
+if ([string]::IsNullOrEmpty($LocalAppData)) {
+    $LocalAppData = $HomeDir + '\AppData\Local'
+}
+$Venv = $LocalAppData + '\tutor-any-lecture\venv'
+
+# The folder that uv answers to 'tool dir' or 'tool dir --bin'; '' when uv fails or
+# names none. uv prints UTF-8; read it as UTF-8 so a non-ASCII user folder survives.
+# $LASTEXITCODE holds uv's exit code afterwards.
+function Get-UvFolder([string[]]$Arguments) {
+    $ErrorActionPreference = 'Continue'
+    $saved = [Console]::OutputEncoding
+    try {
+        try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
+        $answer = & uv @Arguments 2>$null
+    } catch {
+        return ''
+    } finally {
+        try { [Console]::OutputEncoding = $saved } catch { }
+    }
+    if ($LASTEXITCODE -ne 0) {
+        return ''
+    }
+    return ([string](@($answer) | Select-Object -Last 1)).Trim()
+}
+
+# True when speech recognition is installed in an environment. It looks for the folders
+# and starts no Python: the environment's own may be gone.
+function Test-HoldsAsr([string]$Environment) {
+    foreach ($package in @('mlx_whisper', 'faster_whisper')) {
+        try {
+            if (Test-Path -LiteralPath ($Environment + '\Lib\site-packages\' + $package) -PathType Container) {
+                return $true
+            }
+        } catch { }
+    }
+    return $false
+}
+
+# Looks in the tool's own environment and, when uv is found, in the tool's folder below
+# 'uv tool dir', whichever of the two is used now.
+function Test-AsrIsInstalled {
+    if (Test-HoldsAsr $Venv) {
+        return $true
+    }
+    if (-not (Get-Command 'uv' -CommandType Application -ErrorAction SilentlyContinue)) {
+        return $false
+    }
+    $tools = Get-UvFolder @('tool', 'dir')
+    if ($tools -eq '') {
+        return $false
+    }
+    return (Test-HoldsAsr ($tools + '\tutor-any-lecture'))
+}
+
+$AsrStays = $false
+if ((-not $WithAsr) -and (Test-AsrIsInstalled)) {
+    $AsrStays = $true
+    $WithAsr = $true
+}
+
 # The file:// URL of an absolute path (C:\..., \\server\share\... or /...), each
 # segment percent-encoded as UTF-8 so spaces and CJK names survive.
 function ConvertTo-FileUrl([string]$Path) {
@@ -209,11 +279,6 @@ if ($WithAsr) {
     }
     $InstallSpec = 'tutor-any-lecture[asr] @ ' + $SourceUrl
 }
-
-if ([string]::IsNullOrEmpty($env:USERPROFILE)) {
-    Fail 'install.ps1: USERPROFILE is not set.' 1
-}
-$HomeDir = $env:USERPROFILE
 
 # ---- agents ----------------------------------------------------------------
 # -Agents is a string array; each element is split on ',' so that both
@@ -256,10 +321,11 @@ function Get-AsrTooNew {
 
 # The Pythons uv may take: it uses an installed one that fits, and else fetches the
 # newest that fits. Empty when any will do, and when UV_PYTHON is set: somebody has
-# chosen.
+# chosen. The blank after the comma makes PowerShell put the range in quotation marks:
+# where uv is a .cmd or .bat file, cmd would read a bare > or < as a redirection.
 function Get-UvRange {
     if ($WithAsr -and [string]::IsNullOrEmpty($env:UV_PYTHON)) {
-        return ('>=3.11,<' + (Get-AsrTooNew))
+        return ('>=3.11, <' + (Get-AsrTooNew))
     }
     return ''
 }
@@ -407,13 +473,8 @@ $AppData = $env:APPDATA
 if ([string]::IsNullOrEmpty($AppData)) {
     $AppData = $HomeDir + '\AppData\Roaming'
 }
-$LocalAppData = $env:LOCALAPPDATA
-if ([string]::IsNullOrEmpty($LocalAppData)) {
-    $LocalAppData = $HomeDir + '\AppData\Local'
-}
 $CfgDir = $AppData + '\tutor-any-lecture'
 $CliPathFile = $CfgDir + '\cli-path'
-$Venv = $LocalAppData + '\tutor-any-lecture\venv'
 $VenvPy = $Venv + '\Scripts\python.exe'
 $VenvCli = $Venv + '\Scripts\tutor-any-lecture.exe'
 $script:Cli = ''
@@ -434,8 +495,15 @@ $VenvArgs += $Venv
 # The dry run, the confirmation prompt and the real run all go through these
 # functions, so the printed plan and the real run cannot drift apart.
 
+# The real run's first line when speech recognition stays; the plan says it below.
+function Show-AsrNote {
+    if ($AsrStays) {
+        Say 'Speech recognition is installed already, and stays.'
+    }
+}
+
 # Where a skill copy installs from when that is the default branch: the plan's
-# first line, and the real run's first line.
+# first line, and the real run's next line.
 function Show-SourceNote([string]$Mode) {
     if ($SourceKind -eq 'dev') {
         if ($Mode -eq 'plan') {
@@ -454,7 +522,9 @@ function Show-SourceNote([string]$Mode) {
 
 # The two optional flags, as the plan's next lines.
 function Show-Options {
-    if ($WithAsr) {
+    if ($AsrStays) {
+        Say 'PLAN: -WithAsr on (speech recognition is installed already, and stays)'
+    } elseif ($WithAsr) {
         Say 'PLAN: -WithAsr on (speech recognition is installed)'
     } else {
         Say 'PLAN: -WithAsr off (no speech recognition; add it for audio or video without captions)'
@@ -482,20 +552,10 @@ function Install-Cli([string]$Mode) {
             return
         }
         Invoke-Native "'$shown $InstallSpec'" 'uv' ($uvArgs + @($InstallSpec))
-        $ErrorActionPreference = 'Continue'
-        # uv prints UTF-8; read it as UTF-8 so a non-ASCII user folder survives.
-        $saved = [Console]::OutputEncoding
-        try {
-            try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
-            $binOut = & uv tool dir --bin
-            $code = $LASTEXITCODE
-        } finally {
-            try { [Console]::OutputEncoding = $saved } catch { }
+        $binDir = Get-UvFolder @('tool', 'dir', '--bin')
+        if ($binDir -eq '') {
+            Fail "install.ps1: 'uv tool dir --bin' failed (exit code $LASTEXITCODE)." 1
         }
-        if ($code -ne 0) {
-            Fail "install.ps1: 'uv tool dir --bin' failed (exit code $code)." 1
-        }
-        $binDir = ([string](@($binOut) | Select-Object -Last 1)).Trim()
         $script:Cli = $binDir + '\tutor-any-lecture.exe'
     } else {
         if ($Mode -eq 'plan') {
@@ -695,7 +755,8 @@ function Get-SelftestCommand([string]$CliPath) {
 }
 
 # Step 8: the last line, so the command can be reached even when it is not on PATH.
-# The dry run never runs uv, so the plan names uv's bin folder in words.
+# The dry run asks uv for its tool folder at the most, so the plan names uv's bin folder
+# in words.
 function Show-SelftestCommand([string]$Mode) {
     if ($Mode -eq 'plan') {
         if ($Method -eq 'uv') {
@@ -741,6 +802,7 @@ if ((-not $Yes) -and (-not [Console]::IsInputRedirected)) {
 }
 
 # ---- real run --------------------------------------------------------------
+Show-AsrNote
 Show-SourceNote 'run'
 Install-Cli 'run'
 Write-CliPath 'run'
