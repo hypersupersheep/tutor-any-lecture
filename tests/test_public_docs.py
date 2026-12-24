@@ -307,6 +307,38 @@ def test_install_routes_in_spec_order(path):
     assert h3s(section(path, "Install")) == INSTALL_ROUTES[path]
 
 
+ASR_PYTHONS = {
+    README: (
+        "With uv the installer picks a Python that fits it; "
+        "without uv, use Python 3.11, 3.12 or 3.13, which fit on every computer."
+    ),
+    README_ZH: (
+        "有 uv 时,安装程序会挑一个合适的 Python;没有 uv 时,请用 Python 3.11、3.12 或 3.13,在哪种电脑上都合适。"
+    ),
+}
+ASR_ADD_ON = {README: "Speech recognition is an add-on", README_ZH: "语音识别是附加组件"}
+
+
+def test_readmes_say_which_python_speech_recognition_needs():
+    scripts = ROOT / "skills" / "tutor-any-lecture" / "scripts"
+    too_new = []
+    for name, pattern in [
+        ("install.sh", r"^asr_too_new\(\) \{\n.*?^\}$"),
+        ("install.ps1", r"^function Get-AsrTooNew \{\n.*?^\}$"),
+    ]:
+        function = re.search(pattern, read(scripts / name), re.M | re.S)
+        assert function, name
+        found = re.findall(r"[\"']3\.(\d+)[\"']", function.group())
+        assert found, name
+        too_new += map(int, found)
+    for path in READMES:
+        (paragraph,) = [ln for ln in read(path).splitlines() if ln.startswith(ASR_ADD_ON[path])]
+        assert ASR_PYTHONS[path] in paragraph
+        named = [int(minor) for minor in re.findall(r"3\.(\d+)", ASR_PYTHONS[path])]
+        assert named == [11, 12, 13]
+        assert max(named) < min(too_new)
+
+
 @pytest.mark.parametrize("path", READMES, ids=lambda p: p.name)
 def test_readme_quick_start_runs_selftest(path):
     assert "tutor-any-lecture selftest" in section(path, "Quick start")

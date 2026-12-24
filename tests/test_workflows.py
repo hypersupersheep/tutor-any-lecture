@@ -88,6 +88,19 @@ def test_every_workflow_starts_read_only():
     assert writing == [("release.yml", "publish")]
 
 
+def test_ci_tries_the_lowest_and_the_newest_python():
+    test = job("ci.yml", "test")
+    assert_three_systems(test)
+    # Strings: 3.10 without quotes would be read as 3.1.
+    assert test["strategy"]["matrix"]["python"] == ["3.11", "3.15"]
+    (setup,) = [s for s in test["steps"] if s.get("uses") == "actions/setup-python@v5"]
+    assert setup["with"]["python-version"] == "${{ matrix.python }}"
+    # The other jobs stay on one Python.
+    others = [j for name, j in workflow("ci.yml")["jobs"].items() if name != "test"]
+    versions = [s["with"]["python-version"] for j in others for s in j["steps"] if "python-version" in s.get("with", {})]
+    assert versions and set(versions) == {"3.12"}
+
+
 def test_ci_installs_without_uv_on_every_system():
     no_uv = job("ci.yml", "install-no-uv")
     assert_three_systems(no_uv)
@@ -214,7 +227,21 @@ def test_weekly_builds_installs_transcribes_and_checks():
     assert asr["steps"][check].get("if") == "${{ !cancelled() }}"
 
 
+def test_weekly_asr_installs_as_on_a_computer_without_python():
+    steps = job("weekly.yml", "asr")["steps"]
+    # The runner's own Pythons, 3.12 among them, are out of sight for uv in the installs, and only there.
+    managed = [s["run"] for s in steps if s.get("env") == {"UV_PYTHON_PREFERENCE": "only-managed"}]
+    assert len(managed) == 2 and ASR_POSIX in managed[0] and ASR_WINDOWS in managed[1]
+    assert not [s for s in steps if "env" in s and s["run"] not in managed]
+
+
 def test_weekly_installs_from_a_skill_folder_alone():
+    # On a push the lone folder would install GitHub's default branch, not the pushed commit.
+    jobs = workflow("weekly.yml")["jobs"]
+    assert {name: j.get("if") for name, j in jobs.items()} == {
+        "asr": None,
+        "skill-only-install": "github.event_name != 'push'",
+    }
     skill_only = job("weekly.yml", "skill-only-install")
     assert_three_systems(skill_only)
     assert uses(skill_only)[:2] == ["actions/checkout@v4", "actions/setup-python@v5"]

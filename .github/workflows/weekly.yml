@@ -61,13 +61,19 @@ jobs:
         run: |
           python tools/synthetic_lecture.py build --out (Join-Path $env:RUNNER_TEMP 'synthetic')
           exit $LASTEXITCODE
+      # uv leaves the runner's own Pythons aside in the two installs, so it takes the Python
+      # that a computer without one gets.
       - name: Install with speech recognition (POSIX)
         if: runner.os != 'Windows'
         shell: bash
+        env:
+          UV_PYTHON_PREFERENCE: only-managed
         run: bash install.sh --yes --with-asr --from . --cli-only
       - name: Install with speech recognition (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          UV_PYTHON_PREFERENCE: only-managed
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Yes -WithAsr -From . -CliOnly
           exit $LASTEXITCODE
@@ -94,6 +100,9 @@ jobs:
         run: python tools/synthetic_lecture.py check --unit "$RUNNER_TEMP/unit"
 
   skill-only-install:
+    # On a push the installer in the lone folder takes the command from GitHub's default branch,
+    # not from the pushed commit, so the job would say nothing about it.
+    if: github.event_name != 'push'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

@@ -83,7 +83,7 @@ npx skills add hypersupersheep/tutor-any-lecture
 
 有 uv 时,安装脚本用 `uv tool install`;没有时,它在 `~/.tutor-any-lecture/venv`(Windows 上是 `%LOCALAPPDATA%\tutor-any-lecture\venv`)建一个独立的环境。它不往系统 Python 里装任何东西,也不会下载脚本来执行。装好以后,它把命令的完整路径记在 `cli-path` 文件里,把三个 skill(`tutor-any-lecture`、`handwritten-notes-pdf` 和 `excalidraw-concept-map`)复制给找到的 agent(`~/.claude`、`~/.codex`、`~/.agents`),对自己所在的 skill 文件夹运行 `tutor-any-lecture doctor --json --skill <skill folder>`,最后一行打印运行 selftest 的命令。同名但不是本项目的 skill 会原样保留,并在输出里点名。退出码:0 表示就绪,1 表示失败或被取消,2 表示参数有误,3 表示需要你处理(它会打印该怎么做)。加上 `--dry-run`(`-DryRun`)可以只看计划,不做任何改动;加上 `--cli-only`(`-CliOnly`)只装命令,不复制这些 skill。
 
-语音识别是附加组件,只有没有字幕的音频或视频才需要。它的下载很大(几百 MB,Apple Silicon 上更大),所以安装脚本默认不装,要装就加 `--with-asr`(`-WithAsr`);以后再带上它重新运行安装脚本也可以。字幕、转写稿和课件不需要它。
+语音识别是附加组件,只有没有字幕的音频或视频才需要。它的下载很大(几百 MB,Apple Silicon 上更大),所以安装脚本默认不装,要装就加 `--with-asr`(`-WithAsr`);以后再带上它重新运行安装脚本也可以。有 uv 时,安装程序会挑一个合适的 Python;没有 uv 时,请用 Python 3.11、3.12 或 3.13,在哪种电脑上都合适。字幕、转写稿和课件不需要它。
 
 ### 方式四:Claude 网页版上传
 
