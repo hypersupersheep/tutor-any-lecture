@@ -871,7 +871,7 @@ def test_a_title_of_a_map_page_that_is_too_long(measured):
     text, m = with_map("a", map_of({"a": "Set"}, []))
     found = measured(text.replace("@map", f"@map | {words(80)}"), m)
     [(line, detail)] = found.problems
-    assert line == 3 and detail.startswith("the page title takes ")
+    assert line == 3 and detail.startswith(f'the page title "{words(80)}" takes ')
     assert [page["title"] for page in found.pages] == [words(80), "A page"]
 
 
@@ -1033,3 +1033,46 @@ def test_a_missing_katex_is_one_line(measured, real_browser):
     with pytest.raises(handout_render.RenderFailed) as caught:
         measured(TOP + "::: definition Set\n$x$ and $y$\n:::\n")
     assert str(caught.value) == "handout render: the page reported an error: KaTeX did not load"
+
+
+# ---- Task 20n: messages that say which line, and by how much ----
+
+@pytest.mark.parametrize("title, on_map, room, more", [
+    ("word " * 24 + "end", False, 60, ""),
+    ("word " * 40 + "end", True, 90, ""),
+    ("复利与贴现" * 12, False, 60, "; a Chinese, Japanese or Korean character counts as two"),
+])
+def test_a_title_of_two_lines_is_named_with_its_room(measured, title, on_map, room, more):
+    if on_map:
+        text, m = with_map("a", map_of({"a": "Set"}, []))
+        found, line = measured(text.replace("@map", f"@map | {title}"), m), 3
+    else:
+        found, line = measured(TOP.replace("A page", title) + definitions(1)), 4
+    [(at, text)] = [(at, text) for at, text in found.problems if text.startswith("the page title ")]
+    assert at == line
+    assert re.fullmatch(re.escape(f'the page title "{title}" takes ') + r"\d+"
+                        + re.escape(f" lines; about {room} characters fit on one{more}"), text)
+
+
+WIDE = "A rather long statement on convergence in the mean of a bounded sequence of sums"
+
+
+def test_a_map_that_is_too_wide_says_which_lines_make_it_so(measured, tmp_path):
+    (tmp_path / "wide.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="42mm" height="5mm" '
+                                       'viewBox="0 0 42 5"><path d="M0 0h42"/></svg>', encoding="utf-8")
+    m = map_of({"lab": WIDE, "det": "D", "top": "T", "fig": "F", "short": "S"}, [])
+    m["nodes"][2]["type"] = "example"
+    text = (f"@label Lecture 1\n# Growth (slides 1-9)\n@map\nlab det top fig short\ndet: {WIDE}\nfig: ![](wide.svg)\n\n"
+            f"## A page (slides 1-9)\n{definitions(1, ' {#lab #det #fig #short}')}"
+            "::: example Sums of a bounded sequence | Three sums {#top}\nA question.\n---\nAn answer.\n:::\n")
+    m["edges"] = [{"from": a, "to": b, "verb": "is the reason behind"}
+                  for a, b in (("lab", "det"), ("det", "top"), ("top", "fig"), ("fig", "short"))]
+    [text] = [text for _, text in measured(text, m).problems if " mm too wide: " in text]
+    found = re.fullmatch(
+        r"the map is ([\d.]+) mm too wide: its columns are as wide as lab \([\d.]+ mm, its label\), "
+        r"det \([\d.]+ mm, its detail\), top \([\d.]+ mm, its top line \"Example of Sums of a bounded sequence\"\), "
+        r"fig \([\d.]+ mm, its figure\), short \([\d.]+ mm, its (?:top line \"Definition\"|label)\) and the gaps between them "
+        r"hold .*; shorten these by about (\d+) characters in all, or use fewer columns", text)
+    assert found, text
+    over, characters = float(found[1]), int(found[2])
+    assert over / 1.6 <= characters <= over / 1.15 + 1

@@ -15,6 +15,7 @@
   const say = (t) => { document.getElementById("status").textContent = String(t).replace(/\s+/g, " "); };
   const CFG = JSON.parse(document.getElementById("handout-config").textContent);
   const report = { problems: [], warnings: [], maps: [], pages: [] };
+  const charMm = { title: 2.95, "top line": 1.15, other: 1.6 };   // how wide a character is; measured in both themes, a title's at its widest
   const lineOf = (el) => { const h = el && el.closest ? el.closest("[data-line]") : null; return h ? +h.dataset.line : 0; };
   const seen = new Set();
   const problem = (line, text, list) => { const k = line + "|" + text; if (!seen.has(k)) { seen.add(k); (list || report.problems).push({ line, text }); } };
@@ -40,6 +41,7 @@
   Object.keys(G).forEach((k) => { if (typeof G[k] === "number") G[k] *= MM; });
   const HEAD = { main: [2.9 * MM, 1.25 * MM], other: [2.2 * MM, 0.85 * MM] }; // arrow head: length, half width
   const NRM = { R: [1, 0], L: [-1, 0], T: [0, -1], B: [0, 1] };
+  const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff01-\uff60]/;   // the characters of CJK, as wide as two others
   const sum = (a) => a.reduce((s, x) => s + x, 0);
 
   // ---------- geometry ----------
@@ -91,8 +93,10 @@
 
   if (!window.katex) { say("error: KaTeX did not load"); return; }
   try {
-    // KaTeX leaves the text of a formula more than once: a title is reported as it was before
+    // KaTeX leaves the text of a formula more than once: a title and a node's top line are reported as they were before
     const titles = new Map([...document.querySelectorAll("h1")].map((h1) => [h1, h1.textContent]));
+    const topLines = new Map([...document.querySelectorAll(".node .kick")].map((k) => [k,
+      [...k.querySelectorAll(".ty, .of")].map((part) => part.textContent.trim()).join(" ")]));
 
     // ---------- 1. formulas ----------
     const macros = {
@@ -153,19 +157,31 @@
       root.style.setProperty("--node-max", (G.nodeMax[ncol] || G.nodeMax[5]) + "mm");
       root.style.setProperty("--rel-max", G.relMax / MM + "mm");
       const N = {}, list = [];
+      const pushed = (p) => p.classList.contains("kick") || p.classList.contains("sub");   // two pieces at the two ends of a line
+      const pieces = (p) => sum([...p.children].map((k) => k.getBoundingClientRect().width)) + (p.children.length > 1 ? 4 * MM : 0);
       const snug = (el, parts) => {     // a box whose text wrapped is as wide as its limit: shrink it to its ink
         const c = content(el), right = Math.max(...parts.map((p) => {
           if (p.classList.contains("nfig")) return p.firstElementChild.getBoundingClientRect().right;
-          if (p.classList.contains("kick") || p.classList.contains("sub"))    // two pieces pushed apart: what they need, not where they stand
-            return c.left + sum([...p.children].map((k) => k.getBoundingClientRect().width)) + (p.children.length > 1 ? 4 * MM : 0);
+          if (pushed(p)) return c.left + pieces(p);   // what they need, not where they stand
           return (ink(p) || { right: c.left }).right;
         }));
         if (right < c.right - 0.5) el.style.width = el.getBoundingClientRect().width - (c.right - right) + 0.5 + "px";
       };
+      const widest = (parts) => {        // what makes a node as wide as it is, and the words of its top line
+        const width = (p) => {
+          if (p.classList.contains("nfig")) return p.firstElementChild.getBoundingClientRect().width;
+          const k = pushed(p) ? null : ink(p);
+          return pushed(p) ? pieces(p) : k ? k.right - k.left : 0;
+        };
+        const p = parts.reduce((best, q) => (width(q) > width(best) + 0.5 ? q : best));
+        const kind = p.classList.contains("kick") ? "top line" : p.classList.contains("lab") ? "label" : p.classList.contains("nfig") ? "figure" : "detail";
+        return { kind, name: `its ${kind}` + (kind === "top line" ? ` "${topLines.get(p)}"` : "") };
+      };
       els.forEach((el) => {
-        snug(el, [...el.querySelectorAll(".lab, .kick, .sub, .nfig, :scope > .det")]);
+        const parts = [...el.querySelectorAll(".lab, .kick, .sub, .nfig, :scope > .det")];
+        snug(el, parts);
         const b = el.getBoundingClientRect();
-        const n = { id: el.dataset.id, el, ci: +el.dataset.col, ri: +el.dataset.row, w: b.width, h: b.height };
+        const n = { id: el.dataset.id, el, ci: +el.dataset.col, ri: +el.dataset.row, w: b.width, h: b.height, parts };
         N[n.id] = n; list.push(n);
         const c = content(el);        // what is written in a node must stay inside it
         [["lab", "label"], ["det", "detail"], ["kick", "top line"], ["nfig", "figure"]].forEach(([cls, word]) => {
@@ -204,9 +220,11 @@
       out.columns_mm = colW.map(mm); out.column_gaps_mm = X.gaps.map(mm); out.rows_mm = rowH.map(mm); out.row_gaps_mm = Y.gaps.map(mm);
       out.spare_width_mm = mm(W - X.need); out.spare_height_mm = mm(H - Y.need);
       if (X.over) {
-        const cols = colW.map((w, c) => { const n = list.find((m) => m.ci === c && m.w === w); return `${n.id} (${mm(w)} mm)`; });
+        const wide = colW.map((w, c) => list.find((m) => m.ci === c && m.w === w)), why = wide.map((n) => widest(n.parts));
+        const cols = wide.map((n, c) => `${n.id} (${mm(n.w)} mm, ${why[c].name})`);
+        const over = X.need - W, each = sum(why.map((w) => charMm[w.kind] || charMm.other)) / why.length, many = Math.ceil(over / MM / each);
         const gaps = gapBy.map((e, c) => (e ? `"${e.verb}" (${mm(gapX[c])} mm)` : `${mm(gapX[c])} mm`));
-        bad(`the map is ${mm(X.need - W)} mm too wide: its columns are as wide as ${cols.join(", ")} and the gaps between them hold ${gaps.join(", ")}; shorten one of these or use fewer columns`);
+        bad(`the map is ${mm(over)} mm too wide: its columns are as wide as ${cols.join(", ")} and the gaps between them hold ${gaps.join(", ")}; shorten these by about ${many} character${many === 1 ? "" : "s"} in all, or use fewer columns`);
       }
       if (Y.over) {
         const rows = rowH.map((h, r) => { const n = list.find((m) => m.ri === r && m.h === h); return `${n.id} (${mm(h)} mm)`; });
@@ -379,7 +397,8 @@
       const pline = +pg.dataset.line || 0, h1 = pg.querySelector("h1"), title = titles.get(h1);
       const row = { page: +pg.dataset.page, title };
       const pr = pg.getBoundingClientRect();
-      if (linesOf(h1) > 1) problem(pline, `the page title takes ${linesOf(h1)} lines; shorten it to one`);
+      const fit = Math.floor(h1.clientWidth / MM / charMm.title / 10) * 10, counted = WIDE.test(title) ? "; a Chinese, Japanese or Korean character counts as two" : "";
+      if (linesOf(h1) > 1) problem(pline, `the page title "${title}" takes ${linesOf(h1)} lines; about ${fit} characters fit on one${counted}`);
       const cited = pg.querySelector(".src"), src = cited.getBoundingClientRect(), lec = pg.querySelector(".lec").getBoundingClientRect();
       if (src.width && src.left < lec.right + 4 * MM) problem(lineOf(cited), "the source line runs into the lecture label; shorten one of them");
 

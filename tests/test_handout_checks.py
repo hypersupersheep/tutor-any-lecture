@@ -229,7 +229,8 @@ def test_a_view_that_is_too_large_is_said_once(unit):
 
 
 @pytest.mark.parametrize("grid, change, expected", [
-    (GRID, lambda m: m["edges"].pop(1), "main line: no edge joins compound (2) and frequency (3)"),
+    (GRID, lambda m: m["edges"].pop(1), "main line: no edge joins compound (2) and frequency (3); "
+     "leave it so when the lecture does not join them"),
     (".  compound  frequency\nsimple  quoted  ear\n", None, CORNER),
 ])
 def test_map_warnings(unit, grid, change, expected):
@@ -770,3 +771,40 @@ def test_the_number_of_pages(unit, capsys):
     assert status == "PASS" and shown.endswith(", page 11 0, page 12 0")
     write_handout(unit, replaced("Take the higher one.", "word " * 200))
     assert found(unit, "limits")[0][1][0].startswith("line 20: page 3 has ")
+
+
+# ---- Task 20n: a title that takes two lines is said before any browser starts ----
+
+def title_warnings(unit, title, old="## "):
+    """What ``limits`` says of titles when the first page's, or the handout's, is ``title``."""
+    lines = CLEAN.split("\n")
+    at = next(n for n, line in enumerate(lines) if line.startswith(old))
+    source = lines[at][lines[at].rindex(" ("):]
+    lines[at] = f"{old}{title}{source}"
+    write_handout(unit, "\n".join(lines))
+    return at + 1, [d for _, details in found(unit, "limits") for d in details if "the page title" in d]
+
+
+@pytest.mark.parametrize("title, size", [
+    ("a" * 62, None), ("a" * 63, 63), ("ab " * 24 + "ab", 74),
+    ("复" * 31, None),
+    ("*" + "a" * 62 + "*", None), ("==" + "a" * 63 + "==", 63),
+    ("a" * 50 + r" $\frac{\alpha}{\beta}+\log x$", None),  # 51 and 7: a formula counts by what it prints
+    ("a" * 60 + r" $\alpha\beta$", 63), ("a" * 60 + " \\$5", 63), ("e\u0301" * 40, None),
+])
+def test_a_long_page_title(unit, title, size):
+    line, said = title_warnings(unit, title)
+    assert said == ([f'line {line}: the page title "{title}" has {size} characters; about 60 fit on one line']
+                    if size else [])
+
+
+def test_a_long_chinese_title_says_how_it_is_counted(unit):
+    line, said = title_warnings(unit, "复" * 32)
+    assert said == [f'line {line}: the page title "{"复" * 32}" has 64 characters; about 60 fit on one line; '
+                    "a Chinese, Japanese or Korean character counts as two"]
+
+
+def test_the_title_of_a_map_page_has_more_room(unit):
+    assert title_warnings(unit, "a" * 94, "# ")[1] == []
+    line, said = title_warnings(unit, "a" * 95, "# ")
+    assert said == [f'line {line}: the page title "{"a" * 95}" has 95 characters; about 90 fit on one line']

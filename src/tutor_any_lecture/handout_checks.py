@@ -23,7 +23,7 @@ from .conceptmap import load_map, validate_map
 from .handout import (Block, Code, Figure, GridRow, Handout, MapSection, Page, Problem, all_parts, correction_lines,
                       item_fields, page_fields, read_handout, text_fields)
 from .handout_page import figure_text
-from .markup import LINK_RE, MASK, code_points, count, mask_formulas, numbered_lines
+from .markup import LINK_RE, MASK, Node, code_points, count, mask_formulas, numbered_lines
 from .notecheck import cited_quotes
 from .plan import load_plan, read_text
 from .slides import max_label, min_label
@@ -38,6 +38,8 @@ MAX_PAGES = 12
 NOTE_WORDS = 34
 PAGE_WORDS = 190      # what a page is meant to hold
 MAX_PAGE_WORDS = 200  # above it the check warns
+# The title of a page and of a map page: what is said to fit on one line, and the most that brings no warning.
+TITLE_ROOM, MAP_TITLE_ROOM = (60, 62), (90, 94)
 
 # ---- the blocks of a page ---------------------------------------------------------------
 
@@ -201,7 +203,8 @@ def _section_warnings(section: MapSection, nodes: dict[str, dict], view: list[st
     for a, b in zip(main, main[1:]):
         if frozenset((a["id"], b["id"])) not in joined:
             pair = f"{a['id']} ({a['order']}) and {b['id']} ({b['order']})"
-            yield Problem(section.line, f"main line: no edge joins {pair}")
+            yield Problem(section.line, f"main line: no edge joins {pair}; "
+                                        "leave it so when the lecture does not join them")
     if _corner_is_empty(section.grid):
         yield Problem(section.line, "the top left corner of the map is empty; reading starts there, "
                                     "so put the first node of the main line in it")
@@ -458,9 +461,44 @@ def _words(raw: str) -> int:
     return len(_WORD_RE.findall(rest)) + (chinese + 1) // 2
 
 
+# A TeX command that prints no character of its own: one with an argument in braces, and those that size or space.
+_SILENT_TEX_RE = re.compile(r"\\[A-Za-z]+\*?(?=\s*[{\[])|\\(?:left|right|big|Big|bigg|Bigg|quad|qquad|displaystyle)(?![A-Za-z])")
+# The names that a formula prints as they are written.
+_NAMED_TEX_RE = re.compile(r"\\(arg|cos|cov|deg|det|dim|exp|gcd|inf|ker|lim|liminf|limsup|ln|log|max|min|Pr|sin|sup|tan)"
+                           r"(?![A-Za-z])")
+_WIDE_NOTE = "; a Chinese, Japanese or Korean character counts as two"
+
+
+def _is_wide(c: str) -> bool:
+    return unicodedata.east_asian_width(c) in ("W", "F")
+
+
+def _title_length(nodes: list[Node]) -> int:
+    """How many characters a title prints: a wide one is two, an accent of its own none, a formula roughly its signs."""
+    length = 0
+    for node in nodes:
+        shown = "$" if node.kind == "dollar" else node.text if node.kind == "text" else ""
+        if node.kind == "formula":
+            tex = _NAMED_TEX_RE.sub(r"\1", _SILENT_TEX_RE.sub("", node.text))
+            shown = re.sub(r"\\[,;:! ]|[{}^_&~\s]", "", re.sub(r"\\[A-Za-z]+", "x", tex)).replace("\\", "")
+        length += sum(2 if _is_wide(c) else 1 for c in shown if not unicodedata.category(c).startswith("M"))
+        length += _title_length(node.children)
+    return length
+
+
+def _long_titles(doc: Handout) -> Iterator[Problem]:
+    """The titles that most likely take two lines; ``handout render`` measures them and lets none pass."""
+    titles = [(section.title or doc.title, *MAP_TITLE_ROOM) for section in doc.maps]
+    titles += [(page.title, *TITLE_ROOM) for page in doc.pages]
+    for title, room, most in titles:
+        if (length := _title_length(title.nodes)) > most:
+            yield Problem(title.line, f'the page title "{title.raw}" has {length} characters; about {room} fit on one line'
+                                      + (_WIDE_NOTE if any(map(_is_wide, title.raw)) else ""))
+
+
 def _check_limits(doc: Handout) -> tuple[list[Problem], list[Problem], int, list[str]]:
     """The warnings, and what is said when there are none: the words of every page."""
-    warnings, counts = [], []
+    warnings, counts = list(_long_titles(doc)), []
     for number, page in enumerate(doc.pages, len(doc.maps) + 1):  # the map pages come first
         words = sum(_words(text.raw) for item in page.items for texts in item_fields(item) for text in texts)
         counts.append(f"page {number} {words}")
