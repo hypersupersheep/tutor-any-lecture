@@ -361,6 +361,22 @@ def test_handout_theme(tmp_cfg, tmp_path):
     assert load_profile(write_profile(tmp_path, "goal: exam\n")).handout_theme == "ink"
 
 
+def test_handout_language(tmp_cfg, tmp_path):
+    assert load_profile() == Profile() and Profile().handout_language == "auto"
+    for value in ("note", "lecture", "auto"):
+        assert set_value("handout_language", value).handout_language == load_profile().handout_language == value
+    path = config_dir() / "profile.yaml"
+    before = path.read_bytes()
+    with pytest.raises(ProfileError) as e:
+        set_value("handout_language", "es")
+    assert str(e.value) == "handout_language: 'es' is not allowed; allowed values: auto, note, lecture"
+    assert path.read_bytes() == before
+    keys = re.findall(r"^(\w+):", before.decode("utf-8"), re.MULTILINE)
+    assert keys[keys.index("handout_theme") + 1] == "handout_language"
+    # a file written before the key existed
+    assert load_profile(write_profile(tmp_path, "goal: exam\n")).handout_language == "auto"
+
+
 def test_outputs_take_the_handout_and_the_review_sheet(tmp_cfg):
     assert load_profile().outputs == ["explanation", "pretest", "quiz", "cards", "map"]
     set_value("outputs", "[explanation, handout, review_sheet]")
@@ -382,11 +398,11 @@ def test_documents_list_the_members_and_the_themes():
         assert [tuple(members.split(", ")) for members in found] == [OUTPUT_MEMBERS]
     fixed = re.findall(r"^  - for (.+), a value outside the set in the table below;$", profile_md, re.MULTILINE)
     assert len(fixed) == 1 and set(re.findall(r"`(\w+)`", fixed[0])) == set(ALLOWED_VALUES)
-    rows = [[cell.strip() for cell in line.strip("|").split("|")]
-            for line in profile_md.split("\n") if line.startswith("| `handout_theme` |")]
-    assert len(rows) == 1
-    assert rows[0][1] == "`ink`"
-    assert tuple(rows[0][2].split(", ")) == ALLOWED_VALUES["handout_theme"]
+    for key, default in (("handout_theme", "`ink`"), ("handout_language", "`auto`")):
+        (row,) = [[cell.strip() for cell in line.strip("|").split("|")]
+                  for line in profile_md.split("\n") if line.startswith(f"| `{key}` |")]
+        assert row[1] == default
+        assert tuple(row[2].split(", ")) == ALLOWED_VALUES[key]
 
 
 # ---- a new workspace does not lose the old one ----

@@ -634,8 +634,10 @@ def test_documents_name_the_languages_that_have_words():
     assert set(NAMES) == set(languages())
     teaching = (SKILL_DIR / "references" / "teaching.md").read_text(encoding="utf-8")
     quizzing = (SKILL_DIR / "references" / "quizzing.md").read_text(encoding="utf-8")
+    handout = (SKILL_DIR / "references" / "handout.md").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     listed = list(NAMES.values())
+    assert f"are in that language for {', '.join(listed[:-1])} and {listed[-1]}, and else in English" in handout
     assert f"{', '.join(listed[:-1])} and {listed[-1]} have page text" in quizzing
     assert f"when the tool has its words ({', '.join(listed)})" in teaching
     assert f"your note language ({', '.join(listed[:-1])} or {listed[-1]})" in changelog

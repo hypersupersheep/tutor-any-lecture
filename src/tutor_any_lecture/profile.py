@@ -24,6 +24,7 @@ ALLOWED_VALUES: dict[str, tuple[str, ...]] = {
     "level": ("auto", "beginner", "intermediate", "advanced"),
     "output_target": ("markdown", "obsidian", "notion", "github"),
     "handout_theme": ("ink", "pens"),
+    "handout_language": ("auto", "note", "lecture"),
     "downloads": ("ask", "allow"),
     "public_video_audio": ("on", "off"),
     "naming": ("default",),
@@ -64,6 +65,7 @@ class Profile:
     outputs: list[str] = field(default_factory=lambda: ["explanation", "pretest", "quiz", "cards", "map"])
     output_target: str = "markdown"
     handout_theme: str = "ink"
+    handout_language: str = "auto"  # for the agent that writes the handout: handout.md, Language, says what auto means
     workspace: str = "~/TutorAnyLecture"
     obsidian_vault: str = ""
     naming: str = "default"
@@ -78,7 +80,7 @@ class Profile:
 FIELD_NAMES = tuple(f.name for f in dataclasses.fields(Profile))
 CONSENT_KEY = "public_video_audio_consent"
 # outputs and platforms are structured, the consent key is an optional date; the other
-# thirteen fields hold strings.
+# fourteen fields hold strings.
 STRING_FIELDS = tuple(name for name in FIELD_NAMES if name not in ("outputs", "platforms", CONSENT_KEY))
 
 

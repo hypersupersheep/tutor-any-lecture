@@ -96,7 +96,11 @@ def test_handout_contract_says_when_and_how_much():
         "The handout is for reading and writing on: the whole lecture by topic, typeset. "
         "The review sheet is for recall: a page or two an hour, as handwriting.",
         "not the order of the talk", "5 to 9", "explanation.md", "needs map.json", "map validate",
-        "before map.json is written", "@lang TAG", "after the pretest", "精排", "the lecture's language",
+        "before map.json is written", "@lang TAG", "after the pretest", "精排",
+        # the values of handout_language and the goal: what a page is written in
+        "Write in the language that the profile's `handout_language` gives: at `auto` the lecture's language for the goal "
+        "`exam`, because the exam is in it, and else plan.note_language; what the learner asks for goes before both.",
+        "then say so when you deliver", "write its labels and verbs in that language",
         f"about {handout_checks.PAGE_WORDS} words", "above 200", f"{handout_checks.MAX_PAGES} pages",
     ], text) == []
     assert (handout_checks.PAGE_WORDS, handout_checks.MAX_PAGE_WORDS, handout_checks.MAX_PAGES) == (190, 200, 12)
