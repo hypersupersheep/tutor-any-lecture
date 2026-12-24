@@ -392,7 +392,7 @@ def test_writing_states_the_speaker_rule():
 
 def test_gate_states_what_the_checks_cannot_read():
     gate = read(REFERENCES / "gate.md")
-    for phrase in ("not applied for this language", "Thai", "German", "年", "details_shape", "math_form"):
+    for phrase in ("not applied for this language", "Thai", "German", "年", "details_shape", "math_form", "bold_form"):
         assert phrase in gate, phrase
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from typing import NamedTuple
 
 from .checks import NOT_APPLIED, CheckResult
@@ -44,6 +45,7 @@ from .textstats import (
     _outside_code,
     _short,
     fenced_lines,
+    hide_escaped_dollars,
     is_cjk_language,
     mask_math,
     strip_code,
@@ -602,6 +604,39 @@ def _math_form_problems(text: str) -> list[str]:
     return problems
 
 
+_BOLD_MARK_RE = re.compile(r"(?<!\*)\*\*(?!\*)")
+_DOLLAR_MATH_RE = re.compile(f"{DISPLAY_MATH_RE.pattern}|{INLINE_MATH_RE.pattern}", re.DOTALL)
+
+
+def _is_punctuation(c: str) -> bool:
+    return unicodedata.category(c)[0] in "PS"
+
+
+def _bold_form_problems(note: CutNote) -> list[str]:
+    """The first bold text of each line that a CommonMark viewer shows with its asterisks.
+
+    There a ``**`` before punctuation opens only after a space, punctuation or the line's beginning, and one behind
+    punctuation closes only before a space, punctuation or the line's end. None opens before a space or closes
+    behind one.
+    """
+    # Held code shows a backtick and a held picture a bracket to what stands beside it; every position stays.
+    text = CODE_HOLD_RE.sub("`", "\n".join(note.lines)).replace(PICTURE_HOLD, ")")
+    text = _DOLLAR_MATH_RE.sub(lambda m: m.group().replace("*", "x"), hide_escaped_dollars(text, _PAIR_HOLD))
+    text = text.replace(_PAIR_HOLD, "\\$")
+    problems = []
+    for i, line in enumerate(text.split("\n")):
+        marks = [m.start() for m in _BOLD_MARK_RE.finditer(line)]
+        for start, end in zip(marks[::2], marks[1::2]):
+            before, first, last, after = f" {line} "[start], line[start + 2], line[end - 1], f"{line} "[end + 2]
+            opens = not first.isspace() and (not _is_punctuation(first) or before.isspace() or _is_punctuation(before))
+            closes = not last.isspace() and (not _is_punctuation(last) or after.isspace() or _is_punctuation(after))
+            if not (opens and closes):
+                problems.append(f"line {i + 1}: {_short(note.restore(note.lines[i][start : end + 2]))} keeps its asterisks "
+                                "in most viewers: put the punctuation outside the bold text, or a space beside it")
+                break
+    return problems
+
+
 def _round(x: float | None) -> float | None:
     return None if x is None else round(x, 2)
 
@@ -891,6 +926,7 @@ def check_note(
         )
     )
     results.append(_result("math_form", "WARN", _math_form_problems(outside_code)))
+    results.append(_result("bold_form", "WARN", _bold_form_problems(note)))
     results.append(_result("equation_number", "WARN", _equation_numbers(note)))
 
     if _is_cross(lang, lecture_lang):

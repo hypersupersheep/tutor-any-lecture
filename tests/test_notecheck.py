@@ -742,6 +742,35 @@ def test_math_forms_github_does_not_render_warn():
     assert names[names.index("bullets") + 1] == "math_form"
 
 
+def test_bold_that_keeps_its_asterisks_warns():
+    def bold_form(md):
+        results = check_note(md, "zh", "deep", 90, "markdown")
+        return status_of(results, "bold_form"), details_of(results, "bold_form")
+
+    def warned(n, *pieces):
+        return "WARN", [f"line {n}: {piece} keeps its asterisks in most viewers: put the punctuation outside the bold "
+                        "text, or a space beside it" for piece in pieces]
+
+    for line, piece in (("**“复利”**是指利滚利。", "**“复利”**"), ("**注意：**先看这里。", "**注意：**"),
+                        ("**例 1（银行）**算一下", "**例 1（银行）**"), ("用**`verify`**检查", "**`verify`**"),
+                        ("用**$r$**表示", "**$r$**"), ("- **Rate:**the price", "**Rate:**"),
+                        ("涨了**\\$5**元", "**\\$5**"), ("> **复利**是**“利滚利”**的", "**“利滚利”**"),
+                        ("**注意：**先看，**“复利”**是指", "**注意：**")):  # one detail for a line
+        assert bold_form(f"## A\n\n{line}\n") == warned(3, piece), line
+    for line in ("**复利**是指", "“**复利**”是指", "**注意**：先看", "**“复利”** 是指", "- **Rate:** the price",
+                 "是：**“复利”**。", "| **注意：**|", "***“复利”***是指", "写成 `**“复利”**是指利滚利。` 时",
+                 "$a**(b)**c$", "$$\na**(b)**c\n$$", f"{F}\n**“复利”**是指利滚利。\n{F}",
+                 f"> [!NOTE]\n> {F}\n> **“复利”**是指利滚利。\n> {F}"):
+        assert bold_form(f"## A\n\n{line}\n") == ("PASS", []), line
+    several = f"{F}\n**注意：**先看\n{F}\n\n**注意：**先看\n\n用**`verify`**检查\n"  # the note's own line numbers
+    assert bold_form(several) == ("WARN", [*warned(5, "**注意：**")[1], *warned(7, "**`verify`**")[1]])
+    names = [r.name for r in check_note(MATH_NOTE, "en", "deep", 90, "markdown")]
+    assert names[names.index("math_form") + 1] == "bold_form"
+    for folder in ("sample", "sample-zh"):
+        note = resources.files("tutor_any_lecture").joinpath("data", folder, "explanation.md")
+        assert bold_form(note.read_text(encoding="utf-8")) == ("PASS", []), folder
+
+
 def test_quote_densities_have_one_source():
     from tutor_any_lecture import notecheck, plan
 
