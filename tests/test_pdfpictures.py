@@ -180,6 +180,53 @@ def test_the_images_of_a_page_count_together(tmp_path):
     assert found_in(make_pdf_from_streams(tmp_path, [halves, quarters])) == ([1, 2], [])
 
 
+def unknown(count, first=0o200):
+    """``count`` signs, two of them never the same, that the usual font gives no letter."""
+    return "".join(f"\\{first + k:03o}" for k in range(count))
+
+
+def test_a_page_of_signs_without_letters_waits_for_its_text(tmp_path, capsys):
+    unit = tmp_path / "unit"
+    pdf = make_pdf_from_streams(tmp_path, [words(unknown(8))])
+    with pdfplumber.open(pdf) as doc:
+        assert doc.pages[0].extract_text().startswith("(cid:128)(cid:129)")
+    code, out, err = run_pdf(pdf, unit, capsys)
+    printed = json.loads(out)
+    assert code == 0 and err == ""
+    assert (printed["has_picture"], printed["words_in_picture"]) == ([], [1])
+    assert "warning" in printed
+    assert [(p.text, p.has_picture, p.words_in_picture) for p in load_pages(unit)] == [("", None, True)]
+    assert run_text(unit, 1, "Discounting", capsys)[0] == 0
+    assert [(p.text, p.words_in_picture) for p in load_pages(unit)] == [("Discounting", None)]
+
+
+def test_a_few_unknown_signs_stay(tmp_path):
+    pdf = make_pdf_from_streams(tmp_path, [words(f"{T1} {unknown(1)}")])
+    [found] = extract_pdf(pdf, tmp_path / "unit")
+    assert (found.text, found.has_picture, found.words_in_picture) == (f"{T1} (cid:128)", None, None)
+
+
+@pytest.mark.parametrize("known, listed, text", [
+    ("rate", [1], "rate"),
+    ("rates", [], "rates (cid:128)(cid:129)(cid:130)(cid:131)"),
+])
+def test_half_of_the_signs_unknown_is_too_many(tmp_path, known, listed, text):
+    pdf = make_pdf_from_streams(tmp_path, [words(f"{known} {unknown(4)}")])
+    assert found_in(pdf) == ([], listed)
+    [found] = extract_pdf(pdf, tmp_path / "unit")
+    assert found.text == text
+
+
+def test_only_the_signs_a_viewer_shows_are_counted(tmp_path):
+    # Four letters on the left half of the page, twenty unknown signs on the right half.
+    stream = "\n".join([words("rate"), "BT /F1 18 Tf 1 0 0 1 340 320 Tm (" + unknown(20) + ") Tj ET"])
+    pdf = make_pdf_from_streams(tmp_path, [stream])
+    for box, text, listed in (((0, 0, 320, 360), "rate", []), ((320, 0, 640, 360), "", [1])):
+        half = cropped(pdf, box)
+        assert found_in(half) == ([], listed)
+        assert [found.text for found in extract_pdf(half, tmp_path / "unit", force=True)] == [text]
+
+
 def test_images_without_data_are_told_apart_by_their_names(tmp_path, monkeypatch):
     from pdfminer.pdftypes import PDFStream
 

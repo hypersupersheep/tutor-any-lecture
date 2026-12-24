@@ -1,9 +1,10 @@
 """The text of one PDF page, and the words on it that can be its number.
 
 An ordinary page is read with pdfplumber's own ``page.extract_text()``, told how wide a gap parts two
-words. What is printed twice, line by line or letter by letter, is read once, turned text in its own
-direction, and a handout that prints several slides on one page slide by slide. The numbers below
-were settled on real lecture files.
+words. Of a cropped page only the part a viewer shows is read. What is printed twice, line by line or
+letter by letter, is read once, turned text in its own direction, and a handout that prints several
+slides on one page slide by slide. Where most signs have no letter in the file they are left out. The
+numbers below were settled on real lecture files.
 
 A *letter* is an entry of ``page.chars`` whose text is not white space. Its *size* is the height of
 its line. A box *holds* a letter when the centre of the letter lies inside.
@@ -18,6 +19,7 @@ from collections import defaultdict
 from typing import NamedTuple
 
 from .pagenumbers import NumberWord, number_words
+from .pdfpictures import has_no_letters, is_unknown_sign, visible_chars
 
 # A footer such as "3/12" or " 3 / 12 " on the last non-empty line of a page.
 FOOTER_RE = re.compile(r"^\s*(\d+)\s*/\s*\d+\s*$")
@@ -62,7 +64,10 @@ def read_page(page) -> PageText:
     Its number is looked for among all its words, on a page of several slides among those outside
     the slides only: the number of one slide on it is not the page's.
     """
-    chars = _without_second_printings(page.chars)
+    chars = visible_chars(page)
+    if has_no_letters(chars):
+        chars = [char for char in chars if not is_unknown_sign(char)]
+    chars = _without_second_printings(chars)
     letters = [char for char in chars if not _is_blank(char)]
     handout = None
     if _is_paper(page):
@@ -77,7 +82,7 @@ def read_page(page) -> PageText:
         text = page.extract_text(**_WORD_GAP) or ""
     else:
         text = _read_part(page, chars)
-    # A footer struck twice reads "77" for 7: its second printing is left out here as in the text.
+    # A footer struck twice reads "77" for 7: what the text leaves out is left out here too.
     printed_once = page if len(chars) == len(page.chars) else _only(page, chars)
     # Its words are parted by pdfplumber's own gap: with the smaller one of the text a footer
     # "3 / 14" in 6 points falls into three words, and none of them is the number of the page.

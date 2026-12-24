@@ -1,7 +1,8 @@
-"""Which pages of a slide PDF hold a picture, and which have their words only inside one.
+"""Which pages of a slide PDF hold a picture, and which have words that only a look at the page gives.
 
 The text of a page does not tell of a chart or a photograph on it, and says nothing at all of a
-scanned page. The numbers below were settled on real lecture files.
+scanned page. A font that does not say which letters it prints gives no text either. The numbers
+below were settled on real lecture files.
 
 An image is a page's *own* when it is not a logo or a background: the same data at the same place
 stands on few pages of the PDF only.
@@ -10,6 +11,7 @@ stands on few pages of the PDF only.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections import Counter
 from typing import NamedTuple
 
@@ -27,6 +29,10 @@ _TURNED_LETTERS = 4
 _WHOLE_PAGE_SHARE = 0.5
 # ... and its text has fewer letters and digits than this: a page number, a stray label.
 _FEW_LETTERS = 40
+# ... or when this share of its signs are unknown ones: a few are a symbol here and there.
+_UNKNOWN_SHARE = 0.5
+# What pdfminer writes for a sign whose font does not say which letter it is.
+_UNKNOWN_SIGN_RE = re.compile(r"\(cid:[0-9]+\)")
 
 
 class _Image(NamedTuple):
@@ -44,10 +50,11 @@ class _Look(NamedTuple):
     drawn: dict[str, int]  # how many curves, lines and rects it has
     turned: int
     letters: int
+    has_no_letters: bool
 
 
 def picture_pages(pages, texts: list[str]) -> tuple[list[int], list[int]]:
-    """The pages that hold a picture, and those of them whose words stand only in one.
+    """The pages that hold a picture, and those whose words stand only in one or in a font without letters.
 
     ``pages`` are all pdfplumber pages of one PDF, ``texts`` the text ``read_page`` found on each.
     Both lists hold page numbers counted from 1, ascending.
@@ -67,7 +74,7 @@ def picture_pages(pages, texts: list[str]) -> tuple[list[int], list[int]]:
         drawn_more = sum(max(0, look.drawn[kind] - middle[kind]) for kind in _DRAWN_KINDS)
         if sum(own) >= _PICTURE_SHARE or drawn_more >= _DRAWN_MORE or look.turned >= _TURNED_LETTERS:
             pictures.append(n)
-        if max(own, default=0) >= _WHOLE_PAGE_SHARE and look.letters < _FEW_LETTERS:
+        if look.has_no_letters or (max(own, default=0) >= _WHOLE_PAGE_SHARE and look.letters < _FEW_LETTERS):
             wordless.append(n)
     return pictures, wordless
 
@@ -79,7 +86,22 @@ def _look(page, text: str) -> _Look:
         drawn={kind: len(getattr(page, kind)) for kind in _DRAWN_KINDS},
         turned=sum(1 for char in page.chars if not char["upright"] and char["text"].strip()),
         letters=sum(char.isalnum() for char in text),
+        has_no_letters=has_no_letters(visible_chars(page)),
     )
+
+
+def is_unknown_sign(char: dict) -> bool:
+    """Whether the font of ``char``, an entry of ``page.chars``, does not say which letter it prints."""
+    return _UNKNOWN_SIGN_RE.fullmatch(char["text"]) is not None
+
+
+def has_no_letters(chars: list[dict]) -> bool:
+    """Whether so many of ``chars`` are unknown signs, white space aside, that they are no text.
+
+    ``read_page`` leaves the unknown signs of such a page out, and ``picture_pages`` lists it.
+    """
+    signs = [char for char in chars if char["text"].strip()]
+    return bool(signs) and sum(map(is_unknown_sign, signs)) >= _UNKNOWN_SHARE * len(signs)
 
 
 def visible_box(page) -> tuple:
@@ -98,6 +120,18 @@ def visible_box(page) -> tuple:
     left, right = max(left, page_left), min(right, page_right)
     top, bottom = max(top, page_top), min(bottom, page_bottom)
     return (left, top, right, bottom) if left < right and top < bottom else tuple(page.mediabox)
+
+
+def visible_chars(page) -> list[dict]:
+    """The entries of ``page.chars`` that a viewer shows, those whose centre lies in ``visible_box``."""
+    box = visible_box(page)
+    if box == tuple(page.mediabox):
+        return page.chars
+    left, top, right, bottom = box
+    return [
+        char for char in page.chars
+        if left <= (char["x0"] + char["x1"]) / 2 <= right and top <= (char["top"] + char["bottom"]) / 2 <= bottom
+    ]
 
 
 def _share(page, image: dict) -> float:

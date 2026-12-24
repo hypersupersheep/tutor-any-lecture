@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pdfplumber
+import pypdfium2
 import pytest
 
 from fixtures.make_pdf import make_pdf, make_pdf_from_streams
@@ -272,6 +273,23 @@ def test_a_cloud_of_points_is_looked_through_once(tmp_path, monkeypatch):
         [found] = [read_page(page).text for page in doc.pages]
     assert [found] == today(pdf)
     assert len(tries) == 0  # no stretch of one letter alone is worth a try
+
+
+@pytest.mark.parametrize("framed", [False, True])
+def test_a_cropped_page_gives_the_text_a_viewer_shows(tmp_path, framed):
+    # Two slides on one sheet, cut into two pages: each page still holds the letters of both.
+    stream = "\n".join([
+        put(40, 400, "Left slide on supply", 14), put(460, 400, "Right slide on demand", 14),
+        *([box(20, 150, 380, 300), box(440, 150, 380, 300)] if framed else []),
+    ])
+    whole = make_pdf_from_streams(tmp_path, [stream, stream], "whole.pdf", size=(842, 595))
+    doc = pypdfium2.PdfDocument(whole)
+    doc[0].set_cropbox(0, 0, 421, 595)
+    doc[1].set_cropbox(421, 0, 842, 595)
+    pdf = tmp_path / "halves.pdf"
+    doc.save(pdf)
+    doc.close()
+    assert texts_of(extract_pdf(pdf, tmp_path / "unit")) == ["Left slide on supply", "Right slide on demand"]
 
 
 # ---- several slides on a page: in frames -----------------------------------------
