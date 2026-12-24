@@ -125,6 +125,7 @@ def test_writing_places_why_prompts_and_faded_examples():
     teaching = read("references/teaching.md")
     assert "faded example" in teaching and "setup-only" in teaching
     assert "**Why prompts.**" not in teaching
+    assert "printed only when the lecture is about that calculation" in teaching
 
 
 NOTE_LANGUAGE_STRINGS = (
@@ -210,6 +211,7 @@ def test_writing_settles_quotes_measures_and_targets():
         "them as text.",
     ):
         assert s in gate, s
+    assert "do not render on GitHub" in read("references/output-targets/obsidian.md")
 
 
 def test_documents_agree_on_checks_suspects_and_duration():
@@ -353,6 +355,7 @@ def test_documents_say_how_to_use_suspects():
             "`count` (how many transcript segments have the word)",
             "`times` (when the first five of them start, in seconds)",
             "A suspect that the lecturer really said is not listed",
+            "`times` are seconds; the section writes m:ss.",
         ),
         "references/writing.md": (
             "sources/suspects.json holds leads, not findings",
@@ -368,6 +371,77 @@ def test_documents_say_how_to_use_suspects():
         for s in sentences:
             assert s in documents[rel], (rel, s)
     assert [rel for rel, text in documents.items() if '{"time", "heard"' in text] == []
+
+
+POINTER_RE = re.compile(r"\]\(([^)\s:]+\.md)\), ([A-Z].*?)(?=[).;]| \||$)", re.MULTILINE)
+
+
+def headings(text: str) -> list[str]:
+    """The headings of ``text``, of every level, without their ``#``."""
+    lines = text.split("\n")
+    return [HEADING_RE.sub("", line) for line, out in zip(lines, _outside_fences(lines)) if out and HEADING_RE.match(line)]
+
+
+def names_a_heading(words: str, text: str) -> bool:
+    """Whether ``words`` begin a heading of ``text``, or a heading of ``text`` begins them."""
+    return any(title.startswith(words) or words.startswith(title) for title in headings(text))
+
+
+def test_every_pointer_names_a_heading():
+    pointers = [
+        (rel, target, words)
+        for rel, text in skill_documents().items()
+        for target, words in POINTER_RE.findall(text)
+    ]
+    assert ("references/writing.md", "gate.md", "Time links") in pointers
+    assert [
+        (rel, target, words)
+        for rel, target, words in pointers
+        if not names_a_heading(words, (SKILL_DIR / rel).parent.joinpath(target).read_text(encoding="utf-8"))
+    ] == []
+    assert not names_a_heading("Derivations, examples and teaching order", read("references/writing.md"))
+
+
+OLD_CONTRACT = ("0.67", "0.22", "0.15–0.6", "10–40%", "anchor line", "Heard", "quotes.md", "quoting the lecturer")
+
+
+def test_no_document_states_a_rule_of_the_old_contract():
+    documents = skill_documents()
+    assert [(rel, s) for rel, text in documents.items() for s in OLD_CONTRACT if s in text] == []
+
+
+def test_the_other_documents_follow_the_contract():
+    documents = skill_documents()
+    expected = {
+        "SKILL.md": (
+            "Errors that would mislead a reader go in the errata section",
+            "- [writing](references/writing.md): the note contract: how a section explains, citations and the `(tutor)` "
+            "mark, quotations, pictures, questions, length.",
+        ),
+        "references/teaching.md": (
+            "It says how much the note may quote",
+            "A practice prompt that needs the picture or the table of its section is asked with the note open.",
+            "A prompt may hold `$…$`, but prefer words and plain numbers",
+            "List in the errata section only what would mislead a reader who listens or reads along",
+            "the copied words begin at the time of their row (`errata_time`)",
+        ),
+        "references/profile.md": (
+            "light definitions and results only, dense the lecturer's key explanations too",
+            "every slide cited or listed as not covered",
+        ),
+        "references/gate.md": (
+            "`markers` (an unknown name, one that is never closed or not before the next one, a close without an open, "
+            "a second pretest, not-covered or errata section)",
+        ),
+        "references/output-targets/markdown.md": (
+            "A note that will be shared leaves out every picture whose licence does not allow it.",
+        ),
+        "references/output-targets/obsidian.md": (
+            "an exercise uses the formula or convention directly",
+            "After verify reports PASS and the pretest is done, copy the note",
+        ),
+    }
+    assert [(rel, s) for rel, sentences in expected.items() for s in sentences if s not in documents[rel]] == []
 
 
 def test_documents_say_what_the_speech_prompt_does():

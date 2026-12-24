@@ -85,7 +85,7 @@ A lecture in history, biology, law or literature uses the same blocks. The word 
 - Write `~~wrong~~{{right}}` in text, `\fix{wrong}{right}` in a formula, and a `>>` note that says where the slip stands, such as `>> 8:12 162.98 is a slip: 162.89`.
 - Use these marks for nothing else. In the theme `ink` red appears only there. In `pens` it is also the colour of theorems and algorithms, and the handwriting marks a correction.
 
-**Sources and quotations.** The page title carries the page's source. In the body a time stands only after a quotation, in an exam remark and in a `>>` note. A quotation is the lecture's own words, checked as in the note ([writing](writing.md), Faithful to the lecturer). In a unit made from slides alone every source is a slide.
+**Sources and quotations.** The page title carries the page's source. In the body a time stands only after a quotation, in an exam remark and in a `>>` note. A quotation is the lecture's own words, checked as in the note ([writing](writing.md), Quotations: few and whole). In a unit made from slides alone every source is a slide.
 
 ## Figures and numbers
 

@@ -22,7 +22,7 @@ Nothing else is checked. `content_type`, `sections`, each concept's `name`, `typ
 **Course and unit names.** Each is a non-empty string with no leading or trailing whitespace, none of `/ \ : * ? " < > |`, no control character, not `.` or `..`, no trailing dot, and not a Windows device name (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9, in any letter case, also before an extension, as in `con.txt`). `progress due` and `progress render` apply the same rule to their `--course`. Write `CS 101 - Intro`, not `CS 101: Intro`.
 
 - `goal`: deep, exam or quick. `output_target`: markdown or obsidian (a notion profile is written as markdown).
-- `quote_density`: light, standard or dense, from the profile; left out, it is standard. It sets the quote-ratio window of a Chinese, Japanese or Korean note of a lecture in another script (see [writing](writing.md), the quote measure): light 0.15–0.6, standard 0.4–1.2, dense 1.0–2.0. A note in the lecture's own script is not affected.
+- `quote_density`: light, standard or dense, from the profile; left out, it is standard. It says how much the note may quote (see [writing](writing.md), Quotations: few and whole); the limits are in [gate](gate.md).
 - `content_type`: formula, code, concept or mixed; it steers the item kinds below.
 - `note_language`, `lecture_language`: lowercase primary subtags such as "en", "zh", "ja"; never "auto".
 - `duration_s`: the lecture length in seconds, a number, or null when unknown.
@@ -62,7 +62,7 @@ Every item, tracked or practice, is an object with exactly the nine keys `id`, `
 
 Label each item by what it really asks. An item that asks the learner to state a definition or a formula, or to repeat the lecture's own worked example, is `recall`; an `apply` item gives new numbers or a new case.
 
-The variants of one concept share one rubric: write it once for A and, for B, C, D and E, change only the specifics (the numbers, the case). The answer in the note's pretest section answers the pretest variant only (the one `items next --phase pre` prints), never the others, in at most two sentences: the result and the idea it rests on, with its citation. It shows no worked steps (no `=`, no intermediate result), so the post and day-7 variants cannot be answered by copying it; the worked steps belong in the section's prose, on the lecturer's own example (see [writing](writing.md), No restating).
+The variants of one concept share one rubric: write it once for A and, for B, C, D and E, change only the specifics (the numbers, the case). The answer in the note's pretest section answers the pretest variant only (the one `items next --phase pre` prints), never the others, in at most two sentences: the result and the idea it rests on, with its citation. It shows no worked steps (no `=`, no intermediate result), so the post and day-7 variants cannot be answered by copying it; the worked steps belong in the section's prose, on the lecturer's own example (see [writing](writing.md), Questions in the note).
 
 `tracked` holds the plan's tracked concepts only, each with A, B and C, so the bank is at least 3 × the tracked count plus the practice items. A short synthetic example (variants B and C of `bias` have the same shape as A, with their own ids and prompts, `"variant": "B"` and `"variant": "C"`):
 
@@ -95,7 +95,7 @@ The variants of one concept share one rubric: write it once for A and, for B, C,
 
 ## Practice items
 
-In-note checks (`tal:check`), extra practice and interleaved items use practice items only. A practice prompt must not overlap a tracked prompt: containment ≥ 0.6 either way fails `tracked_vs_practice`.
+In-note checks (`tal:check`), extra practice and interleaved items use practice items only. A practice prompt must not overlap a tracked prompt: containment ≥ 0.6 either way fails `tracked_vs_practice`. A practice prompt that needs the picture or the table of its section is asked with the note open.
 
 ## Order of work
 
@@ -106,7 +106,7 @@ In-note checks (`tal:check`), extra practice and interleaved items use practice 
 
 ## Item kinds by content_type
 
-At least 50% of all items, tracked and practice together, are apply/transfer kinds (every kind except recall). Prompts are paraphrased, never copied from the note: containment of a prompt in any sentence of the lecture prose stays below 0.6 (character 3-grams for CJK, word 2-grams otherwise).
+At least 50% of all items, tracked and practice together, are apply/transfer kinds (every kind except recall). Prompts are paraphrased, never copied from the note: containment of a prompt in any sentence of the lecture prose stays below 0.6 (character 3-grams for CJK, word 2-grams otherwise). A prompt may hold `$…$`, but prefer words and plain numbers: the chat may show it as it is written.
 
 | content_type | lean on |
 |---|---|
@@ -117,7 +117,7 @@ At least 50% of all items, tracked and practice together, are apply/transfer kin
 
 Goal quick: a quiz session asks 5–8 items. items.json still carries A, B and C for every tracked concept and at least 50% apply/transfer items; the `variants` and `apply_share` checks do not relax for quick.
 
-**Examples and why prompts.** After a worked example of the lecturer's, the section's `tal:check` asks a faded example (a parallel case whose first steps the prompt works, the last ones left for the learner), then a setup-only item (the parallel case alone); both are practice items of kind `apply`. Every derivation ends with one "why does this step hold" prompt, its answer folded and quoting the lecturer with a citation. Their forms are in [writing](writing.md), Derivations, examples and teaching order.
+**Examples and why questions.** After a worked example the section's `tal:check` prints a faded example (a parallel case with new numbers, the first steps done in the prompt, at least two left). Write a setup-only item beside it (the parallel case alone): it stays in items.json for practice and is printed only when the lecture is about that calculation. Both are practice items of kind `apply`. A derivation ends with one question about a step whose reason the lecturer gave, its answer folded and cited; without such a step it has none. Their forms are in [writing](writing.md), Derivations, formulas, code, exercises.
 
 ## Asking one item
 
@@ -139,7 +139,7 @@ The pretest is asked in chat after the gate passes and before the learner is giv
 
 The score changes three things, and it never triggers a rewrite of the note:
 - **Reading focus.** After the last item, name the sections that plan.json's `sections` give for each concept scored below 1, in note order, as the ones to read closely. When every concept scored 1, say the note can be read at the usual pace.
-- **Folded supplements.** Point to the folded why answers in those sections (see [writing](writing.md), Derivations, examples and teaching order).
+- **Folded supplements.** Point to the folded why answers in those sections (see [writing](writing.md), Derivations, formulas, code, exercises).
 - **The next unit's level.** With the profile's `level` at auto, a unit is written for a beginner when the pretest mean is below 0.4, for an intermediate learner from 0.4 to 0.8 inclusive, and for an advanced one above 0.8. The pretest mean is the mean, over concepts, of each concept's `pre` score in the newest earlier unit of the same course in `<workspace>/progress/<course>.jsonl` (the unit whose `pre` lines come last in that log), on the 0 to 1 scale of the logged scores; the progress page shows the same mean times 100. With no such unit, the conversation alone decides, and a level set in the profile always wins. The level changes how much background a note explains, never its citations, faithfulness or length window.
 
 ## Post quiz
@@ -193,7 +193,7 @@ map.json is `{"nodes": [{"id", "label", "type", "order"?, "key"?, "citation"?}],
 - A node id uses letters, digits and underscores, starts with a letter, and is not `end`.
 - Every edge names existing nodes and has a verb. Node, verb, node reads as one true sentence. Two reasons for the same thing each get an edge to it, and only one of the two has an `order`.
 - `order` numbers the main line in lecture order, each value used once. `key: true` marks the idea the rest of the view depends on, at most one per view. When the lecture asks a question and answers it, both are nodes of the main line: the question, a definition, near its start, and the answer, a theorem, where the lecture gives it, at or near the end.
-- Node labels and edge verbs are written in plan.note_language: in English, verbs such as "defines", "is used in", "fails when"; in Chinese, "定义", "用于", "不适用于". A handout prints these words as they are, so when plan.outputs lists handout they are written in the handout's language instead; when a handout is asked for later, it is written in the language of map.json, or the labels and verbs are rewritten first (see [handout](handout.md), The map's language). Keep a Chinese label to 8 characters: with its order number it then stays on one line of the drawing. A longer one is broken by width and can be cut inside a word. When a handout is made, keep an English label to 45 characters, that of the key node to 28 and a verb to 22: the handout gives each two lines.
+- Node labels and edge verbs are written in plan.note_language: in English, verbs such as "defines", "is used in", "fails when"; in Chinese, "定义", "用于", "不适用于". A handout prints these words as they are, so when plan.outputs lists handout they are written in the handout's language instead; when a handout is asked for later, it is written in the language of map.json, or the labels and verbs are rewritten first (see [handout](handout.md), What it is, and when to make it). Keep a Chinese label to 8 characters: with its order number it then stays on one line of the drawing. A longer one is broken by width and can be cut inside a word. When a handout is made, keep an English label to 45 characters, that of the key node to 28 and a verb to 22: the handout gives each two lines.
 - A handout needs map.json also when plan.outputs leaves out map.
 - At most 12 nodes per view. A map of more than 12 nodes needs views, and then every node belongs to at least one view.
 
@@ -205,6 +205,6 @@ The PNG is drawn by a browser on the learner's computer, found as `tutor-any-lec
 
 ## Suspects and the errata section
 
-`tutor-any-lecture slides suspects --unit DIR` writes `sources/suspects.json`: transcript words that look like a slide term. Each entry is one pair: `heard` (the word in the transcript), `nearest` (the slide term), `ratio` (how alike the two are; 1.0 would be the same), `count` (how many transcript segments have the word) and `times` (when the first five of them start, in seconds). The list is short and may be empty. A suspect is a lead, not a finding: read the transcript around each time beside the slides, and ask whether the sentence needs the slide's word. When `count` is above 5, look the word up in `sources/transcript.json` for the other places. Spell a name that is on a slide as the slide has it; inside a quote from the transcript, put the slide's word in `[ ]` (see [writing](writing.md)). A slide term that the transcript also has raises no suspect, so a term misheard in some places only is yours to notice as you read. List in the errata section only real transcription errors: a word the recording says differently from what the transcript wrote. A suspect that the lecturer really said is not listed, whether it is another form of the slide's word or a word of its own. In a Chinese, Japanese or Korean deck, the slide terms are the runs of 2 to 10 characters of one script (Han, katakana or Hangul) between spaces, punctuation and changes of script, hiragana runs left out; a suspect is a stretch of the transcript as long as a slide term of 4 to 10 characters that differs from it in one character and is not on the slides, such as 弃权定价 heard for 期权定价. There a pair is listed even when the transcript also has the term.
+`tutor-any-lecture slides suspects --unit DIR` writes `sources/suspects.json`: transcript words that look like a slide term. Each entry is one pair: `heard` (the word in the transcript), `nearest` (the slide term), `ratio` (how alike the two are; 1.0 would be the same), `count` (how many transcript segments have the word) and `times` (when the first five of them start, in seconds). The list is short and may be empty. A suspect is a lead, not a finding: read the transcript around each time beside the slides, and ask whether the sentence needs the slide's word. When `count` is above 5, look the word up in `sources/transcript.json` for the other places. Spell a name that is on a slide as the slide has it; inside a quote from the transcript, put the slide's word in `[ ]` (see [writing](writing.md), Quotations: few and whole). A slide term that the transcript also has raises no suspect, so a term misheard in some places only is yours to notice as you read. List in the errata section only what would mislead a reader who listens or reads along (see [writing](writing.md), Not covered and errata). `times` are seconds; the section writes m:ss. A suspect that the lecturer really said is not listed, whether it is another form of the slide's word or a word of its own. In a Chinese, Japanese or Korean deck, the slide terms are the runs of 2 to 10 characters of one script (Han, katakana or Hangul) between spaces, punctuation and changes of script, hiragana runs left out; a suspect is a stretch of the transcript as long as a slide term of 4 to 10 characters that differs from it in one character and is not on the slides, such as 弃权定价 heard for 期权定价. There a pair is listed even when the transcript also has the term.
 
-The gate requires only that the `tal:errata` markers pair up and that there is at most one errata section; it does not compare the section with suspects.json, and the section's text counts as neither prose nor quotes. A unit with no real errata may leave the section out.
+The gate checks that the `tal:errata` markers pair up, that there is at most one errata section, and that the copied words begin at the time of their row (`errata_time`); it does not compare the section with suspects.json, and the section's text counts as neither prose nor quotes. A unit with no such errors leaves the section out.

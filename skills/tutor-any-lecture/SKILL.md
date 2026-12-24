@@ -50,7 +50,7 @@ Infer what the user wants (which lecture, which outputs, how deep) and the setti
 4. When there is a slide PDF, run `tutor-any-lecture slides --pdf F --unit DIR` (a PowerPoint deck: `tutor-any-lecture slides --pptx F --unit DIR`; when its `unread` names a page you need, ask the learner for a PDF export) before any transcription (the ASR prompt uses its terms), see [local](references/adapters/local.md). Its object lists pages in `words_in_picture` when their words stand only in a picture: before any transcription, read their pictures and give them their text as [photos](references/adapters/photos.md) says; if you cannot view images, tell the learner which pages you could not read and list them as not covered. Do this for a route's `slides --pdf` too. Slides alone make a slides-only unit: its note cites slides only, never times.
 5. Acquisition commands print one JSON object; exit 0 is `ok`. On exit 1 read `status`: `unhealthy` means the transcript (captions too) was kept with its `health` numbers: show them and tell the learner before planning on that transcript; `error` carries a `message`: show it to the learner. A transcript object with `warning` was only partly checked: pass the warning on. Exit 3 needs the user: `needs_user_file` (offer the ways forward its message names), consent, speech recognition (Step 0), a bigger `--budget-minutes`, or `--force` to overwrite. Details: [commands](references/commands.md).
 6. A video's audio is downloaded only when the profile has `public_video_audio` on with a recorded consent ([url](references/adapters/url.md)), whatever the platform. The tool never uses the learner's login, so a recording behind a sign-in is out of reach: use the platform's captions, or a file the learner downloaded.
-7. With a transcript and slides, run `tutor-any-lecture slides suspects --unit DIR`; a unit without slides skips it. The list is short: check each pair at its times before you use it, and spell a name that is on a slide as the slide has it. Real errors go in the errata section; the transcript is never edited.
+7. With a transcript and slides, run `tutor-any-lecture slides suspects --unit DIR`; a unit without slides skips it. The list is short: check each pair at its times before you use it, and spell a name that is on a slide as the slide has it. Errors that would mislead a reader go in the errata section; the transcript is never edited.
 
 ## Read and plan
 
@@ -114,12 +114,12 @@ Extras are optional and never part of the gate.
 - Never read browser cookies.
 - Download media only when the profile allows it.
 - Never circumvent DRM, and never use the learner's passwords or cookies. Downloading audio is the learner's choice and responsibility, through the public_video_audio switch.
-- Every claim you attribute to the lecturer carries a (slide N) or (mm:ss) citation.
+- What the note takes from the lecture stands under a (slide N) or (mm:ss) citation; what you add ends with `(tutor)`.
 - Read-only on every platform: no submissions, posts or bookings. Course material stays local, for personal study.
 
 ## References
 
-- [writing](references/writing.md): the note contract: citations, quotes, marker sections, length, structure.
+- [writing](references/writing.md): the note contract: how a section explains, citations and the `(tutor)` mark, quotations, pictures, questions, length.
 - [teaching](references/teaching.md): plan.json and items.json shapes, variants, pretest, post quiz, reviews, cards, map.
 - [gate](references/gate.md): the nine checks, statuses; [commands](references/commands.md): exit codes, acquisition JSON.
 - [profile](references/profile.md): settings, value sets, the consent gate, plan resolution.

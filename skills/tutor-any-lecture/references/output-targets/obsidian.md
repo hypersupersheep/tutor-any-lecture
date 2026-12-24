@@ -10,12 +10,12 @@
 ## Note conventions
 
 - **Table of contents.** `[[#Heading]]`, with the H2 text exactly as written, so Obsidian can jump to it. Keep `[ ] | #` out of H2 text.
-- **Highlights.** `==text==`, at most 8 in the note, and only where the lecturer says something will or will not be examined, or an exercise uses the formula directly.
+- **Highlights.** `==text==`, at most 8 in the note, and only where the lecturer says something will or will not be examined, or an exercise uses the formula or convention directly. They do not render on GitHub, and neither do `[[#…]]` links: write for the markdown target when the note will be read there.
 - **Callouts** are the same four GitHub alerts (`> [!NOTE]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`), which Obsidian renders as callouts; answers stay in `<details>`.
 
 ## Where verify runs and where the note goes
 
-The unit folder in the workspace, `<workspace>/courses/<course>/<unit>/`, stays the place where every command and `tutor-any-lecture verify --unit DIR` run. After verify reports PASS, copy the note into the vault under `<obsidian_vault>/<course>/<unit>/`. Copy only after PASS, and copy again after every later fix and re-verify.
+The unit folder in the workspace, `<workspace>/courses/<course>/<unit>/`, stays the place where every command and `tutor-any-lecture verify --unit DIR` run. After verify reports PASS and the pretest is done, copy the note into the vault under `<obsidian_vault>/<course>/<unit>/`. Copy only after PASS, and copy again after every later fix and re-verify.
 
 Every time the note is copied, copy `figures/` beside it, under the same name: it holds the pictures the note shows. `![text](figures/NAME.png)` and `![[figures/NAME.png|text]]` both show a picture; inside a table the bar is written `\|`.
 

@@ -30,7 +30,7 @@ In file order, with defaults:
 | `terms` | `bilingual` | bilingual, note, original | how technical terms are written (see [writing](writing.md)) |
 | `level` | `auto` | auto, beginner, intermediate, advanced | how much background the note explains; auto means judged from the conversation and from the newest earlier unit's pretest mean (see [teaching](teaching.md), Pretest) |
 | `goal` | `deep` | deep, exam, quick | length, coverage and quiz size (table below) |
-| `quote_density` | `standard` | light, standard, dense | how densely a Chinese, Japanese or Korean note quotes a lecture in another script: the quote-ratio window 0.15–0.6, 0.4–1.2 or 1.0–2.0 (see [writing](writing.md)); written into plan.json |
+| `quote_density` | `standard` | light, standard, dense | how much a note quotes: light definitions and results only, dense the lecturer's key explanations too (see [writing](writing.md), Quotations: few and whole); written into plan.json |
 | `outputs` | `[explanation, pretest, quiz, cards, map]` | a list that holds explanation | which outputs a unit gets |
 | `output_target` | `markdown` | markdown, obsidian, notion | where the files go ([markdown](output-targets/markdown.md), [obsidian](output-targets/obsidian.md)); notion is delivered as Markdown for import |
 | `handout_theme` | `ink` | ink, pens | how the handout is printed: ink is black with a blue source line, pens has a colour for each kind of block |
@@ -70,7 +70,7 @@ plan.json never holds "auto". Resolve each value when you write it:
 
 | goal | the note | quiz and cards |
 |---|---|---|
-| deep (default) | the whole lecture in order, every slide explained or listed as not covered; 44–89 CJK characters / 26–53 words per minute | full sessions over the tracked and practice items; up to 25 core cards |
+| deep (default) | the whole lecture in order, every slide cited or listed as not covered; 44–89 CJK characters / 26–53 words per minute | full sessions over the tracked and practice items; up to 25 core cards |
 | exam | weighted to what will be examined: definitions, results, methods, the lecturer's exam hints; 30–70 / 18–42 per minute | exam-style items first, modelled on past papers when the learner provides them; interleaved review and more practice items; up to 25 core cards |
 | quick | the main line only; 10–25 / 6–15 per minute | 5–8 items per session; up to 10 core cards |
 
