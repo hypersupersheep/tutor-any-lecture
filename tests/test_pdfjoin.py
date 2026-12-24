@@ -285,7 +285,7 @@ def test_the_adapters_say_what_a_second_deck_changes():
         text = (SKILL / f"references/adapters/{name}.md").read_text(encoding="utf-8")
         assert "in place of any earlier slides'" in text or "take the place of any earlier slides'" in text, name
         assert "nothing else in it changes" not in text and "nothing else changes" not in text, name
-        assert ("a slides-only unit's title taken from those" in text) == (name != "import"), name  # an import is never slides-only
+        assert ("a slides-only unit's title that was an earlier deck's file name" in text) == (name != "import"), name  # an import is never slides-only
 
 
 def test_the_documents_name_the_form_with_several_files():
