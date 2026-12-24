@@ -167,7 +167,8 @@ def test_two_pptx_decks_ask(tmp_path):
     assert plan["slide_source"] == "pptx"
     assert [q["about"] for q in plan["questions"]] == ["pptx"]
     q = plan["questions"][0]
-    assert q["text"] == "More than one PowerPoint deck. Which one holds the lecture slides?"
+    assert q["text"] == ("More than one PowerPoint deck. Which one holds the lecture slides? When the slides are split "
+                         "over several, save each as PDF and give them all to one slides --pdf, in their order.")
     assert q["candidates"] == decks
     assert q["argv"] == [["tutor-any-lecture", "slides", "--pptx", d, "--unit", "<unit>"] for d in decks]
     assert not any(s["argv"][1:2] == ["slides"] for s in plan["steps"])
@@ -303,7 +304,7 @@ def test_cli_route_prints_plan(tmp_path, capsys):
     out = capsys.readouterr().out
     assert len(out.strip().splitlines()) == 1
     plan = json.loads(out)
-    assert set(plan) == {"files", "slide_source", "steps", "questions"}
+    assert set(plan) == {"files", "folders", "slide_source", "steps", "questions"}
     assert plan["steps"][0]["argv"][:3] == ["tutor-any-lecture", "slides", "--pdf"]
     assert plan["steps"][0]["argv"][3] == str(folder.resolve() / "a.pdf")
     assert plan["steps"][0]["argv"][-1] == str(unit.resolve())
@@ -324,6 +325,7 @@ def test_dot_files_and_subfolders_are_skipped(tmp_path):
     root = tmp_path.resolve()
     listed = [f for fs in plan["files"].values() for f in fs]
     assert listed == [str(root / "a.pdf")]
+    assert plan["folders"] == [str(root / "sub"), str(root / "x.srt")]
     assert kinds(plan["steps"]) == [["slides", "--pdf"]]
     assert plan["questions"] == []
 
@@ -604,7 +606,8 @@ def test_several_videos_ask_which_shows_the_slides(tmp_path):
     assert plan["slide_source"] == "keyframes"
     assert [q["about"] for q in plan["questions"]] == ["video"]
     q = plan["questions"][0]
-    assert q["text"] == "More than one video file. Which one shows the lecture's slides or board?"
+    assert q["text"] == ("More than one video file. Which one shows the lecture's slides or board? "
+                         "When the lecture is split over several, make one unit for each.")
     assert q["candidates"] == videos
     assert q["argv"] == [["tutor-any-lecture", "keyframes", "--video", v, "--unit", "<unit>"] for v in videos]
     assert not any(s["argv"][1:2] == ["keyframes"] for s in plan["steps"])
@@ -614,3 +617,55 @@ def test_several_videos_ask_which_shows_the_slides(tmp_path):
     touch(tmp_path / "no-transcript", "a.mp4", "b.mkv")
     plan = route(tmp_path / "no-transcript")
     assert [q["about"] for q in plan["questions"]] == ["media", "video"]
+
+
+# ---- Task 20n: what the route passes over is named --------------------------------
+
+def test_visible_subfolders_are_named_and_not_opened(tmp_path):
+    folder = tmp_path / "课程 资料" / "第1周"
+    touch(folder, "a.pdf")
+    assert route(folder)["folders"] == []
+    for name in ("slides", "Old 旧", ".git"):
+        touch(folder / name, "deck.ppt", "b.pdf")
+    plan = route(folder)
+    assert plan["folders"] == [str(folder.resolve() / name) for name in ("Old 旧", "slides")]
+    assert plan["questions"] == [] and kinds(plan["steps"]) == [["slides", "--pdf"]]
+
+
+OLD_DECKS = ["a.PPT", "b.pps", "c.key", "d.Odp", "e.pptm", "f.ppsx"]
+OLD_DECK_TEXT = "These decks cannot be read as they are. Save each as PDF, then run the route again."
+
+
+@pytest.mark.parametrize("readable, step", [
+    ([], []), (["w.pdf"], [["slides", "--pdf"]]), (["w.pptx"], [["slides", "--pptx"]])])
+def test_decks_that_cannot_be_read_are_asked_about(tmp_path, readable, step):
+    touch(tmp_path, *OLD_DECKS, "notes.md", *readable)
+    plan = route(tmp_path)
+    root = tmp_path.resolve()
+    decks = [str(root / name) for name in OLD_DECKS]
+    assert plan["questions"] == [{"about": "old-deck", "candidates": decks, "argv": [], "text": OLD_DECK_TEXT}]
+    assert plan["files"]["other"] == [*decks, str(root / "notes.md")]
+    assert kinds(plan["steps"]) == step
+
+
+def test_a_keynote_deck_saved_as_a_package_is_a_deck(tmp_path):
+    touch(tmp_path / "talk.key", "index.xml")
+    plan = route(tmp_path)
+    deck = str(tmp_path.resolve() / "talk.key")
+    assert [q["candidates"] for q in plan["questions"]] == [[deck]]
+    assert plan["files"]["other"] == [deck] and plan["folders"] == []
+
+
+def test_questions_about_several_files_say_what_to_do_with_all(tmp_path):
+    each = "When the lecture is split over several, make one unit for each."
+    texts = {
+        ("a.pdf", "b.pdf"): {"pdf": "More than one PDF. Which one holds the lecture slides? When the slides are split "
+                                    "over several, give them all to one --pdf, in their order."},
+        ("a.srt", "b.vtt"): {"transcript": f"More than one transcript file. Which one belongs to this lecture? {each}"},
+        ("a.mp4", "b.mov"): {
+            "media": f"More than one video or audio file. Which one is the lecture recording? {each}",
+            "video": f"More than one video file. Which one shows the lecture's slides or board? {each}"},
+    }
+    for k, (names, expected) in enumerate(texts.items()):
+        touch(tmp_path / str(k), *names)
+        assert {q["about"]: q["text"] for q in route(tmp_path / str(k))["questions"]} == expected

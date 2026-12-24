@@ -32,14 +32,20 @@ _BY_SUFFIX = {
     **{s: "slides" for s in SLIDE_DECK_SUFFIXES},
     **{s: "images" for s in (".jpg", ".jpeg", ".png", ".heic")},
 }
+# Decks of a kind that slides does not read; Keynote may save one as a folder.
+_OLD_DECK_SUFFIXES = (".ppt", ".pps", ".key", ".odp", ".pptm", ".ppsx")
 _CLASSES = ("video", "audio", "transcript", "slides", "images", "other")
 
+_ONE_UNIT_EACH = "When the lecture is split over several, make one unit for each."
 _QUESTION_TEXT = {
-    "transcript": "More than one transcript file. Which one belongs to this lecture?",
-    "media": "More than one video or audio file. Which one is the lecture recording?",
-    "pdf": "More than one PDF. Which one holds the lecture slides?",
-    "pptx": "More than one PowerPoint deck. Which one holds the lecture slides?",
-    "video": "More than one video file. Which one shows the lecture's slides or board?",
+    "transcript": f"More than one transcript file. Which one belongs to this lecture? {_ONE_UNIT_EACH}",
+    "media": f"More than one video or audio file. Which one is the lecture recording? {_ONE_UNIT_EACH}",
+    "pdf": "More than one PDF. Which one holds the lecture slides? "
+    "When the slides are split over several, give them all to one --pdf, in their order.",
+    "pptx": "More than one PowerPoint deck. Which one holds the lecture slides? "
+    "When the slides are split over several, save each as PDF and give them all to one slides --pdf, in their order.",
+    "video": f"More than one video file. Which one shows the lecture's slides or board? {_ONE_UNIT_EACH}",
+    "old-deck": "These decks cannot be read as they are. Save each as PDF, then run the route again.",
     "unsafe-name": "These file names contain characters that are unsafe on a command line; "
     "rename them, then run the route again.",
 }
@@ -104,7 +110,10 @@ def _is_timed_docx(path: Path) -> bool:
 
 
 def route(folder: Path, unit: Path | None = None) -> dict:
-    """Return the plan for ``folder``: ``{"files", "slide_source", "steps", "questions"}``."""
+    """Return the plan for ``folder``: ``{"files", "folders", "slide_source", "steps", "questions"}``.
+
+    ``folders`` names the visible subfolders, which are not opened.
+    """
     folder = Path(folder)
     if not folder.is_dir():
         raise FileNotFoundError(f"folder not found: {folder}")
@@ -124,6 +133,8 @@ def route(folder: Path, unit: Path | None = None) -> dict:
             return str(p)
 
     files: dict[str, list[str]] = {c: [] for c in _CLASSES}
+    folders: list[str] = []
+    old_decks: list[str] = []  # listed under "other", named in a question
     unsafe: list[str] = []  # listed under "other", named in a question, never planned
     panopto: set[str] = set()  # transcript paths that are Panopto extracts
     pdfs: list[str] = []
@@ -132,15 +143,20 @@ def route(folder: Path, unit: Path | None = None) -> dict:
         if name.startswith("."):
             continue
         path = folder / name
-        if not path.is_file():
-            continue
         f = str(root / name)
+        suffix = path.suffix.lower()
+        if path.is_dir() and suffix != ".key":
+            folders.append(f)
+            continue
+        if not path.is_file() and not path.is_dir():
+            continue
+        if suffix in _OLD_DECK_SUFFIXES:
+            old_decks.append(f)
         if _is_unsafe_name(name):
             # Checked before the file is opened or classified.
             files["other"].append(f)
             unsafe.append(f)
             continue
-        suffix = path.suffix.lower()
         if suffix == ".json":
             if _is_panopto_extract(path):
                 cls = "transcript"
@@ -263,5 +279,7 @@ def route(folder: Path, unit: Path | None = None) -> dict:
         questions.append(question("pdf", pdfs, slides_argv))
     if not pdfs and len(pptx) > 1:
         questions.append(question("pptx", pptx, pptx_argv))
+    if old_decks:
+        questions.append(question("old-deck", old_decks, None))
 
-    return {"files": files, "slide_source": slide_source, "steps": steps, "questions": questions}
+    return {"files": files, "folders": folders, "slide_source": slide_source, "steps": steps, "questions": questions}

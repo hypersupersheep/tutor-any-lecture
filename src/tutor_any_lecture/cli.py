@@ -112,8 +112,13 @@ def _cmd_profile_show(args) -> int:
 
 
 def _cmd_profile_set(args) -> int:
-    from .profile import ConsentRequired, set_value
+    from .config import left_behind, workspace
+    from .profile import ConsentRequired, ProfileError, set_value
 
+    try:
+        old = workspace() if args.key == "workspace" else None
+    except ProfileError:  # one written by hand that is no full path; set_value says what else is wrong
+        old = None
     try:
         profile = set_value(args.key, args.value, i_understand=args.i_understand)
     except ConsentRequired as e:
@@ -124,6 +129,8 @@ def _cmd_profile_set(args) -> int:
             file=sys.stderr,
         )
         return EXIT_BY_ERROR["ConsentRequired"]
+    if old is not None and (line := left_behind(old.absolute(), workspace(profile).absolute())):
+        _say(line)
     _print_profile(profile)
     return EXIT_OK
 

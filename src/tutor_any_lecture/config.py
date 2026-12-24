@@ -39,6 +39,28 @@ def workspace(profile: Profile | None = None) -> Path:
     return Path(profile.workspace).expanduser()
 
 
+def left_behind(old: Path, new: Path) -> str | None:
+    """The line that says which folders of the workspace ``old`` a learner who now has ``new`` leaves behind.
+
+    None when the two are one folder, or when ``old`` has neither units nor progress. Hidden files do not count.
+    """
+    if old.resolve() == new.resolve():
+        return None
+    held = [name for name in ("courses", "progress") if _holds_something(old / name)]
+    if not held:
+        return None
+    folders = f"{' and '.join(held)} folder{'s' if len(held) > 1 else ''}"
+    return (f"your units and progress are still in {old}: move its {folders} to {new}, "
+            f"or set workspace back to {old}")
+
+
+def _holds_something(folder: Path) -> bool:
+    try:
+        return any(not entry.name.startswith(".") for entry in folder.iterdir())
+    except OSError:  # no such folder, or a disk that is not connected
+        return False
+
+
 def use_system_certificates() -> None:
     """Give a Python without root certificates the ones of macOS; call it before the first request.
 

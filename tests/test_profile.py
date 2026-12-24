@@ -1,3 +1,5 @@
+import dataclasses
+import json
 import re
 import sys
 from pathlib import Path
@@ -6,9 +8,10 @@ from types import SimpleNamespace
 import pytest
 from conftest import fx, names_by_status, status_of
 
+from tutor_any_lecture.cli import main
 from tutor_any_lecture.config import config_dir, workspace
 from tutor_any_lecture.profile import (ALLOWED_VALUES, OUTPUT_MEMBERS, PUBLIC_VIDEO_AUDIO_NOTICE, ConsentRequired,
-                                       Profile, ProfileError, load_profile, set_value)
+                                       Profile, ProfileError, load_profile, save_profile, set_value)
 from tutor_any_lecture.unit import UnitPaths
 
 CONTRACT = {
@@ -384,3 +387,53 @@ def test_documents_list_the_members_and_the_themes():
     assert len(rows) == 1
     assert rows[0][1] == "`ink`"
     assert tuple(rows[0][2].split(", ")) == ALLOWED_VALUES["handout_theme"]
+
+
+# ---- a new workspace does not lose the old one ----
+
+@pytest.fixture(autouse=True)
+def home(monkeypatch, tmp_path):
+    """No test looks into the workspace that a developer has at the default place."""
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path / "home"))
+
+
+def set_workspace(folder, capsys):
+    """(exit code, stderr) of ``profile set workspace``; stdout must be the new profile."""
+    code = main(["profile", "set", "workspace", str(folder)])
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["workspace"] == str(folder)
+    return code, captured.err
+
+
+def test_a_new_workspace_names_what_stays_in_the_old_one(tmp_cfg, tmp_path, capsys):
+    old, new = tmp_path / "课程 资料" / "old", tmp_path / "new"
+    assert set_workspace(old, capsys) == (0, "")
+    (old / "courses" / "Finance").mkdir(parents=True)
+    (old / "progress").mkdir()
+    (old / "progress" / ".DS_Store").write_bytes(b"")
+    line = "your units and progress are still in {}: move its {} to {}, or set workspace back to {}\n"
+    assert set_workspace(new, capsys) == (0, line.format(old, "courses folder", new, old))
+    assert workspace() == new and not new.exists()  # saved, and nothing moved
+    assert set_workspace(new, capsys) == (0, "") and set_workspace(old, capsys) == (0, "")
+    (old / "progress" / "Finance.jsonl").write_bytes(b"{}")
+    assert set_workspace(old, capsys) == (0, "")  # the same folder again
+    assert set_workspace(new, capsys) == (0, line.format(old, "courses and progress folders", new, old))
+    assert (old / "courses" / "Finance").is_dir() and not new.exists()
+
+
+def test_a_broken_old_workspace_can_still_be_replaced(tmp_cfg, tmp_path, capsys):
+    save_profile(dataclasses.replace(load_profile(), workspace="Lectures"))  # as if written by hand
+    assert set_workspace(tmp_path / "new", capsys) == (0, "")
+
+
+def test_another_key_says_nothing_about_the_workspace(tmp_cfg, tmp_path, capsys):
+    set_workspace(tmp_path / "old", capsys)
+    (tmp_path / "old" / "courses" / "Finance").mkdir(parents=True)
+    assert main(["profile", "set", "goal", "quick"]) == 0 and capsys.readouterr().err == ""
+
+
+def test_the_workspace_row_offers_the_move():
+    text = Path("skills/tutor-any-lecture/references/profile.md").read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if line.startswith("| `workspace` |"))
+    assert "offer to move both" in row and "only after a yes" in row

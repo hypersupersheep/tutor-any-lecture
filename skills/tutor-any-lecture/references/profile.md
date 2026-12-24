@@ -35,7 +35,7 @@ In file order, with defaults:
 | `outputs` | `[explanation, pretest, quiz, cards, map]` | a list that holds explanation | which outputs a unit gets |
 | `output_target` | `markdown` | markdown, obsidian, notion, github | where the files go ([markdown](output-targets/markdown.md), [obsidian](output-targets/obsidian.md)); notion is delivered as Markdown for import, github as Markdown with a copy of the note made for it |
 | `handout_theme` | `ink` | ink, pens | how the handout is printed: ink is black with a blue source line, pens has a colour for each kind of block |
-| `workspace` | `~/TutorAnyLecture` | a full path, or one that starts with `~/` | holds `courses/<course>/<unit>/` and `progress/` |
+| `workspace` | `~/TutorAnyLecture` | a full path, or one that starts with `~/` | holds `courses/<course>/<unit>/` and `progress/`. A change moves nothing: when one stderr line says that units or progress are still in the old folder, offer to move both folders, and do it only after a yes |
 | `obsidian_vault` | empty | a folder | the vault for the obsidian target |
 | `naming` | `default` | default | file naming in the vault; only default exists in this version |
 | `downloads` | `ask` | ask, allow | ask (default) asks before every download; allow permits only downloads the platform itself offers |
