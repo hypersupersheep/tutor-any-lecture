@@ -4,15 +4,18 @@ The video is sampled every ``SAMPLE_SECONDS`` as small gray frames. ``choose_fra
 frame of each picture that holds still (a slide, a written page or board), and fills a long
 gap without one with its calmest picture. The chosen frames are saved full size to
 ``sources/keyframes/frame-NNN.jpg`` and become the pages of ``sources/slides/pages.json``,
-each with its time, so the note cites them as ``(slide N)``.
+each with its time, by which the note cites what they show. ``sheet-1.jpg`` and so on beside
+them show the frames small, ``SHEET_FRAMES`` a sheet, for finding the ones to open.
 """
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 from pathlib import Path
 
+from .citations import format_seconds
 from .ffmpeg import media_streams, sample_gray_frames, save_frame
 from .slides import Page, write_pages
 from .transcript import AcquireError
@@ -49,6 +52,13 @@ GAP_SECONDS = 180.0
 STRETCH_SECONDS = 60.0
 # A frame that fills a gap is at least this many seconds from both ends of the gap.
 EDGE_SECONDS = 30.0
+# An overview sheet shows the frames in this many columns and at most this many rows.
+_SHEET_COLUMNS, _SHEET_ROWS = 6, 4
+SHEET_FRAMES = _SHEET_COLUMNS * _SHEET_ROWS
+# A cell of a sheet: a white strip with the page number and the time, and the frame under it, fitted
+# into this many pixels. All in pixels, the font size too.
+_CELL_WIDTH, _CELL_FRAME_HEIGHT, _STRIP_HEIGHT = 400, 300, 30
+_LABEL_SIZE, _LABEL_LEFT = 22, 8
 
 
 def changed_blocks(a: bytes, b: bytes) -> bytes:
@@ -196,6 +206,39 @@ def choose_frames(samples: list[tuple[float, bytes]]) -> tuple[list[int], list[i
     return held, _filled_frames(times, frames, blank, moved, steady, held)
 
 
+def sheet_paths(folder: Path, frames: int) -> list[Path]:
+    """The overview sheets of ``frames`` key frames, in ``folder``: ``sheet-1.jpg`` and so on."""
+    return [folder / f"sheet-{k}.jpg" for k in range(1, math.ceil(frames / SHEET_FRAMES) + 1)]
+
+
+def _write_sheets(folder: Path, pages: list[Page]) -> None:
+    """Save the overview sheets of ``pages``, whose frames are in ``folder``, beside the frames."""
+    for k, path in enumerate(sheet_paths(folder, len(pages))):
+        _write_sheet(path, pages[k * SHEET_FRAMES : (k + 1) * SHEET_FRAMES])
+
+
+def _write_sheet(path: Path, pages: list[Page]) -> None:
+    """Save one sheet: the frames of ``pages`` row by row, each under its page number and time."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    small = []
+    for page in pages:
+        with Image.open(path.with_name(Path(page.image).name)) as frame:
+            frame.thumbnail((_CELL_WIDTH, _CELL_FRAME_HEIGHT))  # never enlarges
+            small.append(frame.convert("RGB"))
+    row_height = _STRIP_HEIGHT + max(frame.height for frame in small)
+    rows = math.ceil(len(pages) / _SHEET_COLUMNS)
+    font = ImageFont.load_default(size=_LABEL_SIZE)
+    with Image.new("RGB", (_SHEET_COLUMNS * _CELL_WIDTH, rows * row_height), "white") as sheet:
+        draw = ImageDraw.Draw(sheet)
+        for i, (page, frame) in enumerate(zip(pages, small)):
+            x, y = i % _SHEET_COLUMNS * _CELL_WIDTH, i // _SHEET_COLUMNS * row_height
+            label = f"{page.n}    {format_seconds(page.time)}"
+            draw.text((x + _LABEL_LEFT, y + _STRIP_HEIGHT // 2), label, fill="black", font=font, anchor="lm")
+            sheet.paste(frame, (x, y + _STRIP_HEIGHT))
+        sheet.save(path, "JPEG", quality=85)
+
+
 def _put_right(folder: Path, partial: Path, old: Path) -> None:
     """Undo what a killed run left: its old folder comes back, or goes; its partial folder goes.
 
@@ -227,11 +270,12 @@ def extract_keyframes(video: Path, unit: Path, force: bool = False) -> tuple[lis
     Returns the pages, the number of candidate frames read, and the page numbers of the filled
     frames, ascending: those that did not hold still (see ``choose_frames``). Page n shows
     ``sources/keyframes/frame-<n:03d>.jpg`` (its ``image`` relative to ``sources/slides/``)
-    and carries the second it was taken at; its text stays empty. An existing pages.json
+    and carries the second it was taken at; its text stays empty. The overview sheets
+    (``sheet_paths``) lie beside the frames. An existing pages.json
     stops the run (``FileExistsError``) unless ``force``, before the video is read. A
     missing video, one with no video stream, or one with no frame to keep raises before
     the unit changes, and so does a folder left by a killed run that cannot be removed. The
-    frames are saved to ``sources/keyframes.partial/`` and swapped in with pages.json at the
+    frames and sheets are saved to ``sources/keyframes.partial/`` and swapped in with pages.json at the
     end; any exception up to then, ``KeyboardInterrupt`` and ``SystemExit`` included, leaves
     the old key frames and pages.json as they were.
     source.json is neither read nor written.
@@ -268,6 +312,7 @@ def extract_keyframes(video: Path, unit: Path, force: bool = False) -> tuple[lis
             name = f"frame-{n:03d}.jpg"
             save_frame(video, stream.index, seconds, partial / name)
             pages.append(Page(n, None, "", f"../keyframes/{name}", time=seconds))
+        _write_sheets(partial, pages)
         if had_folder:
             folder.rename(old)
         partial.rename(folder)

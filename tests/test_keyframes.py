@@ -289,6 +289,7 @@ GRAPH = "".join(f"{picture(background, boxes, seconds)}[s{i}];"
                 for i, (seconds, _, background, boxes) in enumerate(SCENES))
 GRAPH += "".join(f"[s{i}]" for i in range(len(SCENES))) + f"concat=n={len(SCENES)}:v=1:a=0[v]"
 FRAMES = [f"frame-{n:03d}.jpg" for n in range(1, 5)]
+FOLDER = [*FRAMES, "sheet-1.jpg"]  # what the folder of these four frames holds
 EXPECTED = [(n, None, "", f"../keyframes/{name}") for n, name in enumerate(FRAMES, start=1)]
 CANDIDATES = (34, 35)  # 68 s, one candidate every 2 s
 LINK_MESSAGE = (
@@ -526,11 +527,98 @@ def test_keyframes_of_a_synthetic_lecture(ffmpeg_build, lecture):
     assert [set(entry) for entry in raw] == [{"n", "label", "text", "image", "time"}] * 4
     assert candidates in CANDIDATES
     folder = unit / "sources" / "keyframes"
-    assert names(folder) == FRAMES
+    assert names(folder) == FOLDER
     for name in FRAMES:
         with Image.open(folder / name) as image:
             assert (image.format, image.size) == ("JPEG", (320, 240))
     assert not (unit / "sources" / "source.json").exists()
+
+
+def coloured_run(monkeypatch, folder, count):
+    # local helper: a run that keeps ``count`` frames, page n a flat colour at 130n s, 640x360 and
+    # page 30 360x640; without ffmpeg, so what a test asserts is the sheets alone
+    folder.mkdir()
+    video = folder / "第1周 lecture.mkv"
+    video.write_bytes(b"")
+
+    def save(path, index, seconds, dst):
+        n = round(seconds / 130)
+        size = (360, 640) if n == 30 else (640, 360)
+        Image.new("RGB", size, (8 * n, 100, 250 - 8 * n)).save(dst, quality=95)
+
+    monkeypatch.setattr(keyframes, "media_streams", lambda path: [Stream(0, "video", "h264", None, False)])
+    monkeypatch.setattr(keyframes, "sample_gray_frames", lambda *args: [b""] * (65 * count + 1))
+    monkeypatch.setattr(keyframes, "choose_frames", lambda samples: ([65 * n for n in range(1, count + 1)], []))
+    monkeypatch.setattr(keyframes, "save_frame", save)
+    return video, folder / "第1周"
+
+
+def test_overview_sheets_show_every_frame(tmp_path, monkeypatch):
+    video, unit = coloured_run(monkeypatch, tmp_path / "课程 资料", 30)
+    pages, _, _ = extract_keyframes(video, unit)
+    assert [page.time for page in pages] == [130 * n for n in range(1, 31)]
+    folder = unit / "sources" / "keyframes"
+    assert [name for name in names(folder) if name.startswith("sheet")] == ["sheet-1.jpg", "sheet-2.jpg"]
+    with Image.open(folder / "sheet-1.jpg") as first, Image.open(folder / "sheet-2.jpg") as second:
+        assert (first.format, first.size) == ("JPEG", (2400, 1020))
+        assert (second.format, second.size) == ("JPEG", (2400, 330))
+
+        def near(sheet, at, n):
+            return all(abs(a - b) <= 4 for a, b in zip(sheet.getpixel(at), (8 * n, 100, 250 - 8 * n)))
+
+        for n in (1, 2, 3):
+            assert near(first, (400 * (n - 1) + 200, 255 // 2), n), n
+        left = 5 * 400  # page 30 is the sixth of its row
+        assert near(second, (left + 84, 180), 30)
+        assert second.getpixel((left + 300, 180)) == (255, 255, 255)
+        for n in range(1, 31):
+            sheet, k = (first, n - 1) if n <= 24 else (second, n - 25)
+            x, y = 400 * (k % 6), 255 * (k // 6)
+            with sheet.crop((x, y, x + 400, y + 30)) as strip, strip.convert("L") as gray:
+                assert gray.getextrema()[0] < 60, n
+            assert near(sheet, (x + 60, y + 34), n), f"the label covers page {n}"
+
+
+def test_a_sheet_shows_a_small_frame_as_it_is(tmp_path, monkeypatch):
+    video, unit = coloured_run(monkeypatch, tmp_path / "课程 资料", 1)
+    monkeypatch.setattr(keyframes, "save_frame",
+                        lambda path, index, seconds, dst: Image.new("RGB", (320, 240), "gray").save(dst))
+    extract_keyframes(video, unit)
+    with Image.open(unit / "sources" / "keyframes" / "sheet-1.jpg") as sheet:
+        assert sheet.size == (2400, 270)
+        assert sheet.getpixel((310, 150))[0] < 140 and sheet.getpixel((330, 150))[0] > 250
+
+
+def test_24_frames_fill_one_sheet(tmp_path, monkeypatch):
+    video, unit = coloured_run(monkeypatch, tmp_path / "课程 资料", 24)
+    extract_keyframes(video, unit)
+    folder = unit / "sources" / "keyframes"
+    assert [name for name in names(folder) if name.startswith("sheet")] == ["sheet-1.jpg"]
+
+
+def test_a_run_that_fails_at_a_sheet_changes_nothing(tmp_path, monkeypatch):
+    video, unit = coloured_run(monkeypatch, tmp_path / "课程 资料", 30)
+    extract_keyframes(video, unit)
+    folder = unit / "sources" / "keyframes"
+    before = {p.relative_to(unit): p.read_bytes() for p in unit.rglob("*") if p.is_file()}
+    real = Image.Image.save
+
+    def save(image, dst, *args, **kwargs):
+        if Path(dst).name == "sheet-2.jpg":
+            raise OSError("No space left on device")
+        return real(image, dst, *args, **kwargs)
+
+    monkeypatch.setattr(Image.Image, "save", save)
+    with pytest.raises(OSError):
+        extract_keyframes(video, unit, force=True)
+    assert {p.relative_to(unit): p.read_bytes() for p in unit.rglob("*") if p.is_file()} == before
+    assert leftovers(unit) == []
+
+    # The next run, of fewer frames, replaces the frames and both sheets.
+    monkeypatch.setattr(Image.Image, "save", real)
+    monkeypatch.setattr(keyframes, "choose_frames", lambda samples: ([65], []))
+    extract_keyframes(video, unit, force=True)
+    assert names(folder) == ["frame-001.jpg", "sheet-1.jpg"]
 
 
 def test_keyframe_times_follow_the_file_when_the_video_starts_late(tmp_path, ffmpeg_build):
@@ -583,22 +671,23 @@ def test_keyframes_of_a_camera_recording(ffmpeg_build, lecture, monkeypatch, cap
         monkeypatch.setattr(keyframes, "sample_gray_frames", lambda *args, **kwargs: frames)
         assert main(["keyframes", "--video", str(video), "--unit", str(folder)]) == 0
         out = json.loads(capsys.readouterr().out)
-        assert list(out) == ["status", "frames", "candidates", "held", "filled", "path"]
+        assert list(out) == ["status", "frames", "candidates", "held", "filled", "sheets", "path"]
         return out, load_pages(folder)
 
     # Nothing holds still: the calmest picture of the whole video, saved from the video itself.
     out, pages = run(moving(34), unit)
     assert (out["frames"], out["candidates"], out["held"], out["filled"]) == (1, 34, 0, [1])
     assert [page.time for page in pages] == [32]
-    assert names(unit / "sources" / "keyframes") == FRAMES[:1]
+    assert names(unit / "sources" / "keyframes") == [*FRAMES[:1], "sheet-1.jpg"]
 
     # A long gap between two slides. The samples last longer than the video: nothing is read from it.
-    monkeypatch.setattr(keyframes, "save_frame", lambda path, index, seconds, dst: dst.write_bytes(b"jpeg"))
+    monkeypatch.setattr(keyframes, "save_frame",
+                        lambda path, index, seconds, dst: Image.new("RGB", (64, 48), "gray").save(dst))
     second = unit.parent / "第2周"
     out, pages = run([A] * 3 + moving(60, 1) + still(10, 20) + moving(60, 2) + [B] * 3, second)
     assert (out["frames"], out["candidates"], out["held"], out["filled"]) == (3, 129, 2, [2])
     assert [page.time for page in pages] == [2, 128, 254]
-    assert names(second / "sources" / "keyframes") == FRAMES[:3]
+    assert names(second / "sources" / "keyframes") == [*FRAMES[:3], "sheet-1.jpg"]
 
 
 def test_keyframes_errors_name_the_video(ffmpeg_build, lecture, monkeypatch):
@@ -642,14 +731,14 @@ def test_keyframes_replace_only_with_force(ffmpeg_build, lecture):
     (folder / "frame-099.jpg").write_bytes(b"stray")
     pages, _, _ = extract_keyframes(video, unit, force=True)
     assert_one_page_per_scene(pages)
-    assert names(folder) == FRAMES
+    assert names(folder) == FOLDER
 
     partial = unit / "sources" / "keyframes.partial"
     partial.mkdir()
     (partial / "x.jpg").write_bytes(b"stray")
     extract_keyframes(video, unit, force=True)
     assert not partial.exists()
-    assert names(folder) == FRAMES
+    assert names(folder) == FOLDER
 
 
 def test_a_failed_run_changes_nothing(ffmpeg_build, lecture, monkeypatch):
@@ -664,7 +753,7 @@ def test_a_failed_run_changes_nothing(ffmpeg_build, lecture, monkeypatch):
         with pytest.raises(type(error)):
             extract_keyframes(video, unit, force=True)
         assert pages_json.read_bytes() == before
-        assert names(folder) == FRAMES
+        assert names(folder) == FOLDER
         assert not (unit / "sources" / "keyframes.partial").exists()
         assert not (unit / "sources" / "keyframes.old").exists()
         monkeypatch.undo()
@@ -738,7 +827,7 @@ def test_frames_a_killed_run_moved_aside_come_back(ffmpeg_build, lecture, monkey
     monkeypatch.setattr(keyframes, "save_frame", failing_on_second_call(AcquireError("boom")))
     with pytest.raises(AcquireError):
         extract_keyframes(video, unit, force=True)
-    assert names(folder) == FRAMES and (folder / "frame-001.jpg").read_bytes() == b"mine"
+    assert names(folder) == FOLDER and (folder / "frame-001.jpg").read_bytes() == b"mine"
     assert UnitPaths(unit).pages.read_bytes() == before
     assert leftovers(unit) == []
 
@@ -790,6 +879,8 @@ def test_cli_keyframes_prints_the_pages_path(ffmpeg_build, lecture, capsys):
     assert out["status"] == "ok" and out["frames"] == 4 and out["candidates"] in CANDIDATES
     assert out["held"] == 4 and out["filled"] == []
     assert out["path"] == str(path)
+    assert out["sheets"] == [str(unit / "sources" / "keyframes" / "sheet-1.jpg")]
+    assert Path(out["sheets"][0]).is_file()
     assert_one_page_per_scene(load_pages(unit))
     assert Path(out["path"]).is_absolute() and Path(out["path"]).is_file()
 

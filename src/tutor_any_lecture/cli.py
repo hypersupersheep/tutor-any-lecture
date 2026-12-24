@@ -508,7 +508,7 @@ def _cmd_keyframes(args) -> int:
         )})
         return EXIT_FAIL
 
-    from .keyframes import extract_keyframes
+    from .keyframes import extract_keyframes, sheet_paths
     from .unit import UnitPaths
 
     # An existing pages.json (FileExistsError) propagates to main: exit 3, one stderr line.
@@ -518,9 +518,11 @@ def _cmd_keyframes(args) -> int:
     if failed is not None:
         return failed
     pages, candidates, filled = result
+    paths = UnitPaths(args.unit)
     _print_json({
         "status": "ok", "frames": len(pages), "candidates": candidates,
-        "held": len(pages) - len(filled), "filled": filled, "path": str(UnitPaths(args.unit).pages),
+        "held": len(pages) - len(filled), "filled": filled,
+        "sheets": [str(sheet) for sheet in sheet_paths(paths.keyframes, len(pages))], "path": str(paths.pages),
     })
     return EXIT_OK
 
