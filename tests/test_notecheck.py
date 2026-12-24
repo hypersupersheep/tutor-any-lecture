@@ -264,6 +264,38 @@ def test_length_ceiling_has_a_floor():
     assert status_of(check_note(cjk + "利" * 200 + "\n", "zh", "deep", 3, "markdown"), "length") == "WARN"
 
 
+def words_and(count, after=""):
+    """Local helper: that many words, then ``after``."""
+    return " ".join(["word"] * count) + after
+
+
+def test_a_citation_counts_nothing_in_the_length():
+    def total(md):
+        return measure_note(md, "en", "deep", 3.0, "en")["length"]["total"]
+
+    plain = "## Part\n\n" + words_and(299)
+    cited = plain + " (slide 1, 0:42) (~13:40) (1:02:03–1:05:00)\n"
+    assert total(plain + "\n") == 300
+    assert total(cited) == 300
+    linked, count = link_times(cited, YT)
+    assert count == 3 and total(linked) == 300
+    assert total(plain + " (see slide 4)\n") == 303
+    # What reads like a citation inside a formula goes with the formula, and leaves no letter of it behind.
+    assert total(plain + " $f(1:20)$\n") == 300
+
+
+def test_section_and_paragraph_limits_leave_citations_out():
+    def details(name, words):
+        md = f"## Part\n\n{words_and(words, ' (slide 1, 0:42)')}\n"
+        return details_of(check_note(md, "en", "deep", 90, "markdown"), name)
+
+    assert details("thin_section", 89) == ["section 'Part' has 89 words"]
+    assert details("thin_section", 90) == []
+    assert details("long_paragraph", 180) == []
+    (detail,) = details("long_paragraph", 181)
+    assert detail.endswith("has 181 words")
+
+
 # ---- quote measures without citations or addresses ---------------------------
 
 YT = "https://www.youtube.com/watch?v=abc"

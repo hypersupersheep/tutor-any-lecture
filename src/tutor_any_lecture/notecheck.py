@@ -110,6 +110,8 @@ NONSPACE_RE = re.compile(r"\S")
 # cited_quotes holds each inline code span as <CODE_HOLD><index><CODE_HOLD> (a private-use character).
 CODE_HOLD = "\ue001"
 CODE_HOLD_RE = re.compile(rf"{CODE_HOLD}(\d+){CODE_HOLD}")
+# Stands for a citation group where words are counted (a private-use character: no word, no space).
+_CITATION_HOLD = "\ue006"
 
 
 # ---------------------------------------------------------------- markers
@@ -296,6 +298,16 @@ def _measured(text: str) -> str:
     text = MD_LINK_URL_RE.sub(lambda m: m.group(1).lstrip("!")[1:-1], text)
     text = ANGLE_URL_RE.sub(" ", text)
     return BARE_URL_RE.sub(" ", text).replace(PICTURE_HOLD, "")
+
+
+def _length(text: str, lang: str) -> int:
+    """The ``units`` of ``text`` without its citation groups.
+
+    A group leaves a mark that is no space, so a formula that holds one (``$f(1:20)$``) stays a formula.
+    """
+    for raw in dict.fromkeys(c.raw for c in parse(text)):
+        text = text.replace(raw, _CITATION_HOLD)
+    return units(text, lang)
 
 
 def _quoted_words(text: str) -> str:
@@ -612,7 +624,7 @@ def _counts(p: str, quote_lines: list[str], w_lines: list[str], lang: str) -> di
     inline_all = [q for line in quote_lines for q in _inline_quotes(line)]
     blocks = _lecture_blockquotes(quote_lines)
     return {
-        "units": units(p, lang),
+        "units": _length(p, lang),
         "times": sum(1 for c in parse(p) if c.kind == "time"),
         "quotes": len(inline_all) + len(blocks),
         "quote_chars": sum(_nonspace(_measured(q)) for q in inline_all) + sum(
@@ -648,8 +660,9 @@ def measure_note(
     """What the per-minute and quote rules of ``check_note`` measure, with their limits.
 
     ``length``: the units of the lecture prose (the note without code, marker sections and
-    the pictures that stand alone with their captions, counted by ``units``), in all and per
-    minute, with the window. ``time_citations`` and ``quotes``: per minute, with the minimum.
+    the pictures that stand alone with their captions, counted by ``units`` with the citation
+    groups left out), in all and per minute, with the window. ``time_citations`` and
+    ``quotes``: per minute, with the minimum.
     One of ``quote_ratio`` (a CJK note of a non-CJK lecture: quoted characters per
     CJK character of prose) and ``quote_share`` (quoted characters over the prose's non-space
     characters) is set, the other is None.
@@ -844,7 +857,7 @@ def check_note(
         text = "\n".join(x for x in buf if not _is_toc_line(x))
         if not text.strip():
             return
-        n = units(text, lang)
+        n = _length(text, lang)
         if n < THRESHOLDS["thin_section"][unit_key]:
             thin.append(f"section '{_short(heading)}' has {n} {unit_name}")
 
@@ -861,7 +874,7 @@ def check_note(
     long_limit = THRESHOLDS["long_paragraph"][unit_key]
     long_paras = []
     for para in paras:
-        n = units("\n".join(para), lang)
+        n = _length("\n".join(para), lang)
         if n > long_limit:
             long_paras.append(f"paragraph '{_short(para[0])}' has {n} {unit_name}")
     results.append(_result("long_paragraph", "WARN", long_paras) if words_apply else _not_applied("long_paragraph"))
