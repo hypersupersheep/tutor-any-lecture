@@ -300,6 +300,9 @@ def left_alone(target):
 
 # The first line of a real run that keeps the speech recognition of an earlier install.
 ASR_STAYS = "Speech recognition is installed already, and stays."
+# The last line of an install that failed when speech recognition was to be there.
+SH_ASR_AGAIN = "run this installer again with --with-asr to get speech recognition back"
+PS_ASR_AGAIN = "run this installer again with -WithAsr to get speech recognition back"
 
 REPO_URL = "https://github.com/hypersupersheep/tutor-any-lecture"
 # VERSION as written into a skill copy -> the release tag it installs from (None: the default branch).
@@ -392,6 +395,8 @@ def test_installers_carry_the_real_run_lines():
         assert "Installing from the default branch: VERSION " in text, name
         assert "Installing from the default branch: the skill folder has no release id in VERSION." in text, name
         assert f"'{ASR_STAYS}'" in text or f'"{ASR_STAYS}"' in text, name
+    for name, hint in (("install.sh", SH_ASR_AGAIN), ("install.ps1", PS_ASR_AGAIN)):
+        assert hint in (ROOT / CANON / name).read_text(encoding="utf-8"), name
 
 
 # ---- install.sh ---------------------------------------------------------------
@@ -1069,6 +1074,7 @@ def test_ps1_plan_asks_doctor_about_this_skill(tmp_path):
 
 # What stands behind a fake Python: the real one, which says that it is another version. It writes
 # down every call that is no `-c`, and `-m venv` leaves a Python of its own version in the folder.
+# FAKE_FAILS names the module, venv or pip, that fails after that.
 FAKE_PYTHON = r"""
 import json, os, shlex, shutil, subprocess, sys
 
@@ -1091,17 +1097,19 @@ else:
             open(os.path.join(pip, "__init__.py"), "w", encoding="utf-8").close()
             with open(os.path.join(pip, "__main__.py"), "w", encoding="utf-8", newline="\n") as f:
                 f.write(
-                    "import json, sys\n"
+                    "import json, os, sys\n"
                     f"with open({log!r}, 'a', encoding='utf-8', newline='\\n') as f:\n"
                     "    f.write(json.dumps(['python.exe', '-m', 'pip', *sys.argv[1:]]) + '\\n')\n"
+                    "sys.exit(os.environ.get('FAKE_FAILS') == 'pip')\n"
                 )
-            sys.exit()
+            sys.exit(os.environ.get("FAKE_FAILS") == "venv")
         folder = os.path.join(argv[-1], "bin")
         os.makedirs(folder, exist_ok=True)
         for name in ("python", "tutor-any-lecture"):
             with open(path, encoding="utf-8") as f, open(os.path.join(folder, name), "w", encoding="utf-8") as g:
                 g.write(f.read().replace(shlex.quote(path), shlex.quote(os.path.join(folder, name))))
             os.chmod(os.path.join(folder, name), 0o755)
+    sys.exit(argv[1] == os.environ.get("FAKE_FAILS"))
 """
 
 
@@ -1474,6 +1482,39 @@ def test_sh_speech_recognition_stays_is_the_first_line(tmp_path):
     assert first == ASR_STAYS and second.startswith("Installing from the default branch: ")
 
 
+@needs_bash
+def test_sh_an_install_in_uvs_folder_is_not_seen_without_uv(tmp_path):
+    # A decision: without uv on PATH nobody says where its folder is, so nothing is found.
+    sh_earlier(tmp_path, "uv", "faster_whisper")
+    plan, real, got = sh_update(tmp_path, "python")
+    assert plan[0] == SH_ASR_OFF and ASR_STAYS not in real
+    assert got == ["python3", "install", "--upgrade", "--force-reinstall", str(ROOT.resolve())]
+
+
+@needs_bash
+@pytest.mark.parametrize("fails", ["uv", "venv", "pip"])
+@pytest.mark.parametrize(
+    "earlier, args", [(True, []), (False, ["--with-asr"]), (False, [])], ids=["stays", "asked", "off"]
+)
+def test_sh_a_failed_install_names_the_option(tmp_path, fails, earlier, args):
+    if earlier:
+        sh_earlier(tmp_path, "own", "faster_whisper")
+    fake_computer(tmp_path, "Linux", "x86_64")
+    if fails == "uv":
+        fake_uv(tmp_path, tmp_path / "uv.log", code=1)
+    else:
+        fake_python(tmp_path / "fakes", "python3.13", "3.13", tmp_path / "python.log")
+    env = {**only_fakes(tmp_path, "dirname", "mkdir"), "FAKE_FAILS": fails}
+    proc = run_rc([a for a in canonical_sh() if a != "--dry-run"] + ["--yes", "--cli-only", *args], env)
+    assert proc.returncode == 1
+    error, *rest = proc.stderr.splitlines()
+    assert error.startswith("install.sh: ")
+    assert rest == ([SH_ASR_AGAIN] if earlier or args else [])
+    if fails == "pip":
+        # Why the line is there: the environment was emptied, so the next run finds nothing.
+        assert run_rc(canonical_sh(), env).stdout.splitlines()[0] == SH_ASR_OFF
+
+
 # ---- which Python, install.ps1 -----------------------------------------------------
 
 PS_UV_FUNCTIONS = [
@@ -1555,6 +1596,21 @@ def test_ps1_the_range_reaches_a_uv_cmd(tmp_path):
     (line,) = log.read_text(encoding="utf-8").splitlines()
     assert '--python ">=3.11, <3.15"' in line
     assert snapshot(work) == []
+
+
+@needs_ps
+@pytest.mark.parametrize("code, last", [(1, "failed (exit code 1)."), (0, "named no folder.")], ids=["fails", "empty"])
+def test_ps1_uv_says_itself_why_it_names_no_bin_folder(tmp_path, code, last):
+    fake_tool(
+        tmp_path / "fakes",
+        "uv",
+        f"[ \"$2\" = dir ] || exit 0\necho 'error: from uv' >&2\nexit {code}",
+        f'if not "%~2"=="dir" exit /b 0\r\necho error: from uv>&2\r\nexit /b {code}',
+    )
+    proc = run_rc(ps(script=ps_install_step(tmp_path, False)), ps_env(tmp_path))
+    assert proc.returncode == 1
+    assert "error: from uv" in proc.stderr
+    assert proc.stderr.splitlines()[-1] == f"install.ps1: 'uv tool dir --bin' {last}"
 
 
 def fake_py(tmp_path, *versions):
@@ -1780,6 +1836,40 @@ def test_ps1_uv_that_names_no_folder(tmp_path, tools):
 def test_ps1_with_asr_says_nothing_new_in_an_update(tmp_path, where, now):
     ps_earlier(tmp_path, where, "faster_whisper")
     assert_ps_plans_asr(ps_plan(tmp_path, now, "-WithAsr"), now, PS_ASR_ON)
+
+
+@needs_ps
+def test_ps1_an_install_in_uvs_folder_is_not_seen_without_uv(tmp_path):
+    # A decision: without uv on PATH nobody says where its folder is, so nothing is found.
+    ps_earlier(tmp_path, "uv", "faster_whisper")
+    plan = ps_plan(tmp_path, "python")
+    assert plan[0] == PS_ASR_OFF
+    assert not any("[asr]" in line for line in plan)
+
+
+@needs_ps
+@pytest.mark.parametrize("fails", ["uv", "venv", "pip"])
+@pytest.mark.parametrize(
+    "earlier, args", [(True, []), (False, ["-WithAsr"]), (False, [])], ids=["stays", "asked", "off"]
+)
+def test_ps1_a_failed_install_names_the_option(tmp_path, fails, earlier, args):
+    if fails == "pip" and sys.platform != "win32":
+        pytest.skip("the environment's Python stands behind a Windows path")
+    if earlier:
+        ps_earlier(tmp_path, "own", "faster_whisper")
+    if fails == "uv":
+        fake_uv(tmp_path, tmp_path / "uv.log", code=1)
+    else:
+        fake_python(tmp_path / "fakes", "python", "3.13", tmp_path / "python.log")
+    env = {**ps_env(tmp_path), "FAKE_FAILS": fails}
+    proc = run_rc(canonical_ps("-Yes", "-CliOnly", *args), env)
+    assert proc.returncode == 1
+    error, *rest = proc.stderr.splitlines()
+    assert error.startswith("install.ps1: ") and error.endswith(" failed (exit code 1).")
+    assert rest == ([PS_ASR_AGAIN] if earlier or args else [])
+    if fails == "pip":
+        # Why the line is there: the environment was emptied, so the next run finds nothing.
+        assert run_rc(canonical_ps("-DryRun"), env).stdout.splitlines()[0] == PS_ASR_OFF
 
 
 # ---- packaging ------------------------------------------------------------------

@@ -505,6 +505,17 @@ plan_options() {
   fi
 }
 
+# install_failed MESSAGE ends the script when step 1 or 2 failed. The old environment may
+# be empty by then, and the next run would not find speech recognition in it: so when it
+# was to be installed, the last line names the option.
+install_failed() {
+  if [ "$WITH_ASR" -eq 1 ]; then
+    printf '%s\n' "$1" >&2
+    die "run this installer again with --with-asr to get speech recognition back" 1
+  fi
+  die "$1" 1
+}
+
 # Steps 1 and 2: install the CLI with uv, or into a private venv. Both always
 # rebuild, so a reinstall from an updated checkout never keeps the old build.
 install_cli() {
@@ -515,7 +526,7 @@ install_cli() {
       return 0
     fi
     uv tool install --force --reinstall ${UV_RANGE:+--python "$UV_RANGE"} "$INSTALL_SPEC" ||
-      die "install.sh: '$uv_shown $INSTALL_SPEC' failed" 1
+      install_failed "install.sh: '$uv_shown $INSTALL_SPEC' failed"
     bin_dir="$(uv tool dir --bin)" || die "install.sh: 'uv tool dir --bin' failed" 1
     CLI="$bin_dir/tutor-any-lecture"
   else
@@ -524,9 +535,10 @@ install_cli() {
       say "PLAN: $VENV_PY -m pip install --upgrade --force-reinstall \"$INSTALL_SPEC\""
       return 0
     fi
-    "$PY" -m venv ${VENV_CLEAR:+"$VENV_CLEAR"} "$VENV" || die "install.sh: could not create the venv at $VENV" 1
+    "$PY" -m venv ${VENV_CLEAR:+"$VENV_CLEAR"} "$VENV" ||
+      install_failed "install.sh: could not create the venv at $VENV"
     "$VENV_PY" -m pip install --upgrade --force-reinstall "$INSTALL_SPEC" ||
-      die "install.sh: 'pip install --upgrade --force-reinstall $INSTALL_SPEC' failed" 1
+      install_failed "install.sh: 'pip install --upgrade --force-reinstall $INSTALL_SPEC' failed"
     CLI="$VENV_CLI"
   fi
 }

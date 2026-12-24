@@ -84,14 +84,20 @@ function Fail([string]$Message, [int]$Code) {
     Exit-Installer $Code
 }
 
-# Run a native command with each argument passed separately; stop with exit 1
-# when it fails. Native commands never stop a script on their own, so the exit
-# code is checked here.
+# Run a native command of the install with each argument passed separately; stop
+# with exit 1 when it fails. Native commands never stop a script on their own, so
+# the exit code is checked here. The old environment may be empty by then, and the
+# next run would not find speech recognition in it: so when it was to be installed,
+# the last line names the option.
 function Invoke-Native([string]$What, [string]$Exe, [string[]]$Arguments) {
     $ErrorActionPreference = 'Continue'
     & $Exe @Arguments | Out-Host
     if ($LASTEXITCODE -ne 0) {
-        Fail "install.ps1: $What failed (exit code $LASTEXITCODE)." 1
+        $message = "install.ps1: $What failed (exit code $LASTEXITCODE)."
+        if ($WithAsr) {
+            $message += [Environment]::NewLine + 'run this installer again with -WithAsr to get speech recognition back'
+        }
+        Fail $message 1
     }
 }
 
@@ -196,13 +202,18 @@ $Venv = $LocalAppData + '\tutor-any-lecture\venv'
 
 # The folder that uv answers to 'tool dir' or 'tool dir --bin'; '' when uv fails or
 # names none. uv prints UTF-8; read it as UTF-8 so a non-ASCII user folder survives.
+# uv's own error text is dropped, or left on the screen with -ShowErrors.
 # $LASTEXITCODE holds uv's exit code afterwards.
-function Get-UvFolder([string[]]$Arguments) {
+function Get-UvFolder([string[]]$Arguments, [switch]$ShowErrors) {
     $ErrorActionPreference = 'Continue'
     $saved = [Console]::OutputEncoding
     try {
         try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
-        $answer = & uv @Arguments 2>$null
+        if ($ShowErrors) {
+            $answer = & uv @Arguments
+        } else {
+            $answer = & uv @Arguments 2>$null
+        }
     } catch {
         return ''
     } finally {
@@ -552,9 +563,12 @@ function Install-Cli([string]$Mode) {
             return
         }
         Invoke-Native "'$shown $InstallSpec'" 'uv' ($uvArgs + @($InstallSpec))
-        $binDir = Get-UvFolder @('tool', 'dir', '--bin')
-        if ($binDir -eq '') {
+        $binDir = Get-UvFolder @('tool', 'dir', '--bin') -ShowErrors
+        if ($LASTEXITCODE -ne 0) {
             Fail "install.ps1: 'uv tool dir --bin' failed (exit code $LASTEXITCODE)." 1
+        }
+        if ($binDir -eq '') {
+            Fail "install.ps1: 'uv tool dir --bin' named no folder." 1
         }
         $script:Cli = $binDir + '\tutor-any-lecture.exe'
     } else {
