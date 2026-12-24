@@ -1014,8 +1014,16 @@ def _numbers(text: str) -> dict[NumberKey, str]:
 
 
 def _hold_lines(m: re.Match) -> str:
-    """A formula as as many lines, none of them empty: it does not end its paragraph."""
-    return "\n".join([_MATH_HOLD] * (m.group().count("\n") + 1))
+    """A formula as as many lines, none of them empty: it does not end its place.
+
+    Each later line keeps its indentation and, when the formula opens on a '>' line, its '>' marks;
+    in any other formula a line that starts with '>' is an inequality.
+    """
+    opening_line = m.string[m.string.rfind("\n", 0, m.start()) + 1 : m.start()]
+    margin = re.compile(r"[\s>]*" if opening_line.lstrip().startswith(">") else r"\s*")
+    later = m.group().split("\n")[1:]
+    margins = [margin.match(line).group() if line.strip() else " " for line in later]
+    return "\n".join([_MATH_HOLD] + [start + _MATH_HOLD for start in margins])
 
 
 def _read_off_pictures(md: str, pages: list[Page]) -> set[NumberKey]:

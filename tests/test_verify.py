@@ -1632,6 +1632,15 @@ SHARE = "Of the first group 64% came (slide 2)."
     ("> It was 64% then\n\n(slide 2)", True, False),
     ("Of the first group 64% came, as in\n$$\nx\n\ny\n$$\n(slide 2).", True, False),
     (f"{SHARE}\n\n> [!NOTE]\n> That is 64% of ten.", True, False),
+    # A formula over several lines does not end its callout, blockquote, list item or paragraph.
+    ("> [!WARNING]\n> Of the group 64% came.\n> $$\n> x\n> $$\n> See the chart (slide 2).", True, False),
+    ("> [!WARNING]\n> Of the group 64% came.\n> $$\n> x\n> $$\n> See the chart (slide 1).", True, True),
+    ("> It was 64% then\n> $$\n> x\n> $$\n\n(slide 2)", True, False),
+    ("- Of the group 64% came, as in\n  $$\n  x\n  $$\n  (slide 2).", True, False),
+    ("- Of the group 64% came, as in\n  $$\n  x\n\n  y\n  $$\n  (slide 2).", True, False),
+    ("- Of the group 64% came, as in\n  $$\n  x\n  $$\n- See the chart (slide 2).", True, True),
+    (f"{SHARE}\n\n> [!NOTE]\n> By the rule\n> $$\n> x\n> $$\n> that is 64% of ten.", True, False),
+    ("Of the first group 64% came, as in\n$$\nx\n> y\n$$\n(slide 2).", True, False),
 ])
 def test_a_number_read_off_a_chart_is_not_called_invented(tmp_path, text, has_picture, listed):
     u = copy_fixture("ok", tmp_path)
