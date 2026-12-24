@@ -1,4 +1,5 @@
 import copy
+import io
 import json
 import shutil
 import sys
@@ -8,7 +9,8 @@ from pathlib import Path
 
 import pytest
 import yt_dlp
-from yt_dlp.networking.exceptions import RequestError
+from yt_dlp.networking.common import Response
+from yt_dlp.networking.exceptions import CertificateVerifyError, HTTPError, RequestError, TransportError
 
 from tutor_any_lecture import asr
 from tutor_any_lecture.acquire import local as local_module
@@ -106,7 +108,9 @@ class _FakeYDL:
     captions = {}          # {(kind, key): vtt text}; kind is "cc" or "auto"
     caption_errors = set() # (kind, key) whose download raises DownloadError
     caption_ext = {}       # {(kind, key): "srt"}: the file extension written, "vtt" when absent
-    audio_error = False    # True, or the words of the error that the audio download ends in
+    audio_error = False    # True, the words of the error that the audio download ends in, or the error itself
+    refusals = ()          # the errors of the first audio downloads, one each
+    sounds_asked = 0       # how many audio downloads were asked for
     all_opts = []          # the options dict of every instance, in creation order
     last_opts = None       # == all_opts[-1]
     downloads = []         # paths of audio files written
@@ -165,6 +169,11 @@ class _FakeYDL:
                     ext = cls.caption_ext.get((kind, key), "vtt")
                     (folder / f"vid.{key}.{ext}").write_text(text, encoding="utf-8", newline="\n")
             return 0
+        cls.sounds_asked += 1
+        if cls.sounds_asked <= len(cls.refusals):
+            raise cls.refusals[cls.sounds_asked - 1]
+        if isinstance(cls.audio_error, Exception):
+            raise cls.audio_error
         if cls.audio_error:
             self._fail("Requested format is not available" if cls.audio_error is True else cls.audio_error)
         path = folder / "vid.wav"
@@ -178,7 +187,7 @@ class _FakeYDL:
 
 
 def _install(monkeypatch, info_dict, captions=None, audio_error=False, info_error=None, caption_errors=(),
-             caption_ext=None, warnings=()):
+             caption_ext=None, warnings=(), refusals=()):
     class Fake(_FakeYDL):
         pass
 
@@ -189,6 +198,7 @@ def _install(monkeypatch, info_dict, captions=None, audio_error=False, info_erro
     Fake.captions = dict(captions or {})
     Fake.caption_errors = set(caption_errors)
     Fake.audio_error = audio_error
+    Fake.refusals, Fake.sounds_asked = tuple(refusals), 0
     Fake.all_opts, Fake.downloads, Fake.caption_requests, Fake.folders = [], [], [], []
     Fake.last_opts, Fake.asked = None, []
     monkeypatch.setattr(yt_dlp, "YoutubeDL", Fake)
@@ -333,7 +343,7 @@ def test_no_audio_only_format_needs_user_file(monkeypatch, fake_asr, tmp_path, p
 
 
 FAILED_AUDIO_TEXT = (
-    "The audio download failed (Requested format is not available). "
+    "This address has no sound track of its own, only the whole video, which tutor-any-lecture never downloads. "
     "Ways forward: provide the video or audio file, or provide a transcript file."
 )
 
@@ -1355,3 +1365,126 @@ def test_url_documents_tell_of_captions_behind_a_sign_in():
     assert "the speech model could not be fetched" in next(x for x in lines if x.startswith("   - other exit-3 cases"))
     commands = (references / "commands.md").read_text(encoding="utf-8")
     assert '"automatic_captions": true|false, "captions_need_sign_in": true|false}`' in commands
+
+
+# ---- the sound is asked for again, and words a learner can use (Task 20l) ----
+
+
+def answer(status):
+    """An HTTPError as yt-dlp raises it when a server answers with ``status``."""
+    return HTTPError(Response(io.BytesIO(b""), "https://sound.example/a", {}, status=status))
+
+
+def refused(status):
+    """The DownloadError of a sound whose server answers with ``status``."""
+    error = answer(status)
+    return yt_dlp.utils.DownloadError(f"ERROR: unable to download video data: {error}", (type(error), error, None))
+
+
+def three_calls(monkeypatch, unit, profile):
+    """The options of a run that asks for the page, a caption track and the sound."""
+    fake = _install(monkeypatch, info(subs={"en": [orig()]}, lang="en"), caption_errors={("cc", "en")})
+    acquire_url("https://y/x", unit, profile, False)
+    assert len(fake.all_opts) == 3 and "format" in fake.all_opts[2]
+    return fake.all_opts
+
+
+def test_every_call_trusts_the_systems_certificates(monkeypatch, fake_asr, tmp_path, profile_on):
+    # The extra "default" brings certifi, which would take the place of the system's certificates.
+    assert all("no-certifi" in o["compat_opts"] for o in three_calls(monkeypatch, tmp_path, profile_on))
+
+
+def test_every_call_tries_again(monkeypatch, fake_asr, tmp_path, profile_on):
+    for opts in three_calls(monkeypatch, tmp_path, profile_on):
+        assert (opts["retries"], opts["fragment_retries"]) == (10, 10)
+        assert (opts["socket_timeout"], opts["extractor_retries"]) == (15, 1)
+
+
+def test_a_refused_sound_is_asked_for_again(monkeypatch, fake_asr, tmp_path, profile_on):
+    fake = _install(monkeypatch, info(lang="en", duration=2400.0), refusals=[refused(403), refused(403)])
+    assert acquire_url("https://y/x", tmp_path, profile_on, False).ok
+    assert fake.sounds_asked == 3 and len(fake.downloads) == 1 and len(fake_asr.calls) == 1
+    # Each time from the page on, and into a folder of its own: nothing of a cut-off file is used.
+    assert fake.asked == ["https://y/x"] * 4
+    assert len(set(fake.folders)) == 3 and not any(f.exists() for f in fake.folders)
+    assert read_source(tmp_path)["acquisition"] == "asr"
+
+
+def test_three_refusals_end_in_the_ways_forward(monkeypatch, fake_asr, tmp_path, profile_on):
+    fake = _install(monkeypatch, info(lang="en"), audio_error=refused(403))
+    with pytest.raises(NeedsUserFile) as exc:
+        acquire_url("https://y/x", tmp_path, profile_on, False)
+    assert str(exc.value) == (
+        "The audio download failed (unable to download video data: HTTP Error 403: Forbidden). "
+        "Ways forward: provide the video or audio file, or provide a transcript file."
+    )
+    assert fake.sounds_asked == 3 and fake_asr.calls == []
+    assert not UnitPaths(tmp_path).transcript.exists()
+
+
+@pytest.mark.parametrize("error", [
+    refused(404),
+    yt_dlp.utils.DownloadError("ERROR: unable to download video data: HTTP Error 403: Forbidden"),
+    yt_dlp.utils.DownloadError("ERROR: [x] 1: Requested format is not available"),
+    yt_dlp.utils.DownloadError("ERROR: [youtube] 1: Sign in to confirm you're not a bot"),
+], ids=["not-found", "no-exc-info", "no-format", "sign-in"])
+def test_other_failures_are_not_tried_again(monkeypatch, fake_asr, tmp_path, profile_on, error):
+    fake = _install(monkeypatch, info(lang="en"), audio_error=error)
+    with pytest.raises(NeedsUserFile):
+        acquire_url("https://y/x", tmp_path, profile_on, False)
+    assert fake.sounds_asked == 1
+
+
+@pytest.mark.parametrize("said, kept", [
+    ("[x] 1: Requested format is not available. Use --list-formats for a list of available formats",
+     "[x] 1: Requested format is not available."),
+    ("[BiliBili] 1: This video may be deleted or geo-restricted. You might want to try a VPN or a proxy server "
+     "(with --proxy)", "[BiliBili] 1: This video may be deleted or geo-restricted."),
+    ("[ocw.mit.edu] Unable to find embedded YouTube video.; please report this issue on "
+     "https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template. Confirm you are on the "
+     "latest version using yt-dlp -U", "[ocw.mit.edu] Unable to find embedded YouTube video."),
+    ("[x] 1: Part 2 -- the proof is gone. Ask the owner", "[x] 1: Part 2 -- the proof is gone. Ask the owner"),
+    ("[x] 1: Too old. Update with yt-dlp -U", "[x] 1: Too old."),
+    ("[youtube] abc: Video unavailable", "[youtube] abc: Video unavailable"),
+], ids=["list-formats", "proxy", "issue", "a-dash-of-its-own", "update", "clean"])
+def test_no_reason_advises_an_option_of_ytdlp(said, kept):
+    assert url_module._reason(yt_dlp.utils.DownloadError(f"ERROR: {said}")) == kept
+
+
+def behind(cause):
+    """A page error with ``cause`` two steps down, as yt-dlp nests them."""
+    inner = RequestError("unable to handle the request", cause=cause)
+    outer = yt_dlp.utils.ExtractorError(f"Unable to download webpage: {cause}", cause=inner, expected=True)
+    return yt_dlp.utils.DownloadError(f"ERROR: [x] {outer}", (type(outer), outer, None))
+
+
+def test_a_site_out_of_reach_is_named(tmp_cfg, monkeypatch, capsys):
+    def said(error, url="https://www.Video.example:443/watch?v=1"):
+        _install(monkeypatch, info(), info_error=error)
+        assert main(["acquire", "url", "--url", url, "--info"]) == 1
+        return json.loads(capsys.readouterr().out)["message"]
+
+    lost = "HTTPSConnection(host='www.video.example', port=443): Failed to establish a new connection"
+    named = "could not read the video page: www.video.example cannot be reached from this network"
+    assert said(behind(TransportError(lost))) == named
+    assert said(behind(TransportError(lost)), "www.video.example/watch?v=1") == named
+    # The one before is known by its "__cause__" alone.
+    chained = yt_dlp.utils.DownloadError("ERROR: gone")
+    chained.__cause__ = TransportError(lost)
+    assert said(chained) == named
+    # A certificate, though a kind of TransportError, keeps its words; so does every other failure.
+    certificate = said(behind(CertificateVerifyError("certificate verify failed")))
+    assert "certificate verify failed" in certificate and "cannot be reached" not in certificate
+    assert "HTTP Error 404: Not Found" in said(behind(answer(404)))
+    # A chain that leads back to itself comes to an end.
+    circle = RequestError("round and round")
+    circle.cause = circle
+    assert "round and round" in said(behind(circle))
+
+
+def test_a_video_without_its_own_sound(monkeypatch, fake_asr, tmp_path, profile_on):
+    said = "ERROR: [x] 1: Requested format is not available. Use --list-formats for a list of available formats"
+    _install(monkeypatch, info(lang="en"), audio_error=said)
+    with pytest.raises(NeedsUserFile) as exc:
+        acquire_url("https://y/x", tmp_path, profile_on, False)
+    assert str(exc.value) == FAILED_AUDIO_TEXT

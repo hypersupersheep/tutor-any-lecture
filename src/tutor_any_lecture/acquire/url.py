@@ -13,9 +13,11 @@ import itertools
 import re
 import sys
 from pathlib import Path
+from typing import Iterator
 from urllib.parse import parse_qs, urlsplit
 
 import yt_dlp
+from yt_dlp.networking.exceptions import HTTPError, TransportError
 
 from tutor_any_lecture import asr, ffmpeg
 
@@ -48,6 +50,14 @@ _BASE_OPTS = {
     "noprogress": True,
     "logtostderr": True,
     "noplaylist": True,
+    # yt-dlp's command line tries again as often; used as a library it would not try again at all.
+    "retries": 10,
+    "fragment_retries": 10,
+    # With yt-dlp's own numbers a site out of reach holds the command for longer than many agents wait.
+    "socket_timeout": 15,
+    "extractor_retries": 1,
+    # certifi comes along with yt-dlp; without this it would replace the system's certificates and SSL_CERT_FILE.
+    "compat_opts": {"no-certifi"},
 }
 # The JavaScript runtimes yt-dlp may use for sites that need one; doctor accepts either.
 # yt-dlp's own default enables deno only.
@@ -115,10 +125,14 @@ def is_capture_platform(url: str, info: dict) -> bool:
     return any(_is_capture_address(a) for a in (url, info.get("webpage_url"), info.get("original_url")))
 
 
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 # Colour codes yt-dlp may put around "ERROR:" when stderr is a terminal.
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
-# yt-dlp's advice to hand over cookies or a login, which this tool never takes.
-_LOGIN_ADVICE = re.compile(r"--username|--netrc|\bcookies\b", re.IGNORECASE)
+# yt-dlp's advice to use an option of its command line, which a learner does not have, or to hand
+# over cookies, which this tool never takes.
+_ADVICE = re.compile(r"(?<![\w-])--[A-Za-z]|\byt-dlp -U\b|\bcookies\b", re.IGNORECASE)
+# What yt-dlp puts behind an error that it did not expect; advice for its developers follows.
+_BUG_REPORT = "; please report this issue on"
 # yt-dlp names this option when a video asks for a passcode or a password of its own.
 _PASSCODE_OPTION = "--video-password"
 _PASSCODE_REASON = (
@@ -159,6 +173,15 @@ _SIGN_IN_CAPTIONS = (
 
 # The ways forward when the audio download itself failed: the switch is already on.
 _FILE_WAYS = "Ways forward: provide the video or audio file, or provide a transcript file."
+# How yt-dlp says that a site offers no sound without the picture.
+_NO_SUCH_FORMAT = "Requested format is not available"
+_NO_SOUND_TRACK = (
+    "This address has no sound track of its own, only the whole video, which tutor-any-lecture never downloads. "
+    + _FILE_WAYS
+)
+# How often the sound is asked for when its server answers 403: Bilibili and YouTube now and then
+# refuse an address that they have just handed out.
+_SOUND_GOES = 3
 
 
 # --- caption choice ----------------------------------------------------------
@@ -262,15 +285,57 @@ def pick_caption(info: dict, lecture_language: str) -> tuple[str, str, str] | No
 def _reason(error: Exception) -> str:
     """yt-dlp's message on one line, without colour codes or a leading "ERROR: ".
 
-    It ends before the first sentence that advises cookies or a password; the error's class
-    name when nothing is left. A video with a passcode gets a sentence of our own: yt-dlp's
-    advises, in the same sentence, to hand the passcode over.
+    It ends before the first sentence that advises cookies or an option of yt-dlp's command
+    line; the error's class name when nothing is left. A video with a passcode gets a sentence
+    of our own: yt-dlp's advises, in the same sentence, to hand the passcode over.
     """
     text = " ".join(_ANSI.sub("", str(error)).split()).removeprefix("ERROR: ")
     if _PASSCODE_OPTION in text:
         return _PASSCODE_REASON
-    kept = itertools.takewhile(lambda s: not _LOGIN_ADVICE.search(s), re.split(r"(?<=\.) ", text))
+    text = text.partition(_BUG_REPORT)[0]
+    kept = itertools.takewhile(lambda s: not _ADVICE.search(s), re.split(r"(?<=\.) ", text))
     return " ".join(kept) or type(error).__name__
+
+
+def _reported(error: BaseException) -> BaseException | None:
+    """The exception that a DownloadError reports, or None."""
+    exc_info = getattr(error, "exc_info", None)
+    return exc_info[1] if exc_info else None
+
+
+def _chain(error: BaseException) -> Iterator[BaseException]:
+    """``error``, the exception it reports, and the causes behind that one, each once."""
+    seen: list[BaseException] = []
+    step = error
+    while isinstance(step, BaseException) and not any(step is s for s in seen):
+        yield step
+        seen.append(step)
+        # yt-dlp's exceptions keep their cause, which may be a text, in an attribute of their own.
+        cause = getattr(step, "cause", None)
+        behind = cause if isinstance(cause, BaseException) else step.__cause__
+        step = (_reported(error) or behind) if step is error else behind
+
+
+def _with_scheme(url: str) -> str:
+    """``url`` with https:// in front when it was given without a scheme."""
+    url = url.strip()
+    return url if _SCHEME.match(url) else "https://" + url.removeprefix("//")
+
+
+def _host(url: str) -> str:
+    """The host of ``url``, or ``url`` itself when it has none that can be read."""
+    try:
+        return urlsplit(_with_scheme(url)).hostname or url
+    except ValueError:
+        return url
+
+
+def _unreadable(url: str, error: Exception) -> AcquireError:
+    """What to say of a page that could not be read."""
+    # The type itself: a certificate, a proxy or an answer cut short says more in its own words.
+    if any(type(e) is TransportError for e in _chain(error)):
+        return AcquireError(f"could not read the video page: {_host(url)} cannot be reached from this network")
+    return AcquireError(f"could not read the video page: {_reason(error)}")
 
 
 def _try_caption(url: str, kind: str, lang: str, duration: float | None) -> tuple[list[Segment], Health] | None:
@@ -308,6 +373,39 @@ def _try_caption(url: str, kind: str, lang: str, duration: float | None) -> tupl
     return segments, health(segments, duration)
 
 
+def _is_refusal(error: yt_dlp.utils.DownloadError) -> bool:
+    """Whether the server answered 403 (Forbidden)."""
+    answer = _reported(error)
+    return isinstance(answer, HTTPError) and answer.status == 403
+
+
+def _download_sound(url: str, folder: Path) -> Path:
+    """The audio stream of ``url``, downloaded into a folder of its own under ``folder``.
+
+    When its server refuses it, it is asked for again from the page on, which gives it a new
+    address: ``_SOUND_GOES`` times in all.
+    """
+    for go in itertools.count(1):
+        dl = folder / f"dl{go}"  # a new one each time, so that yt-dlp does not go on with a cut-off file
+        # Audio only: no "/best" fallback that could select a stream with video.
+        opts = _opts(format="bestaudio", outtmpl=str(dl / "%(id)s.%(ext)s"))
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([url])
+        except yt_dlp.utils.DownloadError as e:
+            if go < _SOUND_GOES and _is_refusal(e):
+                continue
+            reason = _reason(e)
+            # The switch is on here, so the ways forward offered are the two files only.
+            if _NO_SUCH_FORMAT in reason:
+                raise NeedsUserFile(_NO_SOUND_TRACK) from None
+            raise NeedsUserFile(f"The audio download failed ({reason}). {_FILE_WAYS}") from None
+        files = sorted(p for p in dl.iterdir() if p.is_file()) if dl.is_dir() else []
+        if not files:
+            raise NeedsUserFile(f"The audio download left no file. {_FILE_WAYS}")
+        return files[0]
+
+
 def _asr_from_audio(
     url: str, unit: Path, profile: Profile, duration: float | None, budget_minutes: float | None
 ) -> Transcript:
@@ -316,21 +414,10 @@ def _asr_from_audio(
     backend, model = asr.resolve_backend()
     asr.fetch_model(backend, model)
     with temp_dir() as tmp:
-        dl = tmp / "dl"
-        # Audio only: no "/best" fallback that could select a stream with video.
-        opts = _opts(format="bestaudio", outtmpl=str(dl / "%(id)s.%(ext)s"))
-        # The switch is on here, so the ways forward offered are the two files only.
-        try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                ydl.download([url])
-        except yt_dlp.utils.DownloadError as e:
-            raise NeedsUserFile(f"The audio download failed ({_reason(e)}). {_FILE_WAYS}") from None
-        files = sorted(p for p in dl.iterdir() if p.is_file()) if dl.is_dir() else []
-        if not files:
-            raise NeedsUserFile(f"The audio download left no file. {_FILE_WAYS}")
-        # Outside dl/, so it cannot collide with a download that is itself a .wav.
+        sound = _download_sound(url, tmp)
+        # Outside the download's folder, so it cannot collide with a download that is itself a .wav.
         wav = tmp / "audio.wav"
-        ffmpeg.extract_audio(files[0], wav)
+        ffmpeg.extract_audio(sound, wav)
         language = None if profile.lecture_language == "auto" else profile.lecture_language
         return asr.transcribe(
             wav,
@@ -365,7 +452,7 @@ def _metadata(url: str) -> tuple[dict, list[str]]:
     except (yt_dlp.utils.YoutubeDLError, ValueError) as e:
         # Wider than DownloadError: yt-dlp passes on, as they are, an address it has no handler
         # for (a RequestError) and one that cannot be split (a ValueError).
-        raise AcquireError(f"could not read the video page: {_reason(e)}") from e
+        raise _unreadable(url, e) from e
     # Before any caption or audio download: one unit holds one video.
     if info.get("_type") == "playlist" or "entries" in info:
         raise AcquireError("this URL is a playlist; pass the URL of one video")

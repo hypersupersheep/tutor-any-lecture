@@ -10,6 +10,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
@@ -161,6 +162,11 @@ def test_js_runtime_minimums(monkeypatch):
         "deno 2.2, node 20.18 (need deno >= 2.3 or node >= 22)",
     )
     assert with_versions({}) == (False, "deno and node not found")
+    (fix,) = [c.fix for c in doctor.CHECKS if c.name == "js_runtime"]
+    assert fix == (
+        "Optional: YouTube hands out a video's sound more reliably with it. It comes with speech recognition (run the "
+        "installer again with --with-asr, Windows -WithAsr); or install Deno 2.3+ or Node.js 22+."
+    )
 
 
 def test_config_dir_check(tmp_cfg):
@@ -277,7 +283,28 @@ def test_browser_candidates_per_platform(monkeypatch, plat):
             assert PureWindowsPath(c).suffix == ".exe" and not command_name(c), c
 
 
+def test_tool_version_looks_beside_this_python_first(monkeypatch, tmp_path):
+    # Deno comes with speech recognition into the folder of this Python's programs, where yt-dlp looks first too.
+    name = "deno" + (sysconfig.get_config_var("EXE") or "")
+    beside, on_path = tmp_path / "课程 资料" / name, tmp_path / "path" / name
+    for program in (beside, on_path):
+        program.parent.mkdir()
+        program.write_bytes(b"")
+        program.chmod(0o755)
+    versions = {beside.parent: b"deno 2.9.0", on_path.parent: b"deno 1.0.0"}
+    monkeypatch.setattr(doctor.sysconfig, "get_path", lambda scheme: str(beside.parent))
+    monkeypatch.setattr(doctor.subprocess, "run",
+                        lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, versions[Path(argv[0]).parent], b""))
+    monkeypatch.setenv("PATH", "")
+    assert doctor._tool_version("deno") == (2, 9)
+    monkeypatch.setenv("PATH", str(on_path.parent))
+    assert doctor._tool_version("deno") == (2, 9)
+    beside.unlink()
+    assert doctor._tool_version("deno") == (1, 0)
+
+
 def test_tool_version_handles_missing_and_failing_tools(monkeypatch):
+    monkeypatch.setattr(doctor.sysconfig, "get_path", lambda scheme: "/synthetic/scripts")
     monkeypatch.setattr(doctor.shutil, "which", lambda name: None)
     assert doctor._tool_version("deno") is None
 

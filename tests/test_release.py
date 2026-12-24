@@ -5,10 +5,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
 from packaging.version import Version
 
 from tools.build_skill_zip import build_zip, skill_folders
@@ -574,3 +576,24 @@ def test_one_lowest_python():
     found = lowest_pythons()
     assert [place for place, versions in found.items() if not versions] == []
     assert {place: set(versions) for place, versions in found.items()} == dict.fromkeys(found, {"3.11"})
+
+
+def test_ytdlp_comes_with_its_scripts():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+
+    def ytdlp(entries):
+        (entry,) = [r for r in map(Requirement, entries) if r.name == "yt-dlp"]
+        return entry
+
+    needed = ytdlp(project["dependencies"])
+    assert needed.extras == {"default"} and needed.marker is None
+    assert needed.specifier.contains("2026.12.12") and not needed.specifier.contains("2026.10.26")
+    runtime = ytdlp(project["optional-dependencies"]["asr"])
+    assert runtime.extras == {"deno"}
+
+    def wanted(system, machine):
+        return runtime.marker.evaluate({"sys_platform": system, "platform_machine": machine})
+
+    assert not wanted("win32", "ARM64")     # there is no Deno for it
+    for place in (("win32", "AMD64"), ("darwin", "arm64"), ("darwin", "x86_64"), ("linux", "aarch64")):
+        assert wanted(*place), place

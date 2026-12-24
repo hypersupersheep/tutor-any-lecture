@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,9 +47,20 @@ def _version_of(text: str) -> tuple[int, int] | None:
     return int(m.group(1)), int(m.group(2))
 
 
+def _find_program(name: str) -> str | None:
+    """The program ``name`` beside the programs of the Python that runs, else on PATH.
+
+    yt-dlp looks in the same order, and Deno comes along into that folder.
+    """
+    beside = os.path.join(sysconfig.get_path("scripts"), name + (sysconfig.get_config_var("EXE") or ""))
+    if os.path.isfile(beside) and os.access(beside, os.X_OK):
+        return beside
+    return shutil.which(name)
+
+
 def _tool_version(name: str) -> tuple[int, int] | None:
-    """The version that ``<name> --version`` prints, or None when the program is not on PATH."""
-    exe = shutil.which(name)
+    """The version that ``<name> --version`` prints, or None when there is no such program."""
+    exe = _find_program(name)
     if exe is None:
         return None
     try:
@@ -307,7 +319,8 @@ CHECKS: list[Check] = [
           "Otherwise make the tutor-any-lecture config folder writable, "
           "or point XDG_CONFIG_HOME (APPDATA on Windows) at a writable folder."),
     Check("js_runtime", False, check_js_runtime,
-          "Optional: install deno 2.3+ or node 22+ if a YouTube extraction asks for a JavaScript runtime."),
+          "Optional: YouTube hands out a video's sound more reliably with it. It comes with speech recognition "
+          "(run the installer again with --with-asr, Windows -WithAsr); or install Deno 2.3+ or Node.js 22+."),
     Check("browser", False, check_browser,
           "Optional: install Chrome, Chromium or Edge, or set CHROME_PATH to the browser executable; "
           "it is used only for rendered outputs."),
