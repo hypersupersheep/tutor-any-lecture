@@ -344,6 +344,96 @@ def test_invented_inline_quote_fails_quote_source(tmp_path):
     ]
 
 
+FEES = "the fees are taken before any interest is paid"
+
+
+@pytest.mark.parametrize("text, details", [
+    (f'It says "{FEES}" (0:42). It goes on (2:40).', ["is not at (0:42); found at 2:30"]),
+    (f'It goes on (2:40). It says "{FEES}" (0:42).', ["is not at (0:42); found at 2:30"]),
+    (f'It goes on (2:40). It says "{FEES}".', []),
+    (f'It says "{FEES}" (2:40). It goes on (0:42).', []),
+    (f'- one: "{FEES}"\n- two (2:40)', []),
+    (f'The words of both sides (2:40):\n\n| a | b |\n|---|---|\n| 1 | "{FEES}" |\n\nThey differ (0:12).', []),
+    (f'The words of both sides (0:42):\n\n| a | b |\n|---|---|\n| 1 | "{FEES}" |\n\nThey differ (0:12).',
+     ["is not at (0:42), (0:12); found at 2:30"]),
+    (f"It says (0:42):\n\n> {FEES}\n\nSo it is (2:40).", []),
+    (f"> {FEES} (0:42)\n\nSo it is (2:40).", ["is not at (0:42); found at 2:30"]),
+])
+def test_a_quotation_is_held_against_its_own_citation(tmp_path, text, details):
+    u = copy_fixture("ok", tmp_path)
+    add_segment(u, 150, 155, f"And {FEES}.")
+    append_to_note(u, f"\n\n{text}\n")
+    r = run_verify(u)
+    assert quote_source_details(r) == [f"quote '{FEES[:40]}…' {detail}" for detail in details]
+    assert entry(r, "citations")["status"] == ("WARN" if details else "PASS")
+
+
+def test_a_page_named_once_in_a_section(tmp_path):
+    words = "Simple: interest on the deposit only"
+    later = f'\n\nThe page says "{words}" (2:40).\n'
+
+    def result(name, text):
+        u = copy_fixture("ok", tmp_path / name)
+        append_to_note(u, text)
+        return quote_source_details(run_verify(u))
+
+    assert result("same", "\n\nInterest grows (slide 1, 0:42)." + later) == []
+    assert result("line", "\n\n## Rates\n\n*(slide 1, 0:42)*" + later) == []
+    assert result("new", "\n\nInterest grows (slide 1, 0:42).\n\n## Rates" + later) == [
+        f"quote '{words}' is not at (2:40); found on slide 1"]
+    # Only the page named last, and only before the quotation; the places looked at are shown.
+    assert result("last", "\n\nIt grows (slide 1). It stops (slide 2, 0:42)." + later) == [
+        f"quote '{words}' is not at (2:40), (slide 2); found on slide 1"]
+    assert result("after", later + "\nInterest grows (slide 1, 0:42).\n") == [
+        f"quote '{words}' is not at (2:40); found on slide 1"]
+
+
+def errata(place, words, before=""):
+    """Local helper: an errata section with one row, each line after ``before``."""
+    rows = ["| Place | As given | Should be |", "|---|---|---|", f"| {place} | {words} | the loan effect |"]
+    return "\n\n" + "\n".join(["<!-- tal:errata -->", *(before + row for row in rows), "<!-- /tal:errata -->"]) + "\n"
+
+
+@pytest.mark.parametrize("place, words, detail", [
+    ("3:30", "the loaning effect", None),
+    ("3:32", "the loaning effect", None),
+    ("3:28", "the loaning effect", None),
+    ("3:20–3:40", "the loaning effect", None),
+    ("[3:30](https://www.youtube.com/watch?v=x&t=210s)", "the loaning effect", None),
+    ("3:30", "The Loaning Effect!", None),
+    ("3:30", "“the loaning effect”", None),
+    ("3:30", "the … effect", None),
+    ("3:30", "… the loaning effect", None),
+    ("3:30", "[so] the loaning [e]ffect", None),
+    ("slide 2", "says loaning", None),
+    ("slide 2, 9:00", "says loaning", None),
+    ("the title", "says loaning", None),
+    ("3:30", "", None),
+    ("3:33", "the loaning effect", "errata 3:33: 'the loaning effect' stands at 3:30"),
+    ("3:27", "the loaning effect", "errata 3:27: 'the loaning effect' stands at 3:30"),
+    ("9:00", "… the loaning effect", "errata 9:00: 'the loaning effect' stands at 3:30"),
+    ("3:30", "says loaning", "errata 3:30: 'says loaning' is not in the transcript: copy the words as it has them"),
+    ("3:30", "loan", "errata 3:30: 'loan' is not in the transcript: copy the words as it has them"),
+])
+def test_errata_times(tmp_path, place, words, detail):
+    for before in ("", "> "):
+        u = stretch_unit(tmp_path / f"unit{len(before)}", [(180, 210), (540, 600)])
+        add_segment(u, 210.6, 240, "here is the loaning effect again")
+        append_to_note(u, errata(place, words, before))
+        r = entry(run_verify(u), "citations")
+        assert r["details"] == ([] if detail is None else [f"errata_time: {detail}"])
+        assert r["status"] == ("PASS" if detail is None else "WARN")
+
+
+def test_errata_times_come_after_the_links(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    set_source(u, "url", YT)
+    append_to_note(u, errata("0:42", "says loaning"))
+    assert [d.partition(":")[0] for d in entry(run_verify(u), "citations")["details"]] == ["time_links", "errata_time"]
+    UnitPaths(u).transcript.unlink()
+    assert "errata_time" not in " ".join(entry(run_verify(u), "citations")["details"])
+
+
 @pytest.mark.parametrize("text", [
     '\n\n- The lecturer warned that "banks always round the rate down" (slide 2, 2:40).\n',
     '\n\n> [!WARNING] Rounding\n> The lecturer warned that "banks always round the rate down".\n'
@@ -1755,10 +1845,10 @@ SHARE = "Of the first group 64% came (slide 2)."
     (SHARE.replace(" (slide 2)", ""), True, True),
     (f"{SHARE}\n\nSo 64% is a lot.", True, True),
     (SHARE, False, True),
-    (f"- {SHARE}\n- The others: 64%.", True, True),
+    (f"- {SHARE}\n- The others: 64%.", True, False),
     ("- Of the first group 64% came\n  (slide 2).", True, False),
     ("| Group | Share |\n|---|---|\n| first | 64% (slide 2) |", True, False),
-    ("| Group | Share |\n|---|---|\n| first | 64% |\n| second | (slide 2) |", True, True),
+    ("| Group | Share |\n|---|---|\n| first | 64% |\n| second | (slide 2) |", True, False),
     ("> [!WARNING]\n> Not 64% of all.\n> See the chart (slide 2).", True, False),
     ("> It was 64% then\n\n(slide 2)", True, False),
     ("Of the first group 64% came, as in\n$$\nx\n\ny\n$$\n(slide 2).", True, False),
@@ -1769,7 +1859,14 @@ SHARE = "Of the first group 64% came (slide 2)."
     ("> It was 64% then\n> $$\n> x\n> $$\n\n(slide 2)", True, False),
     ("- Of the group 64% came, as in\n  $$\n  x\n  $$\n  (slide 2).", True, False),
     ("- Of the group 64% came, as in\n  $$\n  x\n\n  y\n  $$\n  (slide 2).", True, False),
-    ("- Of the group 64% came, as in\n  $$\n  x\n  $$\n- See the chart (slide 2).", True, True),
+    ("- Of the group 64% came, as in\n  $$\n  x\n  $$\n- See the chart (slide 2).", True, False),
+    # A number has the slide of its own citation, and where that names none the one the section named last.
+    ("Of the group 64% came (slide 1). See the chart (slide 2).", True, True),
+    ("See the chart (slide 2). Of the group 64% came (slide 1).", True, True),
+    ("See the chart (slide 2). Of the group 64% came (2:40).", True, False),
+    ("See the chart (slide 2).\n\nOf the group 64% came (2:40).", True, False),
+    ("See the chart (slide 2).\n\n## Next\n\nOf the group 64% came (2:40).", True, True),
+    ("See the chart (slide 2).\n\n| a | b |\n|---|---|\n| 1 | 64% |", True, False),
     (f"{SHARE}\n\n> [!NOTE]\n> By the rule\n> $$\n> x\n> $$\n> that is 64% of ten.", True, False),
     ("Of the first group 64% came, as in\n$$\nx\n> y\n$$\n(slide 2).", True, False),
 ])

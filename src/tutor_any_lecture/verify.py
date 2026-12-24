@@ -23,6 +23,7 @@ from .cards import load_cards, miss_rewritten, validate_cards
 from .checks import NOT_APPLIED, CheckResult
 from .citations import (
     TIME,
+    TIME_RE,
     Citation,
     format_seconds,
     link_time_problems,
@@ -39,17 +40,15 @@ from .notecheck import (
     INLINE_QUOTE_RE,
     THRESHOLDS,
     check_note,
-    cited_places,
     cited_quote_contexts,
     cited_quotes,
     cut_note,
     marker_section_lines,
     marker_sections,
     measure_note,
-    strip_marker_sections,
 )
-from .notepictures import check_pictures, find_pictures, without_picture_blocks
-from .passages import CutNote
+from .notepictures import check_pictures, find_pictures
+from .passages import BLOCKQUOTE_PREFIX_RE, CutNote
 from .plan import Plan, load_plan, read_json, read_text
 from .slides import PHOTO_COPY_RE, Page, load_pages, max_label, page_ranges, page_words
 from .source import SourceInfo
@@ -70,6 +69,7 @@ from .textstats import (
     _outside_code,
     _short,
     hide_escaped_dollars,
+    mask_math,
     strip_code,
     unsegmented,
 )
@@ -85,8 +85,6 @@ SEVERITY = {"PASS": 0, "WARN": 1, "FAIL": 2}
 
 # "\$" is a literal currency sign: hidden behind this placeholder while math is removed.
 _DOLLAR_PLACEHOLDER = "\ue000"
-# Stands for each line of a formula where the places of a note are looked for.
-_MATH_HOLD = "\ue007"
 
 # "slides N–M" (en dash or hyphen-minus) is a range when N <= M; "slide N" takes one number.
 # Any number of them on a line.
@@ -118,6 +116,10 @@ WORD_EDGE_AFTER = rf"(?![^ {_CJK_CHARS}])"
 QUOTE_WINDOW_S = 60
 QUOTE_MIN_WORDS = 3
 QUOTE_SHOWN_CHARS = 40
+# errata_time: the words begin this near to the time beside them, in whole seconds.
+ERRATA_REACH_S = 2
+CELL_END_RE = re.compile(r"(?<!\\)\|")
+SLIDE_WORD_RE = re.compile(r"\bslides?\b", re.IGNORECASE)
 # An insertion inside a word, as in "[T]he" or "rate[s]", is letters in brackets with a letter
 # beside them. A word is letters and digits outside the CJK ranges, joined by inner apostrophes.
 BRACKETED_LETTERS_RE = re.compile(r"\[[^\W\d_]+\]")
@@ -214,11 +216,6 @@ def _without_math(text: str, put) -> str:
     for pattern in (DISPLAY_MATH_RE, BRACKET_MATH_RE, PAREN_MATH_RE, INLINE_MATH_RE):
         text = pattern.sub(put, text)
     return text.replace(_DOLLAR_PLACEHOLDER, "\\$")
-
-
-def _lecture_prose(md: str) -> str:
-    """The note without code, marker sections and the pictures that stand alone, with their captions."""
-    return strip_marker_sections(strip_code(without_picture_blocks(md)))
 
 
 def _own_words(note: CutNote, lines: list[str]) -> str:
@@ -359,10 +356,11 @@ def _citation_problems(cits, pages, duration, transcript, slides_only) -> dict:
 
 
 def _check_citations(cits, pages, duration, transcript, slides_only, md: str, source, lang: str) -> dict:
-    """The citation problems, then the quote_source and time_links sub-results folded in
+    """The citation problems, then the quote_source, time_links and errata_time sub-results folded in
     as "<sub-name>: <detail>"."""
     entry = _citation_problems(cits, pages, duration, transcript, slides_only)
-    for sub in (check_quote_source(md, transcript, pages, lang), _check_time_links(md, source)):
+    for sub in (check_quote_source(md, transcript, pages, lang), _check_time_links(md, source),
+                _check_errata_times(md, transcript)):
         if sub.status != "PASS":
             folded = _fold("citations", [sub])
             entry["status"] = max(entry["status"], folded["status"], key=SEVERITY.__getitem__)
@@ -643,8 +641,11 @@ def _found_elsewhere(readings: list[list[str]], places: list[str], sources: _Quo
     return None
 
 
-def check_quote_source(md: str, transcript, pages, lang: str) -> CheckResult:
+def check_quote_source(md: str, transcript, pages, lang: str, every_citation: bool = False) -> CheckResult:
     """Every cited quote is found at the place it cites (WARN when only elsewhere, FAIL when nowhere).
+
+    A quote is held against its own citation, or with ``every_citation`` against all those of ``md``
+    (``cited_quotes``).
 
     A quote with an insertion inside a word has several readings (``_readings``): one whose
     parts are all at the cited place is enough. A quote with no part long enough to check is a
@@ -660,8 +661,8 @@ def check_quote_source(md: str, transcript, pages, lang: str) -> CheckResult:
     words = None  # the slides without equations, read when the first quote needs them
     details: list[str] = []
     worst = "PASS"
-    quotes = cited_quotes(md)
-    inline = cited_quote_contexts(md)
+    quotes = cited_quotes(md, every_citation)
+    inline = cited_quote_contexts(md, every_citation)
     # The inline quotes are the last entries of cited_quotes, in the same order.
     contexts = [None] * (len(quotes) - len(inline)) + [(lead, tail) for _, _, lead, tail in inline]
     for (quote, cits), context in zip(quotes, contexts):
@@ -699,6 +700,59 @@ def check_quote_source(md: str, transcript, pages, lang: str) -> CheckResult:
             details.append(f"quote '{shown}' cited {cited} is not in the transcript or the slides")
             worst = "FAIL"
     return CheckResult("quote_source", worst, details)
+
+
+def _errata_rows(md: str) -> list[tuple[str, str]]:
+    """The first two cells of each data row of the errata tables, a link as its text."""
+    rows = []
+    for body in marker_sections(strip_code(md))["errata"]:
+        is_data = False
+        for line in body.split("\n"):
+            line = BLOCKQUOTE_PREFIX_RE.sub("", line).strip()
+            if not line.startswith("|"):
+                is_data = False
+                continue
+            cells = [cell.strip() for cell in CELL_END_RE.split(MD_LINK_URL_RE.sub(_link_text, line))[1:]]
+            if is_data and len(cells) > 1:
+                rows.append((cells[0], cells[1]))
+            is_data = is_data or not cells[0].strip(":-") and "-" in cells[0]  # the rule under the heads
+    return rows
+
+
+def _starts_of(part: str, sources: _QuoteSources) -> list[float]:
+    """The start of each segment in which the normalised ``part`` begins."""
+    edges = ("", "") if CJK_RE.search(part) else (WORD_EDGE_BEFORE, WORD_EDGE_AFTER)
+    found = re.finditer(edges[0] + re.escape(part) + edges[1], sources.all_text)
+    return [sources.segments[bisect_right(sources.starts, m.start()) - 1].start for m in found]
+
+
+def _check_errata_times(md: str, transcript: Transcript | None) -> CheckResult:
+    """WARN: words of the errata table that do not begin at the time beside them.
+
+    Read are the words up to the first editorial mark that has words before it, spelled as in
+    ``check_quote_source``. A row that names no time, or a slide, is not read.
+    """
+    rows = _errata_rows(md) if transcript is not None else []
+    sources = _QuoteSources(transcript, []) if rows else None
+    details = []
+    for place, words in rows:
+        times = [clock_seconds(t) for t in TIME_RE.findall(place)]
+        spoken = [part.strip() for part in EDITORIAL_RE.split(words) if _quote_norm(part)]
+        if not times or SLIDE_WORD_RE.search(place) or not spoken or unsegmented(words):
+            continue
+        readings = (EDITORIAL_RE.split(text) for text in _spellings(_quote_text(words)))
+        parts = [first for reading in readings if (first := next(filter(None, map(_quote_norm, reading)), None))]
+        starts = [start for part in _dedupe(parts) for start in _starts_of(part, sources)]
+        low, high = min(times) - ERRATA_REACH_S, max(times) + ERRATA_REACH_S
+        if any(low <= int(start) <= high for start in starts):
+            continue
+        shown = f"errata {place}: '{_short(spoken[0], QUOTE_SHOWN_CHARS)}'"
+        if starts:
+            nearest = min(starts, key=lambda start: max(low - start, start - high))
+            details.append(f"{shown} stands at {format_seconds(nearest)}")
+        else:
+            details.append(f"{shown} is not in the transcript: copy the words as it has them")
+    return CheckResult("errata_time", "WARN" if details else "PASS", details)
 
 
 def _span(start, end) -> tuple[int, int]:
@@ -998,39 +1052,34 @@ def _numbers(text: str) -> dict[NumberKey, str]:
     return found
 
 
-def _hold_lines(m: re.Match) -> str:
-    """A formula as as many lines, none of them empty: it does not end its place.
+def _read_off_pictures(note: CutNote, pages: list[Page]) -> set[NumberKey]:
+    """The numbers of the note's own prose that stand only where a slide with a picture is cited.
 
-    Each later line keeps its indentation and, when the formula opens on a '>' line, its '>' marks;
-    in any other formula a line that starts with '>' is an inequality.
-    """
-    opening_line = m.string[m.string.rfind("\n", 0, m.start()) + 1 : m.start()]
-    margin = re.compile(r"[\s>]*" if opening_line.lstrip().startswith(">") else r"\s*")
-    later = m.group().split("\n")[1:]
-    margins = [margin.match(line).group() if line.strip() else " " for line in later]
-    return "\n".join([_MATH_HOLD] + [start + _MATH_HOLD for start in margins])
-
-
-def _read_off_pictures(md: str, pages: list[Page]) -> set[NumberKey]:
-    """The numbers of the lecture prose that stand only in places that cite a slide with a picture.
-
-    A bar of a chart may show such a number, and no text of the unit holds it.
+    A bar of a chart may show such a number, and no text of the unit holds it. A number is held against
+    its own citation, as a quotation is (``CutNote.citations_of``).
     """
     pictured = {_slide_number(p) for p in pages if p.has_picture}
     if not pictured:
         return set()
+    own_words = note.without_tutor_words()
+    prose = set(note.prose_lines())
     beside_picture: set[NumberKey] = set()
     elsewhere: set[NumberKey] = set()
-    for text, cits in cited_places(_without_math(_lecture_prose(md), _hold_lines)):
-        if NOTE_CALLOUT_RE.match(text):
-            continue  # its numbers are the tutor's: not read
-        spans = _slide_spans(cits)
-        found = beside_picture if any(_is_in(n, spans) for n in pictured) else elsewhere
-        found.update(_numbers(text.replace(_MATH_HOLD, " ")))
+    for place in note.places():
+        if place.start not in prose or NOTE_CALLOUT_RE.match(note.lines[place.start]):
+            continue  # a NOTE box holds the tutor's numbers: not read
+        for i, line in enumerate(mask_math("\n".join(own_words[place.start : place.end])).split("\n"), place.start):
+            at = 0
+            for end in [*(group.end for group in note.groups(i, i + 1)), len(line)]:
+                if numbers := _numbers(line[at:end]):
+                    spans = _slide_spans(note.citations_of(place, i, at, at))
+                    found = beside_picture if any(_is_in(n, spans) for n in pictured) else elsewhere
+                    found.update(numbers)
+                at = end
     return beside_picture - elsewhere
 
 
-def _check_numbers(note: CutNote, md: str, transcript_text: str, pages: list[Page]) -> tuple[dict, list[str]]:
+def _check_numbers(note: CutNote, transcript_text: str, pages: list[Page]) -> tuple[dict, list[str]]:
     """WARN: numbers with a unit or a currency sign on one side only, compared by key and
     shown as written.
 
@@ -1045,7 +1094,7 @@ def _check_numbers(note: CutNote, md: str, transcript_text: str, pages: list[Pag
     in_note, in_sources = _numbers(_own_words(note, note.lines)), _numbers(words_of(pages))
     from_the_lecture = _numbers(_own_words(note, note.without_tutor_words()))
     asked_for = _numbers(words_of([page for page in pages if not page.has_picture]))
-    off_pictures = _read_off_pictures(md, pages)
+    off_pictures = _read_off_pictures(note, pages)
     details = [f"in the sources, not in the note: {shown}" for key, shown in in_sources.items()
                if key in asked_for and key not in in_note]
     unknown = {key: shown for key, shown in from_the_lecture.items() if key not in in_sources}
@@ -1241,7 +1290,7 @@ def run_verify(unit: Path) -> dict:
     transcript_text = transcript.text() if transcript is not None else ""
     sources = "\n".join([transcript_text] + [page_words(pg) for pg in pages])
 
-    numbers, read_off_pictures = _check_numbers(note, md, transcript_text, pages)
+    numbers, read_off_pictures = _check_numbers(note, transcript_text, pages)
     checks = [
         _check_citations(cits, pages, duration, transcript, facts.slides_only, md, source, lang),
         _check_coverage(cits, pages, md, note, plan.output_target, transcript),

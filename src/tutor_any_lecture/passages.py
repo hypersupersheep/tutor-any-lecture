@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .citations import GROUP_RE, Citation, parse
 from .notepictures import PICTURE_HOLD, hold_pictures, picture_blocks
@@ -45,7 +45,8 @@ CODE_HOLD_RE = re.compile("[\U000F0000-\U000FFFFD]")
 @dataclass(frozen=True)
 class Block:
     """A run of lines from ``start`` up to ``end``: a text (one paragraph), one of ``INTRODUCED``, or what ends a
-    passage: a heading, box, picture (its caption is the last line), rule, marker section or ``<details>`` line."""
+    passage: a heading, box, picture (its caption is the last line), rule, marker section or ``<details>`` line.
+    The words behind the tags of a ``<details>`` line are a text that begins on the same line."""
 
     kind: str
     start: int
@@ -103,7 +104,7 @@ def _formula(lines: list[str], i: int, stop: set[int]) -> tuple[int, bool] | Non
     j, text = i, text[2:]
     while "$$" not in text:
         j += 1
-        if j == len(lines) or j in stop:
+        if j == len(lines) or j in stop or HEADING_RE.match(lines[j]):
             return None
         text = hide_escaped_dollars(lines[j], "  ")
     rest = MARK_RE.sub("", text.partition("$$")[2])
@@ -193,22 +194,26 @@ class _Cutter:
         return tuple(_Cutter(blank + inside, [False] * end, set(), {}).cut())
 
     def _details_line(self, i: int) -> int:
-        """A line that begins with a <details> or <summary> tag: it ends the passage; its own words are a text."""
+        """A line that begins with a <details> or <summary> tag ends the passage. What follows its tags on the line
+        is a text, which goes on over the next lines when no </details> stands in between."""
         line = self.lines[i]
-        opens = self._count_details(line)
-        if opens and not self.open_details:
-            self.details_seen += 1
-        before, self.open_details = self.open_details, max(self.open_details, 1) if opens else self.open_details
+        before = self.open_details
+        self._follow_details(i, i + 1)
+        after = self.open_details
+        self.open_details = max(before, after, 1)  # the line's own words stand inside
+        if not before and not after and DETAILS_TAG_RE.search(line):
+            self.details_seen += 1  # it opens and closes on this line
         self._add("details", i, i + 1)
-        if HTML_TAG_RE.sub("", _SUMMARY_RE.sub("", line)).strip():
-            self._add("text", i, i + 1)
-            self._add("details", i, i + 1)
-        self.open_details = self._depth_after(line, before)
-        return i + 1
-
-    @staticmethod
-    def _count_details(line: str) -> int:
-        return sum(1 for m in DETAILS_TAG_RE.finditer(line) if not m.group().startswith("</"))
+        if not HTML_TAG_RE.sub("", _SUMMARY_RE.sub("", line)).strip():
+            self.open_details = after
+            return i + 1
+        end = self._end_of_text(i + 1) if after else i + 1
+        self._add("text", i, end)
+        self.open_details = after
+        self._follow_details(i + 1, end)
+        if not self.open_details:
+            self._add("details", end, end)  # closed behind the text: nothing after it belongs to it
+        return end
 
     @staticmethod
     def _depth_after(line: str, depth: int) -> int:
@@ -217,7 +222,7 @@ class _Cutter:
         return depth
 
     def _follow_details(self, start: int, end: int) -> None:
-        """The <details> tags inside lines that begin with something else."""
+        """Keeps count of the <details> tags in these lines."""
         for line in self.lines[start:end]:
             depth = self._depth_after(line, self.open_details)
             if depth and not self.open_details:
@@ -240,11 +245,14 @@ class _Cutter:
         self._follow_details(i, end)
         return end
 
-    def _text(self, i: int) -> int:
-        end = i
+    def _end_of_text(self, end: int) -> int:
         while end < len(self.lines) and not self._is_blank(end) and self._kind(end) == "text":
             formula = _formula(self.lines, end, self.stop)
             end = formula[0] if formula else end + 1
+        return end
+
+    def _text(self, i: int) -> int:
+        end = self._end_of_text(i)
         self._add("text", i, end)
         self._follow_details(i, end)
         return end
@@ -354,8 +362,11 @@ class CutNote:
                     heads = [i for i in range(block.start, block.end) if LIST_ITEM_RE.match(self.lines[i])]
                     out += [Place("list item", a, b, whole) for a, b in zip(heads, [*heads[1:], block.end])
                             if not is_toc_line(self.lines[a])]
+        texts = {block.start for block in self.blocks if block.kind == "text"}
         for block in self.blocks:
-            if block.kind in ("heading", "box"):
+            if block.kind == "details" and block.start < block.end and block.start not in texts:  # the words of its <summary>
+                out.append(Place("paragraph", block.start, block.end, (block.start, block.end)))
+            elif block.kind in ("heading", "box"):
                 out.append(Place(block.kind, block.start, block.end, (block.start, block.end)))
             elif block.has_caption:
                 out.append(Place("caption", block.end - 1, block.end, (block.end - 1, block.end)))
@@ -368,22 +379,43 @@ class CutNote:
         return [Group(i, a, b, cited) for i in range(start, end) for a, b, cited in groups_in(self.lines[i])]
 
     def cited_by(self, place: Place, line: int, start: int, end: int) -> list[Group]:
-        """The groups that words of ``place`` are held against: the first one after them in the place, else the
-        last one before them; in a place without one, the last of its passage before the place and the first after."""
+        """The groups that the words of ``place`` from ``start`` to ``end`` of ``line`` are held against.
+
+        The first group after them in the place, else the last one before them; for a blockquote, which is one
+        quotation, all it has. In a place without one: the last of its passage before the place and the first
+        after it, and for a blockquote whose passage has none, those of the next line with text.
+        """
         own = self.groups(place.start, place.end)
-        if own:
+        if own and place.kind != "blockquote":
             after = [g for g in own if (g.line, g.start) >= (line, end)]
             return after[:1] or [g for g in own if (g.line, g.end) <= (line, start)][-1:]
-        return self.groups(place.passage[0], place.start)[-1:] + self.groups(place.end, place.passage[1])[:1]
+        near = own or self.groups(place.passage[0], place.start)[-1:] + self.groups(place.end, place.passage[1])[:1]
+        return near or (self._cited_below(place) if place.kind == "blockquote" else [])
+
+    def _cited_below(self, place: Place) -> list[Group]:
+        """The groups of the first line with text below ``place``, pictures and marker sections passed over."""
+        passed = {i for b in self.blocks if b.kind in ("marker", "picture") for i in range(b.start, b.end)}
+        below = next((i for i in range(place.end, len(self.lines)) if i not in passed and self.lines[i].strip()), None)
+        return [] if below is None else self.groups(below, below + 1)
 
     def page_named(self, line: int, start: int) -> list[Citation]:
-        """The slides that the H2 section named last before this point, outside its marker sections."""
+        """The slides of the last group before this point that names one, in the same H2 section and outside its
+        marker sections."""
         first = next((i for i in range(line, -1, -1) if i not in self.marked and self.lines[i].startswith(("# ", "## "))), 0)
         for group in reversed(self.groups(first, line + 1)):
             slides = [c for c in group.citations if c.kind == "slide"]
             if slides and group.line not in self.marked and (group.line, group.end) <= (line, start):
                 return slides
         return []
+
+    def citations_of(self, place: Place, line: int, start: int, end: int) -> list[Citation]:
+        """What the words from ``start`` to ``end`` of ``line`` cite (``cited_by``). When that names no slide, the
+        page that the section named last (``page_named``) comes after it, each slide as a group of its own."""
+        cited = [c for group in self.cited_by(place, line, start, end) for c in group.citations]
+        if not cited or any(c.kind == "slide" for c in cited):
+            return cited
+        return cited + [replace(c, raw=f"(slides {c.start}–{c.end})" if c.end else f"(slide {c.start})")
+                        for c in self.page_named(line, start)]
 
     def after_last_citation(self, blocks: Sequence[Block]) -> tuple[bool, bool, list[str]]:
         """Of a passage or the inside of a box: whether it cites, whether it has a mark, and the texts after the

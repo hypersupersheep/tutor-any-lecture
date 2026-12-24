@@ -259,25 +259,8 @@ def picture_blocks(md: str) -> list[PictureBlock]:
 
 # ---------------------------------------------------------------- the note without them
 
-# Stands for a picture in the text that quotations are read from, and in front of a caption there.
+# Stands for a picture in the text that quotations are read from.
 PICTURE_HOLD = "\ue004"
-CAPTION_MARK = "\ue005"
-
-
-def _replace_blocks(md: str, keeps_captions: bool) -> str:
-    lines = md.split("\n")
-    out: list[str] = []
-    i = 0
-    for block in picture_blocks(md):
-        out += lines[i : block.picture]
-        if out and out[-1].strip():
-            out.append("")
-        if keeps_captions and block.caption is not None:
-            out += [CAPTION_MARK + lines[block.caption], ""]
-        i = block.end
-        while i < len(lines) and not lines[i].strip():
-            i += 1
-    return "\n".join(out + lines[i:])
 
 
 def without_picture_blocks(md: str) -> str:
@@ -286,12 +269,17 @@ def without_picture_blocks(md: str) -> str:
     An empty line stays or comes in where a block stood, so the texts above and below it are never
     one paragraph. Line numbers are not kept.
     """
-    return _replace_blocks(md, keeps_captions=False)
-
-
-def with_captions_only(md: str) -> str:
-    """``without_picture_blocks``, each caption kept as a paragraph of its own that begins with ``CAPTION_MARK``."""
-    return _replace_blocks(md, keeps_captions=True)
+    lines = md.split("\n")
+    out: list[str] = []
+    i = 0
+    for block in picture_blocks(md):
+        out += lines[i : block.picture]
+        if out and out[-1].strip():
+            out.append("")
+        i = block.end
+        while i < len(lines) and not lines[i].strip():
+            i += 1
+    return "\n".join(out + lines[i:])
 
 
 def hold_pictures(md: str) -> str:

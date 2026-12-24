@@ -585,6 +585,64 @@ def test_short_cjk_quote_counts_from_six_characters():
     assert uncited('## A\n\nThe phrase "abcdefghijklmn" here.\n', "en") == "PASS"
 
 
+LONG = '"the rate applies to the balance"'
+
+
+@pytest.mark.parametrize("text, place", [
+    (f"- A point: {LONG}", "list item '- A point: \"the rate applies to the balance\"'"),
+    (f"Two points:\n\n1. one\n2. {LONG}\n   and more", "list item '2. \"the rate applies to the balance\" and more'"),
+    (f"> [!WARNING] Rates\n> It says {LONG} (tutor).", "box 'Rates It says \"the rate applies to the balance\" (tutor).'"),
+    (f"| a | b |\n|---|---|\n| 1 | {LONG} |", "table row '| 1 | \"the rate applies to the balance\" |'"),
+    (f"It says {LONG}.", "paragraph 'It says \"the rate applies to the balance\".'"),
+    (f"<details><summary>It says {LONG}</summary>\n\nYes (0:42).\n\n</details>",
+     "paragraph '<details><summary>It says \"the rate applies to the balance\"…'"),
+    (f"<details><summary>A</summary>It says {LONG}</details>\nYes (0:42).",
+     "paragraph '<details><summary>A</summary>It says \"the rate applies to t…'"),
+    (f"It says {LONG}.\n\nSo it is (0:42).", "paragraph 'It says \"the rate applies to the balance\".'"),
+])
+def test_a_quotation_needs_a_citation_wherever_it_stands(text, place):
+    def uncited_quote(md):
+        results = check_note(f"## Part\n\n{md}\n", "en", "deep", 90, "markdown", "en")
+        return status_of(results, "uncited_quote"), details_of(results, "uncited_quote")
+
+    assert uncited_quote(text) == ("FAIL", [f"quote in {place} has no citation"])
+    assert uncited_quote(text.replace(LONG, f"{LONG} (0:42)")) == ("PASS", [])
+
+
+@pytest.mark.parametrize("text", [
+    f"- one: {LONG}\n- two (2:40)",
+    f"Two points (2:40):\n\n- one: {LONG}\n- two",
+    f"The words of both sides (2:40):\n\n| a | b |\n|---|---|\n| 1 | {LONG} |",
+    f"| a | b |\n|---|---|\n| 1 | {LONG} |\n\nThey differ (0:12).",
+    f"It says {LONG}:\n\n$$x$$\n\n(0:42)",
+    f"It says {LONG}:\n\n> A definition of it. (0:42)",
+    f"- [{LONG}](#part)",
+    f"### {LONG}",
+    f"`{LONG}`",
+    f"<!-- tal:check -->\n- {LONG}\n<!-- /tal:check -->",
+    f"<details><summary>Answer</summary> It says {LONG}\n(0:42).</details>",
+    f"<details><summary>Answer</summary> It says {LONG}\n- one (0:42)\n</details>",
+    f"<details><summary>It says {LONG} (0:42)</summary>\n\nYes.\n\n</details>",
+])
+def test_the_citation_of_the_passage_is_enough(text):
+    results = check_note(f"## Part\n\n{text}\n", "en", "deep", 90, "markdown", "en")
+    assert details_of(results, "uncited_quote") == [] and details_of(results, "uncited_blockquote") == []
+
+
+def test_a_blockquote_is_cited_by_its_passage():
+    def uncited_blockquote(text):
+        return details_of(check_note(f"## Part\n\n{text}\n", "en", "deep", 90, "markdown", "en"), "uncited_blockquote")
+
+    quote = "> A definition of it."
+    assert uncited_blockquote(quote) == ["blockquote 'A definition of it.' has no citation"]
+    assert uncited_blockquote(f"{quote}\n\n$$x$$\n\nSo it is (0:42).") == []
+    assert uncited_blockquote(f"The rate has a definition (0:42):\n\n{quote}") == []
+    assert uncited_blockquote(f"{quote}\n\nSo it is (tutor).") != []
+    # The line below it counts even when that begins something else, a picture passed over.
+    assert uncited_blockquote(f"{quote}\n\n> [!WARNING] Not so (0:42)\n> Never.") == []
+    assert uncited_blockquote(f"{quote}\n\n![A chart](figures/a.png)\n\n*It grows (slide 1).*\n\nSo it is (0:42).") == []
+
+
 def test_cited_quote_contexts_give_the_lead_in_and_the_tail():
     md = (
         "## A\n\n> A blockquote of some length here. (0:10)\n\n"

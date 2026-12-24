@@ -1,33 +1,36 @@
 """Structure and length checks for explanation.md, scaled by goal and duration.
 
-Pure functions, standard library only. Three text views are built once:
-W (the note with code removed), P (W without marker sections and without the pictures that
-stand alone, with their captions: the lecture prose) and the marker bodies of W.
+Pure functions, standard library only. ``passages`` cuts the note into blocks (``cut_note``),
+which the rules on length, quotations and citations read. The others read W (the note with code
+removed), P (W without marker sections and without the pictures that stand alone, with their
+captions) and the marker bodies of W.
 """
 
 from __future__ import annotations
 
 import math
 import re
+from typing import NamedTuple
 
 from .checks import NOT_APPLIED, CheckResult
 from .citations import Citation, parse
-from .notepictures import CAPTION_MARK, PICTURE_HOLD, hold_pictures, with_captions_only, without_picture_blocks
+from .notepictures import PICTURE_HOLD, without_picture_blocks
 from .passages import (
     BLOCKQUOTE_PREFIX_RE,
     CALLOUT_START_RE,
     CALLOUT_TAG_RE,
+    CODE_HOLD_RE,
     DETAILS_TAG_RE,
     HEADING_RE,
     TOC_MARKDOWN_RE,
     TOC_OBSIDIAN_RE,
     CutNote,
+    Place,
     cut,
     groups_in,
     is_toc_line,
     shows_only_pictures,
 )
-from .passages import CODE_HOLD_RE as HELD_CODE_RE
 from .plan import QUOTE_DENSITIES
 from .textstats import (
     ANGLE_URL_RE,
@@ -35,7 +38,6 @@ from .textstats import (
     CJK_RE,
     DISPLAY_MATH_RE,
     HTML_TAG_RE,
-    INLINE_CODE_RE,
     INLINE_MATH_RE,
     MARK_RE,
     MD_LINK_URL_RE,
@@ -100,7 +102,6 @@ H4_RE = re.compile(r"^#{4,6} ")
 NUMBERED_HEADING_RE = re.compile(r"^#+ *(?:\d+[.)]|\d+(?:\.\d+)+[.)]?) ")
 CALLOUT_RE = re.compile(r"^\s*>\s*\[!([A-Za-z]+)\]")
 NUMBERED_ITEM_RE = re.compile(r"^\s*\d+[.)]\s+")
-PARA_BREAK_RE = re.compile(r"^(#|\||>|\s*[-*] |\s*\d+\. |---)")
 # The (open, close) quotation mark pairs. On one line marks pair left to right, never
 # nested: an opening mark takes the first closing mark of its pair after it.
 QUOTE_PAIRS = (
@@ -130,12 +131,7 @@ CLAUSE_END_RE = re.compile(r"[.!?;。！？；]")
 BOLD_RE = re.compile(r"\*\*[^*\n]+\*\*")
 HIGHLIGHT_RE = re.compile(r"==[^=\n]+==")
 BULLET_RE = re.compile(r"^\s*[-*+] ")
-# A list item line, as the paragraph splitter breaks on it.
-LIST_ITEM_RE = re.compile(r"^\s*(?:[-*]|\d+\.) ")
 NONSPACE_RE = re.compile(r"\S")
-# cited_quotes holds each inline code span as <CODE_HOLD><index><CODE_HOLD> (a private-use character).
-CODE_HOLD = "\ue001"
-CODE_HOLD_RE = re.compile(rf"{CODE_HOLD}(\d+){CODE_HOLD}")
 
 
 # ---------------------------------------------------------------- markers
@@ -226,75 +222,40 @@ def cut_note(md: str) -> CutNote:
 # ---------------------------------------------------------------- text helpers
 
 
-def _split(lines: list[str]) -> tuple[list[list[int]], list[int]]:
-    """Port of the v1 note_stats.sh splitter, by line index: $$ blocks join the current paragraph;
-    headings, tables, blockquotes, list items and rules end one and belong to none.
-
-    Returns the paragraphs and the non-blank lines that belong to none.
-    """
-    paras: list[list[int]] = []
-    breaks: list[int] = []
-    cur: list[int] = []
-    in_math = False
-
-    def flush() -> None:
-        nonlocal cur
-        if cur:
-            paras.append(cur)
-            cur = []
-
-    for i, line in enumerate(lines):
-        s = line.strip()
-        if s.startswith("$$"):
-            if s == "$$":
-                in_math = not in_math
-            cur.append(i)
-        elif in_math:
-            cur.append(i)
-        elif not s:
-            flush()
-        elif PARA_BREAK_RE.match(line):
-            flush()
-            breaks.append(i)
-        else:
-            cur.append(i)
-    flush()
-    return paras, breaks
-
-
-def _is_quote_line(line: str) -> bool:
-    return line.lstrip().startswith(">")
-
-
-def _inline_quotes(line: str) -> list[str]:
-    """The quoted spans on one line that is not a '>' line."""
-    return [q for q, _, _ in _inline_contexts(line)]
-
-
-def _inline_contexts(line: str) -> list[tuple[str, str, str]]:
-    """(quote, lead-in, tail) of each quote on one line that is not a '>' line."""
-    return [] if _is_quote_line(line) else _quote_contexts(line)
-
-
 def _is_quote(inner: str) -> bool:
     """A quoted span counts as a quote from 15 characters, or from 6 when it holds a CJK character."""
     key = "quote_min_cjk_chars" if CJK_RE.search(inner) else "quote_min_chars"
     return len(inner) >= THRESHOLDS[key]
 
 
-def _quote_contexts(line: str) -> list[tuple[str, str, str]]:
-    """(quote, lead-in, tail) of each quoted span long enough to be a quote on one line,
-    marks paired left to right.
+class _Quoted(NamedTuple):
+    """A quoted span of a line: its words, where its marks begin and end, and the text round it."""
 
-    The lead-in is the text before the opening mark back to the last clause end; the tail
-    is the text after the closing mark up to the next clause end or the line's end.
-    """
+    words: str
+    start: int
+    end: int
+    lead_in: str  # the text before the opening mark back to the last clause end
+    tail: str  # the text after the closing mark up to the next clause end or the line's end
+
+
+def _quoted_spans(line: str) -> list[_Quoted]:
+    """The quoted spans long enough to be a quotation on one line, marks paired left to right."""
     out = []
     for m in INLINE_QUOTE_RE.finditer(line):
         inner = next(g for g in m.groups() if g is not None)
         if _is_quote(inner):
-            out.append((inner, CLAUSE_END_RE.split(line[: m.start()])[-1], CLAUSE_END_RE.split(line[m.end() :])[0]))
+            out.append(_Quoted(inner, *m.span(), CLAUSE_END_RE.split(line[: m.start()])[-1],
+                               CLAUSE_END_RE.split(line[m.end() :])[0]))
     return out
+
+
+def _inline_quotes(line: str) -> list[str]:
+    """The quotations on one line that is not a '>' line."""
+    return [] if _is_quote_line(line) else [q.words for q in _quoted_spans(line)]
+
+
+def _is_quote_line(line: str) -> bool:
+    return line.lstrip().startswith(">")
 
 
 def _blockquotes(lines: list[str]) -> list[tuple[int, int]]:
@@ -324,7 +285,7 @@ def _counted(text: str, keeps_formulas: bool) -> str:
     held code. What looks like one of them inside a formula belongs to the formula, which stays or goes whole."""
     masked = mask_math(text)
     spans = [(start, end) for start, end, _ in groups_in(masked)]
-    spans += [m.span() for pattern in (MARK_RE, CALLOUT_TAG_RE, HTML_TAG_RE, HELD_CODE_RE) for m in pattern.finditer(masked)]
+    spans += [m.span() for pattern in (MARK_RE, CALLOUT_TAG_RE, HTML_TAG_RE, CODE_HOLD_RE) for m in pattern.finditer(masked)]
     kept, at = [], 0
     for start, end in sorted(spans):
         kept.append((text if keeps_formulas else masked)[at:start])
@@ -350,150 +311,80 @@ def _quoted_words(text: str) -> str:
     return _without_citations(text.replace(PICTURE_HOLD, " "))
 
 
-def _shows_only_pictures(quote_lines: list[str]) -> bool:
-    """Whether a blockquote, its pictures held, has nothing but pictures and citations: it quotes nothing."""
-    text = " ".join(BLOCKQUOTE_PREFIX_RE.sub("", line) for line in quote_lines)
-    return PICTURE_HOLD in text and not _quoted_words(text)
-
-
-def _hold_inline_code(md: str) -> tuple[str, list[str]]:
-    """``md`` without fenced code blocks, each inline code span replaced by a placeholder.
-
-    The placeholder holds no quote mark and no parenthesis, so code is never read as a
-    quote or a citation; ``_restore_inline_code`` puts each span back as written. One line
-    is kept per line outside fenced blocks, as in strip_code.
-    """
-    spans: list[str] = []
-
-    def hold(m: re.Match) -> str:
-        spans.append(m.group(0))
-        return f"{CODE_HOLD}{len(spans) - 1}{CODE_HOLD}"
-
-    lines = md.split("\n")
-    kept = [INLINE_CODE_RE.sub(hold, line) for line, fenced in zip(lines, fenced_lines(lines)) if not fenced]
-    return "\n".join(kept), spans
-
-
-def _restore_inline_code(text: str, spans: list[str]) -> str:
-    return CODE_HOLD_RE.sub(lambda m: spans[int(m.group(1))], text)
-
-
-def _list_items(lines: list[str], breaks: list[int]) -> list[list[int]]:
-    """Each list item among ``breaks``: its bullet line, then the indented lines that continue it."""
-    items: list[list[int]] = []
-    for i in breaks:
-        if not LIST_ITEM_RE.match(lines[i]):
+def _quotes_in(note: CutNote, place: Place) -> list[tuple[int, _Quoted]]:
+    """(line, quotation) of each one in ``place``, a blockquote apart."""
+    found = []
+    for i in range(place.start, place.end):
+        line = note.lines[i]
+        if place.kind == "box":  # its marks go, the positions stay
+            line = BLOCKQUOTE_PREFIX_RE.sub(lambda m: " " * len(m.group()), line)
+        elif _is_quote_line(line):
             continue
-        item = [i]
-        j = i + 1
-        while (
-            j < len(lines)
-            and lines[j][:1] in (" ", "\t")
-            and lines[j].strip()
-            and not LIST_ITEM_RE.match(lines[j])
-            and not _is_quote_line(lines[j])
-        ):
-            item.append(j)
-            j += 1
-        items.append(item)
-    return items
+        found += [(i, q) for q in _quoted_spans(line)]
+    return found
 
 
-def _inline_places(lines: list[str]) -> list[list[int]]:
-    """The lines of each place outside the '>' lines that its citations cover together: a paragraph,
-    a list item (its bullet line and its indented continuation lines), any other line by itself."""
-    paras, breaks = _split(lines)
-    items = _list_items(lines, breaks)
-    continued = {i for item in items for i in item[1:]}  # read with their list item, not as a paragraph
-    places = [rest for para in paras if (rest := [i for i in para if i not in continued])]
-    bullet_lines = {item[0] for item in items}
-    return places + items + [[i] for i in breaks if i not in bullet_lines and not _is_quote_line(lines[i])]
+def cited_quotes(md: str, every_citation: bool = False) -> list[tuple[str, list[Citation]]]:
+    """The quotations of the lecture prose that carry a citation, each with what it is held against.
 
+    Code, contents lines and the marker sections are not read. Inline code inside a quotation stays in
+    its text as written, and citation groups are removed from it. A blockquote that is no box is one
+    quotation. Each is held against its own citation (``CutNote.citations_of``), or with
+    ``every_citation`` against all the citations of ``md``. Blockquotes come first, then inline
+    quotations, each in document order.
 
-def _blockquote_citations(lines: list[str], a: int, b: int) -> list[Citation]:
-    """The citations of the blockquote ``lines[a:b]``: inside it, or on the next line with text that is no caption."""
-    after = next((x for x in lines[b:] if x.strip() and not x.startswith(CAPTION_MARK)), "")
-    return parse("\n".join(lines[a:b])) or parse(after)
-
-
-def cited_places(prose: str) -> list[tuple[str, list[Citation]]]:
-    """Every place of ``prose`` (its text) with the citations that cover it, as ``cited_quotes`` pairs them:
-    a paragraph, a list item, a table row, a callout, a blockquote."""
-    lines = prose.split("\n")
-    places = []
-    for a, b in _blockquotes(lines):
-        text = "\n".join(lines[a:b])
-        places.append((text, parse(text) if CALLOUT_START_RE.match(lines[a]) else _blockquote_citations(lines, a, b)))
-    for place in _inline_places(lines):
-        text = "\n".join(lines[i] for i in place if not _is_quote_line(lines[i]))
-        places.append((text, parse("\n".join(lines[i] for i in place))))
-    return places
-
-
-def cited_quotes(md: str) -> list[tuple[str, list[Citation]]]:
-    """The quotes of the lecture prose that carry a citation, each with the citations that cover it.
-
-    Read as check_note reads them: fenced code and the marker sections are left out, and
-    code is never a quote or a citation. Inline code inside a quote stays in its text as
-    written. A blockquote that is not a callout is cited inside or on its next non-empty
-    line. An inline quote (``_is_quote``) is cited by its paragraph; in a list item by the
-    item (its bullet line and its indented continuation lines); on another line outside
-    paragraphs (a table row, a heading) by that line; inside a callout by the whole
-    callout. Citation groups are removed from the quote text. Blockquotes come first, then
-    inline quotes, each in document order.
-
-    Nothing inside a picture (its description, its title, an attribute) is a quote. A
-    picture alone on its line is left out, and its caption is a paragraph of its own.
+    Nothing inside a picture (its description, its title, an attribute) is a quotation; a caption is a
+    place of its own.
     """
-    return [(q, cits) for q, cits, _ in _cited(md)]
+    return [(q, cits) for q, cits, _ in _cited(md, every_citation)]
 
 
-def cited_quote_contexts(md: str) -> list[tuple[str, list[Citation], str, str]]:
-    """(quote, citations, lead-in, tail) of each inline quote, in the order ``cited_quotes``
+def cited_quote_contexts(md: str, every_citation: bool = False) -> list[tuple[str, list[Citation], str, str]]:
+    """(quotation, citations, lead-in, tail) of each inline quotation, in the order ``cited_quotes``
     uses; blockquotes are left out, so these are the last entries of ``cited_quotes``.
 
-    The lead-in is the text on the quote's line before its opening mark, back to the last
+    The lead-in is the text on the quotation's line before its opening mark, back to the last
     ``.``, ``!``, ``?``, ``;``, ``。``, ``！``, ``？`` or ``；``; the tail is the text after its
     closing mark up to the next such mark or the line's end.
     """
-    return [(q, cits, *context) for q, cits, context in _cited(md) if context is not None]
+    return [(q, cits, *context) for q, cits, context in _cited(md, every_citation) if context is not None]
 
 
-def _cited(md: str) -> list[tuple[str, list[Citation], tuple[str, str] | None]]:
-    """``cited_quotes`` with the (lead-in, tail) of each inline quote; None for a blockquote."""
-    held, spans = _hold_inline_code(hold_pictures(with_captions_only(md)))
-    p_lines = strip_marker_sections(held).split("\n")
-    out: list[tuple[str, list[Citation], tuple[str, str] | None]] = []
-    inline: list[tuple[int, tuple[str, str, str], list[Citation]]] = []  # (line index, context, citations)
-
-    def add(group: list[int], quotes_on) -> None:
-        """The quotes on the lines of ``group``, each cited by the citations of the whole group."""
-        cits = parse("\n".join(p_lines[i] for i in group))
-        if cits:
-            inline.extend((i, q, cits) for i in group for q in quotes_on(p_lines[i]))
-
-    for a, b in _blockquotes(p_lines):
-        if CALLOUT_START_RE.match(p_lines[a]):
-            add(list(range(a, b)), lambda line: _quote_contexts(BLOCKQUOTE_PREFIX_RE.sub("", line)))
-            continue
-        if _shows_only_pictures(p_lines[a:b]):
-            continue
-        cits = _blockquote_citations(p_lines, a, b)
-        if cits:
-            text = " ".join(BLOCKQUOTE_PREFIX_RE.sub("", line) for line in p_lines[a:b])
-            out.append((_quoted_words(text), cits, None))
-    for place in _inline_places(p_lines):
-        add(place, _inline_contexts)
-    inline.sort(key=lambda t: t[0])  # stable: quotes on one line keep their order
-    out.extend((_quoted_words(q), cits, (lead, tail)) for _, (q, lead, tail), cits in inline)
+def _cited(md: str, every_citation: bool) -> list[tuple[str, list[Citation], tuple[str, str] | None]]:
+    """``cited_quotes`` with the (lead-in, tail) of each inline quotation; None for a blockquote."""
+    note = cut_note(md)
+    every = [c for group in note.groups(0, len(note.lines)) for c in group.citations] if every_citation else []
 
     def restore(text: str) -> str:
-        return _restore_inline_code(text, spans).replace(PICTURE_HOLD, "").replace(CAPTION_MARK, "")
+        return note.restore(text).replace(PICTURE_HOLD, "")
 
-    return [
-        (restore(q), cits, None if context is None else (restore(context[0]), restore(context[1])))
-        for q, cits, context in out
-    ]
+    blocks, inline = [], []
+    for place in note.places():
+        if place.kind == "blockquote":
+            text = note.text(place.start, place.end)
+            cits = every or note.citations_of(place, place.start, 0, 0)
+            if cits and not shows_only_pictures(text):
+                words = " ".join(BLOCKQUOTE_PREFIX_RE.sub("", line) for line in text.split("\n"))
+                blocks.append((restore(_quoted_words(words)), cits, None))
+            continue
+        for i, q in _quotes_in(note, place):
+            if cits := every or note.citations_of(place, i, q.start, q.end):
+                inline.append((restore(_quoted_words(q.words)), cits, (restore(q.lead_in), restore(q.tail))))
+    return blocks + inline
+
+
+def _uncited_quotes(note: CutNote) -> tuple[list[str], list[str]]:
+    """The blockquotes, and the places with a quotation, that neither cite nor stand in a passage that does."""
+    blocks, inline = [], []
+    for place in note.places():
+        shown = f"'{_short(note.written(place.start, place.end))}' has no citation"
+        if place.kind == "blockquote":
+            if not note.cited_by(place, place.start, 0, 0) and not shows_only_pictures(note.text(place.start, place.end)):
+                blocks.append(f"blockquote {shown}")
+        elif place.kind in ("paragraph", "box", "list item", "table row"):
+            if not note.groups(*place.passage) and _quotes_in(note, place):
+                inline.append(f"quote in {place.kind} {shown}")
+    return blocks, inline
 
 
 _CLOSERS = r"""[*_"'”’»」』）)\]]*"""
@@ -722,19 +613,9 @@ def _check_args(goal: str, quote_density: str) -> None:
         raise ValueError(f"unknown quote_density {quote_density!r}; expected one of {', '.join(QUOTE_DENSITIES)}")
 
 
-def _prose(md: str) -> tuple[str, list[str]]:
-    """The lecture prose P of ``md``, and its lines as quotes are read from them, their pictures held."""
-    md = without_picture_blocks(md)
-    quote_lines = strip_marker_sections(strip_code(hold_pictures(md))).split("\n")
-    return strip_marker_sections(strip_code(md)), quote_lines
-
-
-def _lecture_blockquotes(quote_lines: list[str]) -> list[tuple[int, int]]:
-    """The ``_blockquotes`` that quote the lecture: no callout, and more than a picture."""
-    return [
-        (a, b) for a, b in _blockquotes(quote_lines)
-        if not CALLOUT_START_RE.match(quote_lines[a]) and not _shows_only_pictures(quote_lines[a:b])
-    ]
+def _prose(md: str) -> str:
+    """``md`` without code, marker sections and the pictures that stand alone, with their captions."""
+    return strip_marker_sections(strip_code(without_picture_blocks(md)))
 
 
 def _joined(note: CutNote, indexes) -> str:
@@ -837,7 +718,7 @@ def measure_note(
         ratio = None
         share = {"value": _round(n["quote_chars"] / n["nonspace"]) if n["nonspace"] else None,
                  "max": THRESHOLDS["same_language_quote_share"][quote_density]}
-    if unsegmented(strip_markup(_prose(md)[0])):
+    if unsegmented(strip_markup(_prose(md))):
         length = {"unit": "CJK characters" if cjk else "words", "total": None, "per_min": None, "window": None}
     else:
         length = {
@@ -885,12 +766,10 @@ def check_note(
     # strip_code keeps one line per line outside fenced blocks: map W's lines back to the note's.
     raw_lines = md.split("\n")
     w_line_numbers = [n for n, fenced in enumerate(fenced_lines(raw_lines), 1) if not fenced]
-    p, quote_lines = _prose(md)
+    p = _prose(md)
     bodies = marker_sections(w)
     w_lines = w.split("\n")
     p_lines = p.split("\n")
-    para_indexes = _split(p_lines)[0]
-    paras = [[p_lines[i] for i in para] for para in para_indexes]
     outside_code = _outside_code(md)
     note = cut_note(md)
     prose = set(note.prose_lines())
@@ -930,25 +809,9 @@ def check_note(
             crowded.append(f"{shown}, at most 1 for {quote_density}")
     results.append(_result("quotes_per_paragraph", "FAIL" if too_many else "WARN", crowded))
 
-    para_quotes = [[q for i in para for q in _inline_quotes(quote_lines[i])] for para in para_indexes]
-    uncited_blocks = []
-    for a, b in _lecture_blockquotes(quote_lines):
-        text = "\n".join(p_lines[a:b])
-        after = next((x for x in p_lines[b:] if x.strip()), "")
-        if not parse(text) and not parse(after):
-            uncited_blocks.append(f"blockquote '{_short(p_lines[a])}' has no citation")
+    uncited_blocks, uncited_quotes = _uncited_quotes(note)
     results.append(_result("uncited_blockquote", "FAIL", uncited_blocks))
-    results.append(
-        _result(
-            "uncited_quote",
-            "FAIL",
-            [
-                f"quote in paragraph '{_short(para[0])}' has no citation"
-                for para, qs in zip(paras, para_quotes)
-                if qs and not parse("\n".join(para))
-            ],
-        )
-    )
+    results.append(_result("uncited_quote", "FAIL", uncited_quotes))
 
     # -- WARN rules
     counts = _counts(note, lang)

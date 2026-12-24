@@ -219,11 +219,11 @@ def _check_citations(doc: Handout, facts: LectureFacts) -> tuple[list[Problem], 
         # A quotation and its source often stand in two cells, so a table row is one text. A ">" at its
         # start, as in the cell "> 5%", would make a Markdown quotation of the whole.
         raw = " | ".join(text.raw for text in texts).lstrip("> ")
-        if not cited_quotes(raw):
+        if not cited_quotes(raw, every_citation=True):
             continue
         if facts.transcript is None and any(c.kind == "time" for c in citations.parse(raw)):
             continue  # the words may be the speaker's
-        result = check_quote_source(raw, facts.transcript, facts.pages, doc.lang)
+        result = check_quote_source(raw, facts.transcript, facts.pages, doc.lang, every_citation=True)
         found = [Problem(texts[0].line, detail) for detail in result.details]
         if result.status == "FAIL":
             problems += found
