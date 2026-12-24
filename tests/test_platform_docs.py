@@ -689,3 +689,42 @@ def test_no_adapter_lists_the_agent_notes():
                     in text.splitlines()[0]), path.name
     needing = {p.stem for p in all_adapters() if "It needs an agent with browser tools" in read(p)}
     assert needing == {p.stem for p in platform_adapters()}
+
+
+# ---- lecture pages of MIT OpenCourseWare, and what sites hand out (M2a Task 20l) ----
+
+def test_the_url_adapter_covers_opencourseware():
+    text = read(ADAPTERS / "url.md")
+    (paragraph,) = [line for line in h2_section(text, "URL patterns").splitlines() if "OpenCourseWare" in line]
+    for said in ("works as it is", "come from the page itself", "where YouTube cannot be reached",
+                 "the same video on YouTube", "refused with the addresses it links to",
+                 "pick the lecture the learner named, or ask which one"):
+        assert said in paragraph, said
+    order = h2_section(text, "Where transcripts/captions live")
+    assert order.index("starts with the caption file of an OpenCourseWare lecture page") < order.index("1. a manual track")
+    verified = verified_section(text)
+    assert names_a_real_run(verified) and "Bilibili lecture (39 minutes)" in verified[0]
+    assert "28 lecture pages of ten courses looked at" in " ".join(verified)
+
+
+def test_the_url_adapter_says_what_to_do_when_a_site_gives_nothing():
+    pitfalls = h2_section(read(ADAPTERS / "url.md"), "Known pitfalls").splitlines()
+    (network,) = [line for line in pitfalls if "`cannot be reached from this network`" in line]
+    assert "mainland China" in network and "its OpenCourseWare page, a copy on Bilibili" in network
+    assert "Never advise ways around the network." in network
+    (whole,) = [line for line in pitfalls if "archive.org" in line]
+    assert "Panopto" in whole and "[local](local.md)" in whole
+    (old,) = [line for line in pitfalls if "yt-dlp may be too old" in line]
+    assert "run the installer again" in old
+
+
+def test_the_other_documents_name_opencourseware_and_a_missing_sound_track():
+    skill = ROOT / "skills" / "tutor-any-lecture"
+    text = read(skill / "SKILL.md")
+    assert "Works with local files, YouTube/Bilibili/MIT OpenCourseWare links," in text
+    assert "a public video link, or a lecture page of MIT OpenCourseWare: [url](references/adapters/url.md)" in text
+    (needs,) = [line for line in read(skill / "references" / "commands.md").splitlines()
+                if line.startswith('- `acquire url` only: `{"status": "needs_user_file"')]
+    assert "or the video has no sound track of its own" in needs
+    changelog = read(ROOT / "CHANGELOG.md").split("\n## ")[1]
+    assert "a YouTube, Bilibili or MIT OpenCourseWare link" in changelog

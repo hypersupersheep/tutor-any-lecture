@@ -10,9 +10,11 @@ Lecture-capture and meeting platforms (Panopto, Kaltura, Mediasite, Echo360, YuJ
 
 The address of one video, for example `https://www.youtube.com/watch?v=<id>`, `https://youtu.be/<id>` or `https://www.bilibili.com/video/<id>`. A playlist or channel address is refused: one video per unit, so ask the learner which video and create one unit for each.
 
+A lecture page of MIT OpenCourseWare (`https://ocw.mit.edu/courses/<course>/resources/<lecture>/`, or its address on the old site) works as it is. The title and the captions come from the page itself, also where YouTube cannot be reached (then the length stays unknown), and the times link to the same video on YouTube. A page that lists lectures, or holds several videos, is refused with the addresses it links to: pick the lecture the learner named, or ask which one, and run the command again with its address.
+
 ## Where transcripts/captions live
 
-In the site's caption tracks: manual ones uploaded by the owner, and automatic ones made by the site. The order of fallback:
+In the site's caption tracks: manual ones uploaded by the owner, and automatic ones made by the site. The order of fallback starts with the caption file of an OpenCourseWare lecture page, when it has exactly one; then, and for every other address:
 1. a manual track in the lecture language (the profile's `lecture_language`; when auto, the video's declared language); when the page names no language and has manual tracks in several languages, the owner's English one is taken and a line on stderr says so: ask the learner which language is spoken when that is in doubt;
 2. the original-language automatic track, never a machine-translated one, also when the manual track turns out unusable;
 3. only when the profile has `public_video_audio: on` with a recorded consent (`public_video_audio_consent`, see [profile](../profile.md)), whatever the address: the audio stream alone is downloaded to a temporary folder, transcribed locally (as in [local](local.md)) and deleted;
@@ -28,8 +30,8 @@ A healthy track is used at once. Rolling repeats in automatic captions are remov
 4. Outcome, one JSON object on stdout:
    - `{"status": "ok", "health": {…}, "title": …, "acquisition": …}`, exit 0: `sources/transcript.json` and `sources/source.json` are written, with `"kind": "url"`, the `url`, and `"acquisition"` "cc" (manual captions), "auto" (automatic captions) or "asr";
    - `{"status": "unhealthy", "health": {…}, "title": …, "acquisition": …}`, exit 1: the kept caption track, or the ASR transcript, is unhealthy; the files are written. Show the health numbers (`coverage`, `repetition`, `spots_ok`, `overrun`, `loop`) and tell the learner before planning on that transcript;
-   - `{"status": "error", "message": …}`, exit 1, nothing written: the video page could not be read (private, removed, region- or login-locked), the URL is a playlist, the audio could not be decoded, or the ASR backend failed. Show `message` to the learner;
-   - `{"status": "needs_user_file", "message": …}`, exit 3: no caption track could be read, and audio may not or cannot be downloaded (the switch is off, or the audio download failed, for example behind a login); the message may say that the site shows the captions only to viewers who are signed in;
+   - `{"status": "error", "message": …}`, exit 1, nothing written: the video page could not be read (private, removed, region- or login-locked, out of reach), the URL is a playlist, an OpenCourseWare page holds no video or several, the audio could not be decoded, or the ASR backend failed. Show `message` to the learner;
+   - `{"status": "needs_user_file", "message": …}`, exit 3: no caption track could be read, and audio may not or cannot be downloaded (the switch is off, the audio download failed, for example behind a login, or the video has no sound track of its own); the message may say that the site shows the captions only to viewers who are signed in;
    - other exit-3 cases, one line on stderr and no JSON: the transcript already exists (rerun with `--force` to replace it); speech recognition is needed and not installed (with the learner's agreement, run the installer again with `--with-asr`, Windows `-WithAsr`; see SKILL.md, Step 0); the speech model could not be fetched, before any sound was ([local](local.md), step 4, says what to do); it ran out of time budget (rerun with a larger `--budget-minutes`); or `public_video_audio` is on without a recorded consent (the notice is printed on stderr; see below).
 5. On `needs_user_file`, offer the learner the ways forward the message names (the third only when the switch is off). When the page does not say which language is spoken, the message may name the languages of the captions and `tutor-any-lecture profile set lecture_language CODE` first: ask the learner which one is spoken, set it and rerun; afterwards set it back to `auto`, unless all their lectures are in that language. When it says that the captions are shown only to viewers who are signed in, tell the learner so, and never offer to sign in for them. The other ways:
    - provide the video or audio file: use [local](local.md);
@@ -56,7 +58,12 @@ Caption files are always fetched; they are text. Audio is downloaded only then, 
 - A video that needs a login, age check or membership cannot be read. Do not offer cookies or a login; use the platform's captions, or ask the learner for a file they downloaded themselves. On Coursera, edX and the Chinese course platforms, follow their experimental adapters.
 - Bilibili shows many captions only to signed-in viewers. Expect needs_user_file: with the learner's agreement the sound is transcribed here (the audio switch), or they save the captions themselves and you import the file with --url. Never ask for cookies or a login.
 - Time links follow the platform's own time form (the table in [gate](../gate.md), Time links), and only `cite link` writes them: always run `tutor-any-lecture cite link --unit DIR`. On a site with no time form the times stay plain, and its output says so in `reason`.
+- `cannot be reached from this network` means that the network does not let the site through, as with YouTube in mainland China. Offer the same lecture from another address (its OpenCourseWare page, a copy on Bilibili) or a transcript file. Never advise ways around the network.
+- Some sites (archive.org, Panopto) have no sound track of their own, only the whole video, and the tool never downloads a video. Where the site offers the file, the learner downloads it and you use [local](local.md).
+- When a site that worked stops working, yt-dlp may be too old: run the installer again, it brings the newest.
 
 ## Verified by (name/date) or "experimental"
 
-experimental
+The maintainer, 2026-12-24: the sound of a Bilibili lecture (39 minutes) and of a YouTube lecture, fetched and transcribed.
+
+MIT OpenCourseWare: 28 lecture pages of ten courses looked at.

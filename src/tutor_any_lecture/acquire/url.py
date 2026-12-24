@@ -189,8 +189,8 @@ _NO_SOUND_TRACK = (
     "This address has no sound track of its own, only the whole video, which tutor-any-lecture never downloads. "
     + _FILE_WAYS
 )
-# How often the sound is asked for when its server answers 403: Bilibili and YouTube now and then
-# refuse an address that they have just handed out.
+# How often the sound is asked for, in all, when its server answers 403: YouTube now and then refuses
+# an address that its page has just handed out.
 _SOUND_GOES = 3
 
 

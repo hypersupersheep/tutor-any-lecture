@@ -1,6 +1,6 @@
 ---
 name: tutor-any-lecture
-description: Use when the user wants to learn from a lecture, recorded class, talk or course video, or from slides alone, and wants explanation notes, a pretest, a quiz, Anki cards, an overview map or a typeset handout made from it (e.g. "teach me this lecture", "quiz me on week 4", "make a handout of it", "把这节课讲给我", "精排"). Works with local files, YouTube/Bilibili links, Panopto/Moodle pages, transcripts, PDFs and PowerPoint decks.
+description: Use when the user wants to learn from a lecture, recorded class, talk or course video, or from slides alone, and wants explanation notes, a pretest, a quiz, Anki cards, an overview map or a typeset handout made from it (e.g. "teach me this lecture", "quiz me on week 4", "make a handout of it", "把这节课讲给我", "精排"). Works with local files, YouTube/Bilibili/MIT OpenCourseWare links, Panopto/Moodle pages, transcripts, PDFs and PowerPoint decks.
 ---
 
 # Tutor Any Lecture
@@ -41,7 +41,7 @@ Infer what the user wants (which lecture, which outputs, how deep) and the setti
    - run every other step's `argv` as given (an import step may carry `--media`), with the cli-path in place of its first element when needed, in this order: transcript import or panopto, then `slides`, then `acquire local` (a `keyframes` step runs where `slides` would: see [local](references/adapters/local.md), step 3); a `slides --photos` step only when Step 0's `vision` check is ok (then follow [photos](references/adapters/photos.md); otherwise skip it and ask for a PDF).
 3. Otherwise pick the adapter for the source:
    - a local video or audio file: [local](references/adapters/local.md), `tutor-any-lecture acquire local --file F --unit DIR`, and for a video without slides `tutor-any-lecture keyframes --video F --unit DIR`;
-   - a public video link: [url](references/adapters/url.md), `tutor-any-lecture acquire url --url U --unit DIR [--budget-minutes N]`;
+   - a public video link, or a lecture page of MIT OpenCourseWare: [url](references/adapters/url.md), `tutor-any-lecture acquire url --url U --unit DIR [--budget-minutes N]`;
    - a transcript or caption file: [import](references/adapters/import.md), `tutor-any-lecture acquire import --file F --unit DIR`;
    - a Panopto recording: [panopto](references/adapters/panopto.md), `tutor-any-lecture acquire panopto --extract JSON --unit DIR`;
    - photos of slides (JPEG or PNG files), only when Step 0's `vision` check is ok: [photos](references/adapters/photos.md), `tutor-any-lecture slides --photos <photo files> --unit DIR`;
