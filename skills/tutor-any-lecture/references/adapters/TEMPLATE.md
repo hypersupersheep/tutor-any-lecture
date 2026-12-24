@@ -35,4 +35,9 @@ Delays before material appears, misleading labels, empty transcripts, tokens in 
 
 ## Verified by (name/date) or "experimental"
 
-Who verified the steps on a real lecture and when, without personal names (for example "a contributor, 2026-11"), or "experimental" when no real run is known.
+Who verified the steps on a real lecture and when, without personal names (for example "a contributor, 2026-11"), or "experimental" when no real run is known. A real run stands on the section's first line, with its month as YYYY-MM.
+
+An adapter written from public pages holds, after `experimental`:
+- the line `Written from public documentation read on YYYY-MM-DD; not yet run on a real lecture:`;
+- one line `- [page title](https://...)` for each page, with no school's own page among them;
+- when a page could be opened only as a search engine's extract, a sentence that names it, word for word as in [xuetangx](xuetangx.md), and the page's host in `EXTRACT_HOSTS` of `tests/test_platform_docs.py`.

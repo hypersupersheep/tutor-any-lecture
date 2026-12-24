@@ -79,6 +79,20 @@ def password_or_cookie_instructions(text: str) -> list[str]:
     return [s for s in sentences(text) if SENSITIVE.search(s) and not NEGATION.search(s)]
 
 
+def verified_section(text: str) -> list[str]:
+    """The lines of the last section that are not blank."""
+    return [line for line in h2_section(text, 'Verified by (name/date) or "experimental"').splitlines() if line.strip()]
+
+
+def names_a_real_run(lines: list[str]) -> bool:
+    """Whether the section begins with who ran the steps on a real lecture and in which month (YYYY-MM).
+
+    The two lines of an adapter written from public pages do not count, though the second holds a date."""
+    first = lines[0] if lines else ""
+    return bool(re.search(r"\b[0-9]{4}-(0[1-9]|1[0-2])\b", first)) and not first.startswith(
+        ("experimental", "Written from public documentation"))
+
+
 # ---- A1. the template's headings, and whether it was verified ----
 
 @pytest.mark.parametrize("path", [p for p in all_adapters() if p != TEMPLATE], ids=lambda p: p.name)
@@ -90,7 +104,17 @@ def test_every_adapter_keeps_the_template_headings(path):
 
 @pytest.mark.parametrize("path", [p for p in all_adapters() if p != TEMPLATE], ids=lambda p: p.name)
 def test_every_adapter_says_whether_it_was_verified(path):
-    assert "experimental" in after_last_h2(read(path)).casefold()
+    text = read(path)
+    assert names_a_real_run(verified_section(text)) or "experimental" in after_last_h2(text).casefold()
+
+
+def test_the_verified_section_takes_two_forms():
+    heading = '## Verified by (name/date) or "experimental"\n'
+    assert names_a_real_run(verified_section(heading + "\na contributor, 2026-11\n"))
+    for other in ("", "\na contributor\n", "\nexperimental\n",
+                  "\nWritten from public documentation read on 2026-11-26; not yet run on a real lecture:\n"):
+        assert not names_a_real_run(verified_section(heading + other)), other
+    assert "Written from public documentation read on YYYY-MM-DD" in after_last_h2(read(TEMPLATE))
 
 
 # ---- A2. a platform's name is its file name and its profile key ----
@@ -132,6 +156,8 @@ def test_browser_adapters_hold_the_sign_in_advice():
     for path in new_adapters():
         steps = h2_section(read(path), "Read-only steps")
         assert STAY in steps and PWM in steps, path.name
+    for path in [ADAPTERS / "moodle.md", ADAPTERS / "panopto.md"] + new_adapters():
+        assert "Verify you are human" in h2_section(read(path), "Read-only steps"), path.name
 
 
 # ---- A6. no adapter asks for a password or a cookie ----
@@ -154,10 +180,10 @@ def test_the_password_check_catches_instructions():
 def test_profile_accepts_every_platform_key(tmp_cfg):
     from tutor_any_lecture.profile import set_value
 
-    assert PLATFORM_KEYS == (
+    assert {
         "blackboard", "brightspace", "canvas", "chaoxing", "coursera", "echo360", "edx", "icourse163", "kaltura",
         "moodle", "panopto", "teams", "xuetangx", "yuja", "yuketang", "zoom"
-    )
+    } <= set(PLATFORM_KEYS)
     profile = set_value("platforms", "{" + ", ".join(f"{k}: https://{k}.example.org" for k in PLATFORM_KEYS) + "}")
     assert profile.platforms == {k: f"https://{k}.example.org" for k in PLATFORM_KEYS}
 
@@ -220,13 +246,11 @@ CITATION = re.compile(r"^- \[[^\]]+\]\((https://[^)\s]+)\)$")
 INSTITUTION_ENDINGS = (".edu", ".ac.uk", ".edu.cn", ".edu.au", ".ac.jp", ".edu.hk", ".ac.nz", ".edu.sg")
 
 
-def verified_section(text: str) -> list[str]:
-    return [line for line in h2_section(text, 'Verified by (name/date) or "experimental"').splitlines() if line.strip()]
-
-
 @pytest.mark.parametrize("path", new_adapters(), ids=lambda p: p.name)
 def test_new_adapters_are_experimental_and_cite_their_sources(path):
     lines = verified_section(read(path))
+    if names_a_real_run(lines):
+        return
     assert lines[0] == "experimental"
     assert re.fullmatch(
         r"Written from public documentation read on [0-9]{4}-[0-9]{2}-[0-9]{2}; not yet run on a real lecture:", lines[1]
@@ -236,9 +260,9 @@ def test_new_adapters_are_experimental_and_cite_their_sources(path):
 
 @pytest.mark.parametrize("path", new_adapters(), ids=lambda p: p.name)
 def test_cited_pages_are_not_institution_pages(path):
-    hosts = [re.match(r"https://([^/?#]+)", m.group(1)).group(1).lower()
-             for m in map(CITATION.match, verified_section(read(path))) if m]
-    assert hosts
+    lines = verified_section(read(path))
+    hosts = [re.match(r"https://([^/?#]+)", m.group(1)).group(1).lower() for m in map(CITATION.match, lines) if m]
+    assert hosts or names_a_real_run(lines)
     assert [h for h in hosts if h.endswith(INSTITUTION_ENDINGS)] == []
 
 
@@ -348,6 +372,8 @@ def test_url_patterns_name_a_placeholder_or_the_vendor_site(path):
 
 def test_template_says_a_fixed_address_is_written_in_full():
     assert FIXED_ADDRESS in before_first_h2(read(TEMPLATE))
+    (row,) = [line for line in read(PROFILE_DOC).splitlines() if line.startswith("| `platforms` |")]
+    assert "a value replaces that address" in row
 
 
 # ---- A12. the documents point to the new adapters ----

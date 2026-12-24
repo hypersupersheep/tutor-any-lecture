@@ -43,7 +43,7 @@ Nothing from the internet, except the speech model on the first transcription (d
 
 - On a machine without a GPU a 90-minute lecture can take a long time; check doctor first and raise `--budget-minutes` rather than retrying blindly.
 - Recognition is weakest on names, numbers and formulas. The slide terms in the ASR prompt steer only about the first half minute of a recording; for the rest, take the spelling of names and terms from the slides. `slides suspects` lists words that look like a misheard slide term (see [teaching](../teaching.md), Suspects). The transcript itself is never edited.
-- Key frames and a slide deck do not mix in one unit: `keyframes` and `slides` each replace pages.json with their own pages, and a deck's digest stays in source.json after `keyframes` replaces its pages.
+- Key frames and a slide deck do not mix in one unit: `slides --pptx` replaces pages.json with its own pages at once, `slides --pdf` does so unless given text would be lost (step 1), `keyframes` only with `--force`, and a deck's digest stays in source.json after `keyframes` replaces its pages.
 - A recording that starts long before the lecture (room noise, a break) can lower the health numbers; tell the learner rather than trimming the file yourself.
 
 ## Verified by (name/date) or "experimental"

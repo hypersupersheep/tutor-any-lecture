@@ -882,7 +882,7 @@ def test_documents_describe_the_png():
     skill = root / "skills" / "tutor-any-lecture"
     expected = {
         "SKILL.md": ["--no-png", "Chromium-family browser"],
-        "references/teaching.md": ["map-<view>.png", "SHA-256", "render-assets"],
+        "references/teaching.md": ["map-<view>.png", "SHA-256", "render-assets", "image export"],
         "references/gate.md": ["rerun with `--no-png`", "each view's editable file then its PNG"],
         "references/output-targets/markdown.md": ["map-<view>.png"],
         "references/output-targets/obsidian.md": ["and its `.png` when one was written"],

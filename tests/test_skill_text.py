@@ -555,10 +555,12 @@ def test_changelog_tells_version_1_users_what_to_remove():
 
 
 def test_generic_install_names_all_three_skills():
-    install = section(read(REFERENCES / "agents" / "generic.md"), "Install")
-    for s in ("copies the three skills", "`tutor-any-lecture`", "`handwritten-notes-pdf`", "`excalidraw-concept-map`",
-              "copy those three folders"):
-        assert s in install, s
+    for note in ("claude-code", "codex", "generic"):
+        install = section(read(REFERENCES / "agents" / f"{note}.md"), "Install")
+        for s in ("copies the three skills", "`tutor-any-lecture`", "`handwritten-notes-pdf`",
+                  "`excalidraw-concept-map`"):
+            assert s in install, (note, s)
+    assert "copy those three folders" in install  # generic.md, the last of them
     assert "copy the folder `tutor-any-lecture`" not in install
 
 
@@ -601,7 +603,8 @@ def test_documents_name_the_pictures_of_a_note():
     gate = read(REFERENCES / "gate.md")
     checks = section(gate, "The nine checks, in order")
     structure = table_row(checks, "`structure`")
-    for s in ("`picture_file`", "`picture_text`", "`![text][ref]`", "several lines"):
+    for s in ("`picture_file`", "`picture_text`", "`![text][ref]`", "several lines",
+              "(a picture whose description runs over several lines, without a path, "):
         assert s in structure, s
     assert "shows none" in table_row(checks, "`coverage`")
     (prose,) = [line for line in gate.splitlines() if line.startswith("**Lecture prose.**")]

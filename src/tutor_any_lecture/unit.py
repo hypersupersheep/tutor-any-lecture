@@ -96,8 +96,7 @@ class UnitPaths:
     def ensure(self) -> UnitPaths:
         """Create ``sources/`` (and its parents) and return ``self``.
 
-        ``sources/slides/`` is not made here: only ``slides.extract_pdf`` writes into it,
-        and it creates the folder itself.
+        ``sources/slides/`` is not made here: each command that writes into it creates it.
         """
         (self.root / "sources").mkdir(parents=True, exist_ok=True)
         return self

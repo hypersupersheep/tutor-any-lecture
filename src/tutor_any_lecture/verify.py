@@ -1102,7 +1102,7 @@ def _check_cards(p: UnitPaths, plan, lang: str) -> dict:
         return _entry("cards", "FAIL", [_error_detail("cards.json", e)])
     concepts = [c["id"] for c in plan.concepts]
     results = validate_cards(cards, plan.goal, lang, concepts=concepts)
-    # A missing or unreadable items.json is reported by the items check, not here.
+    # A missing or unreadable items.json adds nothing here.
     try:
         items = load_items(p.items)
     except (OSError, ValueError):

@@ -4,7 +4,7 @@ The workflow is SKILL.md's; this page only maps it onto Codex.
 
 ## Install
 
-The installer copies the skill to `~/.codex/skills/tutor-any-lecture/` when `~/.codex` exists (or with `--agents codex`). The command itself is installed as SKILL.md, Step 0 says, with `--cli-only` because the skill is already in place. On Windows the installer is `powershell -NoProfile -ExecutionPolicy Bypass -File "<skill folder>\scripts\install.ps1"` with its flags (`-Yes -CliOnly`, as in Step 0); it works in Windows PowerShell 5.1 and in PowerShell 7, and from Git Bash. `bash install.sh` is not for Windows.
+The installer copies the three skills, `tutor-any-lecture`, `handwritten-notes-pdf` and `excalidraw-concept-map`, to `~/.codex/skills/` when `~/.codex` exists (or with `--agents codex`). The command itself is installed as SKILL.md, Step 0 says, with `--cli-only` because the skill is already in place. On Windows the installer is `powershell -NoProfile -ExecutionPolicy Bypass -File "<skill folder>\scripts\install.ps1"` with its flags (`-Yes -CliOnly`, as in Step 0); it works in Windows PowerShell 5.1 and in PowerShell 7, and from Git Bash. `bash install.sh` is not for Windows.
 
 ## Calling the command
 

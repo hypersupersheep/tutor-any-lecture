@@ -40,7 +40,7 @@ In file order, with defaults:
 | `downloads` | `ask` | ask, allow | ask (default) asks before every download; allow permits only downloads the platform itself offers |
 | `public_video_audio` | `off` | on, off | audio download from a video's address when no usable captions exist; the learner's decision for every address; consent gate below |
 | `public_video_audio_consent` | absent (`null` in `profile show`) | a date, YYYY-MM-DD | the day the learner accepted the notice; written and removed only by the consent gate |
-| `platforms` | `{}` | a mapping | base URLs of the learner's platforms, for example `moodle: https://moodle.example.edu`; the adapters use each value as the key followed by `_url` in angle brackets, for example `<moodle_url>` and `<canvas_url>` |
+| `platforms` | `{}` | a mapping | base URLs of the learner's platforms, for example `moodle: https://moodle.example.edu`; the adapters use each value as the key followed by `_url` in angle brackets, for example `<moodle_url>` and `<canvas_url>`; a site with one address for everyone (its adapter says so in the first line) needs no value, and a value replaces that address |
 
 `outputs` and `platforms` are set as YAML: `tutor-any-lecture profile set outputs "[explanation, quiz]"`. In the file itself, quote a value that YAML would read as a boolean (yes, no, true, false); `public_video_audio: on` and `off` are understood unquoted.
 
