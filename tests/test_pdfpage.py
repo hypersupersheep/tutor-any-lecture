@@ -8,7 +8,7 @@ import pdfplumber
 import pytest
 
 from fixtures.make_pdf import make_pdf, make_pdf_from_streams
-from tutor_any_lecture import pdfpage
+from tutor_any_lecture import pdfpage, slides
 from tutor_any_lecture.pdfpage import read_page
 from tutor_any_lecture.slides import extract_pdf
 from tutor_any_lecture.unit import UnitPaths
@@ -506,8 +506,11 @@ def test_every_page_is_read_once(tmp_path, monkeypatch):
     opened = []
     open_pdf = pdfplumber.open
     monkeypatch.setattr(pdfplumber, "open", lambda *args: opened.append(args) or open_pdf(*args))
+    read = []
+    monkeypatch.setattr(slides, "read_page", lambda page: read.append(page.page_number) or read_page(page))
     assert labels_of(extract_pdf(pdf, tmp_path / "unit")) == ["1", "2", "3"]
     assert len(opened) == 1
+    assert read == [1, 2, 3]
 
 
 # ---- the documents ---------------------------------------------------------------

@@ -36,7 +36,7 @@ def test_version_option(tmp_cfg, monkeypatch, capsys):
         main(["--version"])
     assert exc.value.code == 0
     captured = capsys.readouterr()
-    assert captured.out == "tutor-any-lecture 2.0.0.dev0\n"
+    assert captured.out == f"tutor-any-lecture {__version__}\n"
     assert captured.err == ""
     assert list(tmp_cfg.iterdir()) == []  # the configuration folder is left alone
     monkeypatch.setattr(doctor, "run_doctor", lambda **_: {"ready": True, "checks": [], "version": __version__})

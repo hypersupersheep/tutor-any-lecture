@@ -103,6 +103,7 @@ def test_the_bounds_of_a_numbering(numbers, just_not):
     ([1, 2, 3, 8], [1, 2, 3, None]),
     ([1, 2, 3, None, 10], [1, 2, 3, None, 10]),  # by 7 at most to the page after it
     ([1, 2, 3, None, 11], [1, 2, 3, None, None]),
+    ([1, 7, 8, 9, 10], [None, 7, 8, 9, 10]),  # 1 and 7 give 8 equally long chains: the nearer number counts
     ([1, 2, 4, 3, 5], [1, 2, 4, None, 5]),  # 4 and 3 give equally long chains: the shorter step wins
 ])
 def test_how_far_a_number_rises(numbers, expected):

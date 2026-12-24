@@ -1003,7 +1003,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="with --pdf or --photos: replace pages even when text given to them is lost")
     slides.set_defaults(func=_cmd_slides)
     slides_sub = slides.add_subparsers(dest="slides_command")
-    text = slides_sub.add_parser("text", 
+    text = slides_sub.add_parser("text",
                                  help="give a page, or a run of pages, the text read from its picture or photo "
                                  "(or replace a page's text)")
     text.add_argument("--unit", type=_path, required=True, help="the unit folder")
