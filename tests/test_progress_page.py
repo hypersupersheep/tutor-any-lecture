@@ -493,10 +493,10 @@ def test_page_and_chart_follow_a_corrected_line(tmp_path):
 
 def test_documents_name_the_language_flag_and_the_chart():
     skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
-    teaching = (SKILL_DIR / "references" / "teaching.md").read_text(encoding="utf-8")
+    quizzing = (SKILL_DIR / "references" / "quizzing.md").read_text(encoding="utf-8")
     markdown = (SKILL_DIR / "references" / "output-targets" / "markdown.md").read_text(encoding="utf-8")
     commands = (SKILL_DIR / "references" / "commands.md").read_text(encoding="utf-8")
-    assert "--lang" in skill and "--lang" in teaching
-    assert "<course>.svg" in teaching and "<course>.svg" in markdown
+    assert "--lang" in skill and "--lang" in quizzing
+    assert "<course>.svg" in quizzing and "<course>.svg" in markdown
     (writes,) = [line for line in commands.splitlines() if line.startswith("**Commands that write a file**")]
     assert "`progress render`, the page and its chart, with `lang`" in writes

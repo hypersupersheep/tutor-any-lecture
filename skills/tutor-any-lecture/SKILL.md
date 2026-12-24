@@ -80,7 +80,7 @@ Run `tutor-any-lecture cite link --unit DIR` first, then `tutor-any-lecture card
 
 ## Pretest, then deliver
 
-After the gate passes, when "quiz" and "pretest" are in plan.outputs, run the pretest in chat before the learner sees the note: the `items` of `tutor-any-lecture items next --unit DIR --phase pre`, one at a time. Ask how sure the learner is before you say whether the answer was right; then fetch the answer and rubric (`items get --unit DIR --id ID`) and grade; then log both with `tutor-any-lecture progress log --unit DIR --item ID --phase pre --score S --confidence K`. Say that a low pretest score is normal. After the last item, tell the learner which sections to read closely ([teaching](references/teaching.md), Pretest).
+After the gate passes, when "quiz" and "pretest" are in plan.outputs, run the pretest in chat before the learner sees the note: the `items` of `tutor-any-lecture items next --unit DIR --phase pre`, one at a time. Ask how sure the learner is before you say whether the answer was right; then fetch the answer and rubric (`items get --unit DIR --id ID`) and grade; then log both with `tutor-any-lecture progress log --unit DIR --item ID --phase pre --score S --confidence K`. Say that a low pretest score is normal. After the last item, tell the learner which sections to read closely ([quizzing](references/quizzing.md), Pretest).
 
 Map drawing: with "map" in plan.outputs, after the gate run `tutor-any-lecture map render --unit DIR` (add `--obsidian` when output_target is obsidian); per view it writes an editable Excalidraw file and a PNG, and keeps existing ones unless you add `--force`, which you never do once the learner may have edited one. The PNG needs a Chromium-family browser and, the first time, the network. Exit 3 names what is missing: tell the learner, and rerun with `--no-png` for the editable file alone.
 Only then deliver the files: explanation.md, cards.tsv, the map files (`overview-<view>.mmd` for each view, or `overview.mmd`, and the drawings of map render) and, when plan.outputs lists them or the learner asked, the handout and the review sheet (make them first: Optional extras); where they go per `output_target` is in [markdown](references/output-targets/markdown.md) and [obsidian](references/output-targets/obsidian.md). With "quiz" listed, ask the learner to read the note and to tell you when they have.
@@ -100,7 +100,7 @@ Reviews are counted from the day the post quiz is complete, that is, when every 
 - A `post` entry means that unit's post quiz is still owed: run Post quiz. For d1, d7 or d21, run `tutor-any-lecture items next --unit DIR --phase P`. For d1 and d21, first write the D or E variants its `missing` names, then run `tutor-any-lecture items validate --unit DIR` and ask them only when it exits 0 (or skip the optional review). Ask and log with `--phase P` as in Post quiz, then run `cards add-misses` (when "cards" is in plan.outputs).
 - An entry whose `remaining` is a list was stopped part-way: ask only the items of those concepts.
 - Anything the learner wants beyond what is due is practice: items of the `practice` list of items.json only (`tutor-any-lecture items get --unit DIR --id ID` fetches one by id), logged with `--phase practice`. A tracked item is logged only in its own phase; `progress log` refuses any other. From a course's third unit on, a quiz may add up to two practice items from earlier units whose plan.json lists "quiz", each logged against its own unit.
-- `tutor-any-lecture progress render --course C [--date YYYY-MM-DD] [--lang CODE]` writes the progress page and its chart, in `--lang` or else the newest unit's note language. Grading, confidence, variants and interleaving: [teaching](references/teaching.md).
+- `tutor-any-lecture progress render --course C [--date YYYY-MM-DD] [--lang CODE]` writes the progress page and its chart, in `--lang` or else the newest unit's note language. Grading, confidence and interleaving: [quizzing](references/quizzing.md).
 
 ## Optional extras
 
@@ -120,7 +120,8 @@ Extras are optional and never part of the gate.
 ## References
 
 - [writing](references/writing.md): the note contract: how a section explains, citations and the `(tutor)` mark, quotations, pictures, questions, length.
-- [teaching](references/teaching.md): plan.json and items.json shapes, variants, pretest, post quiz, reviews, cards, map.
+- [teaching](references/teaching.md): plan.json and items.json shapes, variants, cards, map, suspects.
+- [quizzing](references/quizzing.md): asking, grading, logging; the pretest, the post quiz, the reviews, the progress page.
 - [gate](references/gate.md): the nine checks, statuses; [commands](references/commands.md): exit codes, acquisition JSON.
 - [profile](references/profile.md): settings, value sets, the consent gate, plan resolution.
 - [local](references/adapters/local.md): local video or audio: a subtitle track inside the file, else local ASR; key frames from a video without slides.

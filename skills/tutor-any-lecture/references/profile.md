@@ -28,7 +28,7 @@ In file order, with defaults:
 | `note_language` | `auto` | a language code, or auto | language of the note; auto means the language of the conversation |
 | `lecture_language` | `auto` | a language code, or auto | language of the lecture, for captions and ASR; auto means detected |
 | `terms` | `bilingual` | bilingual, note, original | how technical terms are written (see [writing](writing.md)) |
-| `level` | `auto` | auto, beginner, intermediate, advanced | how much background the note explains; auto means judged from the conversation and from the newest earlier unit's pretest mean (see [teaching](teaching.md), Pretest) |
+| `level` | `auto` | auto, beginner, intermediate, advanced | how much background the note explains; auto means judged from the conversation and from the newest earlier unit's pretest mean (see [quizzing](quizzing.md), Pretest) |
 | `goal` | `deep` | deep, exam, quick | length, coverage and quiz size (table below) |
 | `quote_density` | `standard` | light, standard, dense | how much a note quotes: light definitions and results only, dense the lecturer's key explanations too (see [writing](writing.md), Quotations: few and whole); written into plan.json |
 | `outputs` | `[explanation, pretest, quiz, cards, map]` | a list that holds explanation | which outputs a unit gets |

@@ -1,6 +1,6 @@
-# Teaching data: plan, items, pretest, quizzes, cards, map
+# Teaching data: plan, items, cards, map
 
-You write four JSON files by hand: plan.json, items.json, cards.json and map.json. The command checks them, assigns variants, picks the items to ask, logs answers and renders the rest. Every file below lives in the unit folder `<workspace>/courses/<course>/<unit>/`.
+You write four JSON files by hand, and this page holds the rules for each: plan.json, items.json, cards.json and map.json. Its last section is on the suspects, words of the transcript that look like a misheard slide term. How to ask, grade and log the items stands in [quizzing](quizzing.md). The command checks the files, assigns variants, picks the items to ask, logs answers and renders the rest. Every file below lives in the unit folder `<workspace>/courses/<course>/<unit>/`.
 
 A command that reads plan.json, items.json, assignment.json, cards.json or map.json and finds it malformed exits 1 with one line on stderr that starts with the file's name. Fix the named file, then rerun the command.
 
@@ -29,7 +29,7 @@ Nothing else is checked. `content_type`, `sections`, each concept's `name`, `typ
 - `outputs`: a list of strings from explanation, pretest, quiz, cards, map, review_sheet, handout. It always holds explanation: the gate reads explanation.md, so `profile set outputs`, the profile loader and every command that reads plan.json reject a list without it.
 - `concepts`: a list of `{"id", "name", "type", "citations"}`. `type` is one of `definition`, `theorem`, `method`, `example`, `pitfall` (the map node types; a finding is a `theorem`); `citations` are plain strings such as `"(slide 1)"` or `"(13:42)"`. Give every concept its own id, in the map's id style (letters, digits and underscores, starting with a letter), so a concept can also be a map node.
 - `tracked`: `min(5, len(concepts))` distinct concept ids.
-- `sections`: a list of objects, one per planned H2 section of the note: `{"title": "…", "concepts": [ids], "citations": ["(slide 1)", …]}`.
+- `sections`: a list of objects, one per planned H2 section of the note: `{"title": "…", "concepts": [ids], "citations": ["(slide 1)", …]}`. List a concept in a section only when that section teaches it: the pretest sends the learner there, by this title, so it is the H2 as the note prints it.
 
 ```json
 {
@@ -58,7 +58,7 @@ One JSON object with exactly two keys:
 - `"tracked"`: an object keyed by concept id, whose value is an object keyed by variant letter (`"A"`, `"B"`, `"C"`, optionally `"D"`, `"E"`);
 - `"practice"`: a list.
 
-Every item, tracked or practice, is an object with exactly the nine keys `id`, `concept`, `kind`, `prompt`, `answer`, `rubric`, `citation`, `difficulty`, `variant`. `id`, `concept`, `prompt`, `answer`, `rubric` and `citation` are strings; `difficulty` is a small integer (1 easy to 3 hard). A tracked item's `variant` equals its letter key and its `concept` equals its concept key; a practice item has `"variant": null`. Ids are unique across the whole file. `kind` is one of `recall`, `apply`, `transfer`, `predict_output`, `complete_code`, `which_method`, `contrast`. `rubric` says what a full answer must contain and what earns half; `citation` is a plain citation string.
+Every item, tracked or practice, is an object with exactly the nine keys `id`, `concept`, `kind`, `prompt`, `answer`, `rubric`, `citation`, `difficulty`, `variant`. `id`, `concept`, `prompt`, `answer`, `rubric` and `citation` are strings; `difficulty` is a small integer (1 easy to 3 hard). A tracked item's `variant` equals its letter key and its `concept` equals its concept key; a practice item has `"variant": null`. Ids are unique across the whole file. `kind` is one of `recall`, `apply`, `transfer`, `predict_output`, `complete_code`, `which_method`, `contrast`. `citation` is a plain citation string. `rubric` says what a full answer must contain and what earns half. When it asks for a reason, it says which reasons count, and whether naming the flaw of the wrong way is enough.
 
 Label each item by what it really asks. An item that asks the learner to state a definition or a formula, or to repeat the lecture's own worked example, is `recall`; an `apply` item gives new numbers or a new case.
 
@@ -91,11 +91,11 @@ The variants of one concept share one rubric: write it once for A and, for B, C,
 
 ## Tracked concepts and variants
 
-5 tracked concepts per unit (all when fewer). Each has parallel variants A, B and C: the same concept and difficulty, a different surface (other numbers, another case, another direction). All variants of one concept share one `kind` and ask in the same form, so that if one asks for a number, every one does; a concept whose variants differ in kind fails `variants`. `tutor-any-lecture items assign --unit DIR` assigns them at random to pre, post and d7 and records the result in assignment.json; it reuses an existing assignment.json unless `--force` is given. D and E, for d1 and d21, are optional; they get every item check that A, B and C get. Parallel variants of one concept must differ enough that no variant's prompt reaches 0.6 containment in another variant's prompt, in either direction: the `variants` check fails each pair that does, as `<concept>: variants A and D overlap at 0.75`.
+5 tracked concepts per unit (all when fewer). Each has parallel variants A, B and C: the same concept and difficulty, a different surface (other numbers, another case, another direction). All variants of one concept share one `kind` and ask in the same form, so that if one asks for a number, every one does; a concept whose variants differ in kind fails `variants`. `tutor-any-lecture items assign --unit DIR` assigns them at random to pre, post and d7 and records the result in assignment.json; it reuses an existing assignment.json unless `--force` is given. D and E, for d1 and d21, are optional, and are written when their review is wanted: the D variants at the end of the post quiz, so that nobody waits for them the next day. They get every item check that A, B and C get. Parallel variants of one concept must differ enough that no variant's prompt reaches 0.6 containment in another variant's prompt, in either direction: the `variants` check fails each pair that does, as `<concept>: variants A and D overlap at 0.75`.
 
 ## Practice items
 
-In-note checks (`tal:check`), extra practice and interleaved items use practice items only. A practice prompt must not overlap a tracked prompt: containment ≥ 0.6 either way fails `tracked_vs_practice`. A practice prompt that needs the picture or the table of its section is asked with the note open.
+In-note checks (`tal:check`), extra practice and interleaved items use practice items only. A practice prompt must not overlap a tracked prompt: containment ≥ 0.6 either way fails `tracked_vs_practice`. A practice prompt that needs the picture or the table of its section is asked with the note open. Give a practice item another form than the variants of its concept where you can: where they ask for a number, let it ask for a reason, a contrast or the step that fails. Otherwise the later scores show a practised routine.
 
 ## Order of work
 
@@ -119,50 +119,9 @@ Goal quick: a quiz session asks 5–8 items. items.json still carries A, B and C
 
 **Examples and why questions.** After a worked example the section's `tal:check` prints a faded example (a parallel case with new numbers, the first steps done in the prompt, at least two left). Write a setup-only item beside it (the parallel case alone): it stays in items.json for practice and is printed only when the lecture is about that calculation. Both are practice items of kind `apply`. A derivation ends with one question about a step whose reason the lecturer gave, its answer folded and cited; without such a step it has none. Their forms are in [writing](writing.md), Derivations, formulas, code, exercises.
 
-## Asking one item
-
-The same protocol for every phase: pre, post, d1, d7, d21 and practice.
-1. Ask one item at a time. The learner answers in their own words.
-2. Before you say whether the answer was right, ask how sure they are: 1 guessing, 2 unsure, 3 sure.
-3. Run `tutor-any-lecture items get --unit DIR --id ID` now, not earlier: its output holds the answer and the rubric, and the learner may be able to open it. Grade 0, 0.5 or 1 against the rubric, and name the rubric line you applied. Then show the cited answer; never before the attempt.
-4. Log the score and the confidence together: `tutor-any-lecture progress log --unit DIR --item ID --phase P --score S --confidence K [--exposure E] [--date YYYY-MM-DD] [--answer TEXT]` (no `--course`: course and unit come from plan.json). It appends one line to `<workspace>/progress/<course>.jsonl`, with the item's prompt and the concepts its phase holds, and prints that attempt with `path`, the log file. `--answer TEXT` keeps the learner's answer (surrounding spaces dropped); the progress page shows it beside a confident wrong answer. An answer given on another day (a review done late, or logged afterwards) takes that day as `--date`, so gain and retention count the right days; the default is today. An unknown item id exits 2; a date not written YYYY-MM-DD exits 2.
-
-**Each item in its own phase.** A practice item is logged only with `--phase practice`, a D variant only with d1, an E variant only with d21, and an A, B or C variant only in the phase of pre, post and d7 that assignment.json gives its letter. Any other `--phase` exits 1 with `item ID belongs to phase OWN, not GIVEN` and writes nothing. An A, B or C item needs assignment.json: a missing one exits 1 and names the file.
-
-`tutor-any-lecture items next --unit DIR --phase P` prints `{"phase", "items", "missing", "note"}` for P in pre|post|d1|d7|d21 (`practice` is not a phase there). Each entry of `items` holds `id`, `concept`, `kind`, `difficulty`, `variant` and `prompt`; the answer, the rubric and the citation are left out, and `note`, there whenever `items` has an entry, says how to get them. Practice uses items of the `practice` list of items.json only (`tutor-any-lecture items get --unit DIR --id ID` fetches one by id), logged with `--phase practice`; a tracked item is logged only in its own phase.
-
-A line of the log that cannot be read (not JSON, a missing key, a value outside its set) is skipped: every command that reads the log prints `warning: <log file>: line N skipped: <reason>` on stderr and carries on. Logs written by earlier versions load as they are.
-
-## Pretest
-
-The pretest is asked in chat after the gate passes and before the learner is given the note (explanation.md is delivered only once the pretest is logged), whether or not they attended, when plan.outputs lists both "pretest" and "quiz". Without "quiz" there is no pretest and no post quiz, and nothing is logged for that unit: a logged pretest with no post quiz would leave a `post` entry due for ever. Before the first question, and again when reporting the score, tell the learner that a low pretest score is normal: guessing first makes the lecture stick better. Ask the `pre` items as above, and record how the learner met the lecture with `--exposure` when they tell you (none, attended, watched; unknown otherwise). Then ask the learner to read the note and to say when they have.
-
-The score changes three things, and it never triggers a rewrite of the note:
-- **Reading focus.** After the last item, name the sections that plan.json's `sections` give for each concept scored below 1, in note order, as the ones to read closely. When every concept scored 1, say the note can be read at the usual pace.
-- **Folded supplements.** Point to the folded why answers in those sections (see [writing](writing.md), Derivations, formulas, code, exercises).
-- **The next unit's level.** With the profile's `level` at auto, a unit is written for a beginner when the pretest mean is below 0.4, for an intermediate learner from 0.4 to 0.8 inclusive, and for an advanced one above 0.8. The pretest mean is the mean, over concepts, of each concept's `pre` score in the newest earlier unit of the same course in `<workspace>/progress/<course>.jsonl` (the unit whose `pre` lines come last in that log), on the 0 to 1 scale of the logged scores; the progress page shows the same mean times 100. With no such unit, the conversation alone decides, and a level set in the profile always wins. The level changes how much background a note explains, never its citations, faithfulness or length window.
-
-## Post quiz
-
-When the learner says they have read the note, ask them, before the first item, to answer with the note closed. Get the items with `tutor-any-lecture items next --unit DIR --phase post`, ask and log each one as above with `--phase post`, then run `tutor-any-lecture cards add-misses --unit DIR` (when "cards" is in plan.outputs). The reviews are counted from the day the post quiz is complete: the latest of the days on which each of its concepts got its first post attempt. Until then nothing but that post quiz is due, and no learning gain can be measured.
-
-## Reviews and "quiz me"
-
-**Which course.** The course the learner names. When they name none, the courses are the log files under `<workspace>/progress/`: each `<course>.jsonl` is one course.
-
-**What is due.** `tutor-any-lecture progress due --course C [--date YYYY-MM-DD]` prints a list of `{"unit", "phase", "due", "optional", "answered", "remaining"}` entries, oldest first, for today or the given day (to see what tomorrow brings, or to pair with a dated `progress log`). A phase is complete when each concept it holds has an attempt; one stopped part-way is partial, and its entry has `"answered"` (how many concepts have an attempt) and `"remaining"` (the sorted ids of the rest): ask only the items of those concepts. A phase not started has `"answered": 0` and `"remaining": null`.
-- `post`: the unit's post quiz is not complete; it is due on the unit's first pretest day (its first post day when there was no pretest). Run it as in Post quiz.
-- `d1`, `d7`, `d21`: 1, 7 and 21 days after the post quiz is complete, listed until each is complete. d1 and d21 are optional: d1 lapses once d7 is due or started, and d21 lapses 14 days after it is due. d7 never lapses. Get the items with `tutor-any-lecture items next --unit DIR --phase P`; for d1 and d21, read `missing` in its output, write the D (d1) or E (d21) variants for those concepts into items.json first, then run `tutor-any-lecture items validate --unit DIR` and ask them only when it exits 0 (or skip the optional review). Ask and log with `--phase P`, then run `tutor-any-lecture cards add-misses --unit DIR` (when "cards" is in plan.outputs).
-
-For an entry, DIR is `<workspace>/courses/<course>/<unit>`. Anything the learner wants beyond what is due is practice: practice items, logged with `--phase practice`. Practice misses make no cards.
-
-**Interleaving.** From a course's third unit on, a quiz may add up to two items from earlier units of the same course whose plan.json lists "quiz". Only practice items are reused, never a tracked variant, and each is logged against its own unit (`--unit` that unit's folder) with `--phase practice`.
-
-`tutor-any-lecture progress render --course C [--date YYYY-MM-DD] [--lang CODE]` writes the progress page `<workspace>/progress/<course>.md` and, beside it, the chart `<workspace>/progress/<course>.svg` that the page embeds, and prints `{"paths": [page, chart], "lang"}`. The page opens with one sentence built from its numbers (normalized gain, retention, or a phase's average), then has a table of units (pre → post, gain, post → day 7, retention), a table per unit of each concept's pre, post and day-7 scores (concepts by their plan.json names), what is due on the given day (default today), and confident-but-wrong answers with the start of each item's prompt and of the learner's answer. Every score is on one 0 to 100 scale, and gain and retention are percentages. The chart shows each unit's and each concept's scores as dots on that scale (○ pretest, ● post quiz, ◆ day-7 review; marks of equal scores stand side by side), drawn in the bundled palette's colours. A partial phase shows as "k of n" in its cell (k of its n concepts have an attempt), stays out of every mean, gain and retention until it is complete, and its due line ends `, k of n answered`. The page's language is `--lang` when given, else the note language of the course's newest unit whose plan.json is found, else English. English and Chinese have page text; any other language gives the English page and one line on stderr that says so.
-
 ## Cards
 
-Core cards at most 25 per unit (10 for goal quick). Miss cards come from `tutor-any-lecture cards add-misses --unit DIR`, which adds one card for each item scored below 1 in a post, d1, d7 or d21 attempt of the unit, at most 10 per unit over all its reviews (once a unit has 10, later misses add none; the gate fails more than 10), not counted against the core cap. It copies the item's whole prompt and answer, so after each run rewrite every new miss card in cards.json to the rules below (one point, a clear cue on the front, a short back), keeping its `id`, `kind` and `citation`, then run `cards export` again. The gate warns (`miss_rewritten`) while a miss card's front is still its item's whole prompt. The rules, for core and miss cards alike:
+Core cards at most 25 per unit (10 for goal quick). Miss cards come from `tutor-any-lecture cards add-misses --unit DIR`, which adds one card for each item scored below 1 in a post, d1, d7 or d21 attempt of the unit (of an item logged again, the line that counts: [quizzing](quizzing.md), What the log does), at most 10 per unit over all its reviews (once a unit has 10, later misses add none; the gate fails more than 10), not counted against the core cap. It copies the item's whole prompt and answer, so after each run rewrite every new miss card in cards.json to the rules below (one point, a clear cue on the front, a short back), keeping its `id`, `kind` and `citation`, then run `cards export` again. The gate warns (`miss_rewritten`) while a miss card's front is still its item's whole prompt. The rules, for core and miss cards alike:
 - one point per card, answered by recall;
 - a clear cue on the front that does not leak the answer;
 - difficulty around 90% success with some effort;

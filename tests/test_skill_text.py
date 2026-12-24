@@ -11,6 +11,7 @@ from tutor_any_lecture.config import config_dir
 
 SKILL = Path("skills/tutor-any-lecture/SKILL.md")
 TEACHING = SKILL.parent / "references" / "teaching.md"
+QUIZZING = SKILL.parent / "references" / "quizzing.md"
 GUARDRAILS = [
     "Never type, store or ask for passwords.",
     "Never read browser cookies.",
@@ -256,7 +257,7 @@ def test_documents_name_the_new_flags_and_commands():
     writing = read(SKILL.parent / "references" / "writing.md")
     assert "acquire url --url U --info" in skill
     assert "tutor-any-lecture cite link --unit DIR" in skill and "cite link" in writing
-    assert "--date" in skill and "--date" in teaching
+    assert "--date" in skill and "--date" in read(QUIZZING)
     assert "quote_density" in skill and "quote_density" in teaching
     assert "quote_density" in read(SKILL.parent / "references" / "profile.md")
     assert "overview-<view>.mmd" in read(SKILL.parent / "references" / "output-targets" / "markdown.md")
@@ -333,9 +334,9 @@ def test_documents_name_the_review_rules():
     quiz = section(read(SKILL), "Quiz me and reviews")
     for s in ("items validate --unit DIR", "remaining", "own phase", "progress render --course C [--date YYYY-MM-DD]"):
         assert s in quiz, s
-    teaching = read(TEACHING)
+    quizzing = read(QUIZZING)
     for s in ("--answer TEXT", '"remaining"', "14 days", "progress render --course C [--date YYYY-MM-DD]"):
-        assert s in teaching, s
+        assert s in quizzing, s
     gate = read(SKILL.parent / "references" / "gate.md")
     (cards_row,) = [line for line in gate.splitlines() if line.startswith("| `cards` |")]
     assert "`concept`" in cards_row

@@ -1,4 +1,4 @@
-"""The writing contract, the teaching rules and the gate, as the skill's documents state them."""
+"""The writing contract, the rules for the teaching data and for the quizzes, and the gate, as the skill's documents state them."""
 
 import re
 from pathlib import Path
@@ -231,32 +231,90 @@ def test_documents_agree_on_checks_suspects_and_duration():
 
 
 def test_teaching_states_what_the_pretest_changes():
-    teaching = read("references/teaching.md")
+    quizzing = read("references/quizzing.md")
     for s in (
         "read closely",
         "below 0.4",
         "0.4 to 0.8",
         "above 0.8",
         "a level set in the profile always wins",
-        "in at most two sentences",
-        "no worked steps",
         "with the note closed",
         "never triggers a rewrite of the note",
     ):
+        assert s in quizzing, s
+    teaching = read("references/teaching.md")
+    for s in ("in at most two sentences", "no worked steps"):
         assert s in teaching, s
     assert (
         "has at most two sentences: the result, the idea it rests on, its citation, no worked steps"
     ) in section(read("references/writing.md"), "## Questions in the note")
     (level_row,) = [line for line in read("references/profile.md").splitlines() if line.startswith("| `level` |")]
-    assert "newest earlier unit's pretest mean" in level_row
+    assert "newest earlier unit's pretest mean (see [quizzing](quizzing.md), Pretest)" in level_row
     assert ", later," not in level_row
 
 
 def test_teaching_grades_by_rubric_line_and_interleaves_quiz_units():
-    teaching = read("references/teaching.md")
-    assert "name the rubric line you applied" in teaching
-    assert 'whose plan.json lists "quiz"' in teaching
+    quizzing = read("references/quizzing.md")
+    assert "name the rubric line you applied" in quizzing
+    assert 'whose plan.json lists "quiz"' in quizzing
     assert 'whose plan.json lists "quiz"' in read("SKILL.md")
+
+
+def h2(text: str) -> list[str]:
+    """The H2 headings of ``text``, fenced blocks aside, without their ``##``."""
+    lines = text.split("\n")
+    return [line[3:] for line, out in zip(lines, _outside_fences(lines)) if out and line.startswith("## ")]
+
+
+def test_quizzing_answers_what_a_tutor_has_to_decide():
+    quizzing = read("references/quizzing.md")
+    assert h2(quizzing) == [
+        "One question, from asking to logging",
+        "What the log does",
+        "Pretest",
+        "Post quiz",
+        'Reviews and "quiz me"',
+        "The progress page",
+    ]
+    for s in (
+        '"fairly sure" and "very sure" are 3',
+        "gets the lower number",
+        "give the lower one and say what was missing",
+        "Grade the answer the learner settles on",
+        "the learner is right",
+        "is an answer: score 0, confidence 1",
+        "in one reply with a verdict for each",
+        "score 0 with confidence 3",
+        "the last one of its first day counts",
+        "ask once whether they attended",
+    ):
+        assert s in quizzing, s
+    assert 0 <= quizzing.find("items get --unit DIR --id ID") < quizzing.index("**Grade**")
+    assert "palette" not in quizzing
+
+
+def test_teaching_holds_the_data_files_only():
+    teaching = read("references/teaching.md")
+    assert teaching.startswith("# Teaching data: plan, items, cards, map\n")
+    assert [title for title in h2(teaching)
+            if title in ("Asking one item", "Pretest", "Post quiz", 'Reviews and "quiz me"')] == []
+    opening = section(teaching, "# Teaching data: plan, items, cards, map").split("\n## ")[0]
+    for s in ("plan.json", "items.json", "cards.json", "map.json", "suspects", "[quizzing](quizzing.md)"):
+        assert s in opening, s
+    for heading, s in {
+        "## plan.json": "List a concept in a section only when that section teaches it: the pretest sends the learner "
+                        "there, by this title, so it is the H2 as the note prints it.",
+        "## items.json": "When it asks for a reason, it says which reasons count, and whether naming the flaw of the "
+                         "wrong way is enough.",
+        "## Practice items": "Give a practice item another form than the variants of its concept where you can: where "
+                             "they ask for a number, let it ask for a reason, a contrast or the step that fails. "
+                             "Otherwise the later scores show a practised routine.",
+        "## Tracked concepts and variants": "are written when their review is wanted: the D variants at the end of the "
+                                            "post quiz, so that nobody waits for them the next day.",
+        "## Cards": "in a post, d1, d7 or d21 attempt of the unit (of an item logged again, the line that counts: "
+                    "[quizzing](quizzing.md), What the log does)",
+    }.items():
+        assert s in section(teaching, heading), heading
 
 
 # ---------------------------------------------------------------- the gate
@@ -484,13 +542,13 @@ def test_documents_fetch_the_answer_after_the_question():
     skill = read("SKILL.md")
     pretest = section(skill, "## Pretest, then deliver")
     post = section(skill, "## Post quiz")
-    asking = section(read("references/teaching.md"), "## Asking one item")
+    asking = section(read("references/quizzing.md"), "## One question, from asking to logging")
     (step,) = [line for line in asking.split("\n") if line.startswith("3. ")]
-    for text, grading in ((pretest, "grade"), (post, "grade"), (step, "Grade")):
+    for text, grading in ((pretest, "grade"), (post, "grade"), (asking, "**Grade**")):
         assert 0 <= text.find("items get") < text.index(grading)
-    assert step.startswith(
-        "3. Run `tutor-any-lecture items get --unit DIR --id ID` now, not earlier: its output holds the answer and "
-        "the rubric, and the learner may be able to open it.")
+    assert step == (
+        "3. **Fetch the answer** with `tutor-any-lecture items get --unit DIR --id ID`, now and not earlier: its "
+        "output holds the answer and the rubric, and the learner may be able to open it.")
     (write,) = [line for line in section(skill, "## Write").split("\n") if line.startswith("2. ")]
     (order,) = [line for line in section(read("references/teaching.md"), "## Order of work").split("\n")
                 if line.startswith("3. ")]
