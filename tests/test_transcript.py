@@ -271,8 +271,9 @@ def test_whisper_json_missing_times_is_value_error():
         ([{"start": 0, "end": 1, "text": "a"}, 7], "segment 2 is not an object"),
         ([{"start": "x", "end": 1, "text": "a"}], "segment 1 has a start or end time that is not a number"),
         ([{"start": 0, "end": None, "text": "a"}], "segment 1 has no start or end time"),
+        ([{"start": float("inf"), "end": 1, "text": "a"}], "segment 1 has a start or end time that is not a number"),
     ],
-    ids=["segments-not-list", "item-not-object", "time-not-number", "end-null"],
+    ids=["segments-not-list", "item-not-object", "time-not-number", "end-null", "infinite"],
 )
 def test_whisper_json_malformed_is_value_error(obj, message):
     with pytest.raises(ValueError) as exc:

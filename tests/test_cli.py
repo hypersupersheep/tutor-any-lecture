@@ -385,6 +385,47 @@ def test_path_arguments_are_absolute(tmp_path, monkeypatch):
     assert Path(args.unit) == tmp_path / "u"
 
 
+ZOOM_TIMES_OF_DAY = "[Alice Smith] 14:02:33\nWelcome to the lecture.\n\n[iPhone] 14:02:40\nCan you hear me?\n"
+
+
+def import_argv(tmp_path):
+    """Local helper: the command line that imports a Zoom transcript with times of day."""
+    file = tmp_path / "zoom.txt"
+    file.write_text(ZOOM_TIMES_OF_DAY, encoding="utf-8", newline="\n")
+    return ["acquire", "import", "--file", str(file), "--unit", str(tmp_path / "unit")]
+
+
+@pytest.mark.parametrize("value", ["x", "12", "1:2", "0:75", "1:60:00", "-0:05", "1:2:3:4", "1:05.5", ""])
+def test_first_line_at_takes_a_clock_time_only(tmp_path, capsys, value):
+    with pytest.raises(SystemExit) as e:
+        main([*import_argv(tmp_path), "--first-line-at", value])
+    assert e.value.code == 2
+    assert "--first-line-at" in capsys.readouterr().err
+    assert not (tmp_path / "unit").exists()
+
+
+@pytest.mark.parametrize("value, start", [("0:00", 0), ("0:12", 12), ("75:00", 4500), ("1:02:03", 3723)])
+def test_first_line_at_moves_the_transcript(tmp_path, capsys, value, start):
+    from tutor_any_lecture.transcript import Transcript
+    from tutor_any_lecture.unit import UnitPaths
+
+    assert main([*import_argv(tmp_path), "--first-line-at", value]) == 0
+    assert json.loads(capsys.readouterr().out)["warning"].startswith("health partly checked")
+    segments = Transcript.from_json(UnitPaths(tmp_path / "unit").transcript).segments
+    assert [s.start for s in segments] == [start, start + 7]
+
+
+def test_import_warns_of_times_of_day(tmp_path, capsys):
+    assert main(import_argv(tmp_path)) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["warning"].startswith("the first line says 14:02:33, a time of day")
+    assert printed["warning"].count("health partly checked") == 1
+    # With the length given, nothing else is said.
+    assert main([*import_argv(tmp_path), "--force", "--duration", "12"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["warning"].endswith("import again with --force --first-line-at M:SS")
+
+
 def test_profile_show_prints_an_absolute_workspace(tmp_cfg, tmp_path, monkeypatch, capsys):
     from tutor_any_lecture.config import config_dir
 

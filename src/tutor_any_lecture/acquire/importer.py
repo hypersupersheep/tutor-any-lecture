@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 from .. import __version__, ffmpeg
+from ..citations import format_seconds
 from ..office import docx_lines
 from ..rolling import is_rolling, unroll
 from ..source import SourceInfo, sha256_file, slide_digests
@@ -20,6 +22,7 @@ from ..transcript import (
     Health,
     Segment,
     Transcript,
+    first_line_at,
     health,
     no_times_message,
     parse_meeting_export,
@@ -27,6 +30,7 @@ from ..transcript import (
     parse_txt,
     parse_vtt,
     parse_whisper_json,
+    starts_late,
 )
 from ..unit import UnitPaths, refuse_overwrite
 
@@ -37,6 +41,8 @@ IMPORT_ACCEPTS = (
 _SUFFIXES = (".srt", ".vtt", ".json", ".txt", ".docx")
 # The kinds that may hold captions a video site rolls: each line shown again in the next cue.
 _CAPTION_SUFFIXES = (".srt", ".vtt", ".txt")
+# The kinds a meeting tool writes, which may state the time of day.
+_MEETING_SUFFIXES = (".txt", ".docx")
 
 
 def _media_seconds(media: Path) -> float:
@@ -72,10 +78,32 @@ def _parse_text(file: Path, suffix: str, duration: float | None) -> list[Segment
     return parse_txt(text, duration)
 
 
+def _late_start_message(start: float, moved: bool) -> str:
+    """What the learner is told of a transcript whose first line stands at ``start``, too late for the lecture."""
+    clock, again = format_seconds(start), "import again with --force --first-line-at M:SS"
+    if moved:
+        return (
+            f"the first line says {clock}, a time of day: the times are counted from that line. "
+            f"If it comes later than 0:00 in the recording, {again}"
+        )
+    return f"the first line stands at {clock}. If it comes earlier in the recording, {again}"
+
+
 def import_transcript(
-    file: Path, unit: Path, duration: float | None, force: bool, media: Path | None = None
+    file: Path,
+    unit: Path,
+    duration: float | None,
+    force: bool,
+    media: Path | None = None,
+    first_line: float | None = None,
+    say: Callable[[str], None] | None = None,
 ) -> Health:
-    """Import ``file`` into the unit. ``media``, the lecture's recording, gives the duration."""
+    """Import ``file`` into the unit. ``media``, the lecture's recording, gives the duration.
+
+    ``first_line`` is where the first line stands in the recording, in seconds: every time moves
+    with it. Without it, the times of day of a meeting transcript are counted from the first line,
+    and ``say`` is called with one sentence for the learner when the first line stands too late.
+    """
     file = Path(file)
     paths = UnitPaths(unit)
     # The guard comes first, before the input is read; it keys on transcript.json only.
@@ -98,6 +126,13 @@ def import_transcript(
         segments = unroll(segments)
     if not segments:
         raise EmptyTranscript(no_times_message(file.name))
+    if first_line is None and starts_late(segments, duration):
+        if suffix in _MEETING_SUFFIXES:
+            first_line = 0.0
+        if say is not None:
+            say(_late_start_message(segments[0].start, moved=first_line is not None))
+    if first_line is not None:
+        segments = first_line_at(segments, first_line, duration)
 
     h = health(segments, duration)
     paths.ensure()

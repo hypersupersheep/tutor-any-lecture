@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import html
 import json
+import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .plan import read_json
@@ -41,6 +42,8 @@ class Segment:
     end: float
     text: str
     words: list[dict] | None = None
+    # The file states no end for this line, its last one: the end is _last_end's. Never written out.
+    end_assumed: bool = field(default=False, compare=False, repr=False)
 
 
 @dataclass
@@ -266,13 +269,17 @@ def _close_stamped(stamped: list[list], duration: float | None) -> list[Segment]
     """
     kept = [(start, _collapse(t)) for start, t in stamped if _collapse(t)]
     segments: list[Segment] = []
-    for i, (start, t) in enumerate(kept):
-        if i + 1 < len(kept):
-            end = kept[i + 1][0]
-        else:
-            end = max(start, min(start + 5, duration or start + 5))
-        segments.append(Segment(start, end, t))
+    for (start, t), (following, _) in zip(kept, kept[1:]):
+        segments.append(Segment(start, following, t))
+    if kept:
+        start, t = kept[-1]
+        segments.append(Segment(start, _last_end(start, duration), t, end_assumed=True))
     return segments
+
+
+def _last_end(start: float, duration: float | None) -> float:
+    """The end of a last line that has none: 5 s after its start, or ``duration`` when that is sooner."""
+    return max(start, min(start + 5, duration or start + 5))
 
 
 # A meeting export's time: [h:]m:s, with an optional fraction whose first three digits are ms.
@@ -459,10 +466,61 @@ def parse_whisper_json(obj) -> list[Segment]:
             raise ValueError(f"segment {i} has no start or end time")
         try:
             start, end = float(item["start"]), float(item["end"])
+            if not (math.isfinite(start) and math.isfinite(end)):
+                raise ValueError
         except (TypeError, ValueError):
             raise ValueError(f"segment {i} has a start or end time that is not a number") from None
         segments.append(Segment(start, end, text, item.get("words")))
     return segments
+
+
+# --- times of day -------------------------------------------------------------
+
+_HOUR, _DAY = 3600, 86400
+
+
+def starts_late(segments: list[Segment], duration: float | None) -> bool:
+    """Whether the times may be times of day, or a clock's that ran before the recording.
+
+    So when the first line stands at an hour or later and the lecture, as long as ``duration``,
+    ends more than 2 s before the last line starts, or its length is unknown.
+    """
+    if segments[0].start < _HOUR:
+        return False
+    return not duration or max(s.start for s in segments) > duration + 2
+
+
+def _on_the_day_of(t: float, before: float) -> float:
+    """The time of day ``t``, moved to the next day while it lies more than twelve hours before ``before``."""
+    return t + _DAY * max(0, math.ceil((before - t) / _DAY - 0.5))
+
+
+def first_line_at(segments: list[Segment], second: float, duration: float | None) -> list[Segment]:
+    """``segments`` with every time moved so that the first line stands at ``second``, across midnight too.
+
+    The times inside ``words`` move with their segment, no time becomes negative, and a last line
+    without an end of its own is closed again, by the lecture's length ``duration``.
+    """
+    shift = second - segments[0].start
+
+    def moved(t: float) -> float:
+        return max(0.0, round(t + shift, 3))
+
+    def moved_word(word, start: float):
+        if not isinstance(word, dict):
+            return word
+        times = {k: word[k] for k in ("start", "end") if _is_number(word.get(k)) and math.isfinite(word[k])}
+        return {**word, **{k: moved(_on_the_day_of(t, start)) for k, t in times.items()}}
+
+    out: list[Segment] = []
+    previous = segments[0].start
+    for s in segments:
+        start = _on_the_day_of(s.start, previous)
+        previous = _on_the_day_of(s.end, start)
+        end = _last_end(moved(start), duration) if s.end_assumed else moved(previous)
+        words = [moved_word(w, start) for w in s.words] if isinstance(s.words, list) else s.words
+        out.append(replace(s, start=moved(start), end=end, words=words))
+    return out
 
 
 # --- health -----------------------------------------------------------------

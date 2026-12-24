@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from conftest import fx
+from fixtures.make_office import make_docx
 from fixtures.make_pdf import make_pdf
 from tutor_any_lecture import ffmpeg
 from tutor_any_lecture.acquire.importer import import_transcript
@@ -464,3 +465,144 @@ def test_a_loop_of_equal_cues_stays_and_is_unhealthy(tmp_path):
 def test_rolling_whisper_json_is_left_alone(tmp_path):
     segments = [{"start": s.start, "end": s.end, "text": s.text} for s in parse_vtt(YT_AUTO_VTT)]
     assert len(texts_of(tmp_path, "whisper.json", json.dumps(segments))) == 6
+
+
+# ---- Times of day, and --first-line-at -------------------------------------------
+
+ZOOM_TIMES_OF_DAY = (
+    "[Alice Smith] 14:02:33\nWelcome to the lecture.\n\n"
+    "[iPhone] 14:02:40\nCan you hear me?\n\n"
+    "[Alice Smith] 14:03:10\nYes. Today: compound interest.\n"
+)
+MOVED = (
+    "the first line says 14:02:33, a time of day: the times are counted from that line. If it comes later than 0:00 "
+    "in the recording, import again with --force --first-line-at M:SS"
+)
+LATE_SRT = as_srt([Segment(3603.0, 3606.0, "Hello."), Segment(3610.0, 3614.0, "The end.")])
+LATE = (
+    "the first line stands at 1:00:03. If it comes earlier in the recording, import again with "
+    "--force --first-line-at M:SS"
+)
+
+
+def imported(tmp_path, name, content, duration=None, first_line=None):
+    """Local helper: the segments and the health of ``content``, imported as ``name``, and what was said."""
+    file = tmp_path / name
+    file.write_text(content, encoding="utf-8", newline="\n")
+    said = []
+    h = import_transcript(file, tmp_path / "unit", duration, True, first_line=first_line, say=said.append)
+    return Transcript.from_json(UnitPaths(tmp_path / "unit").transcript).segments, h, said
+
+
+def test_times_of_day_are_counted_from_the_first_line(tmp_path):
+    segments, h, said = imported(tmp_path, "zoom.txt", ZOOM_TIMES_OF_DAY)
+    assert [s.start for s in segments] == [0, 7, 37] and segments[-1].end == 42
+    assert [s.text for s in segments] == [
+        "Welcome to the lecture.", "Can you hear me?", "Yes. Today: compound interest.",
+    ]
+    assert said == [MOVED]
+
+    segments, h, said = imported(tmp_path, "zoom.txt", ZOOM_TIMES_OF_DAY, duration=40.0)
+    assert [s.start for s in segments] == [0, 7, 37] and segments[-1].end == 40
+    assert h.overrun is False and h.ok and said == [MOVED]
+
+    stamped = "[14:02:33] Welcome to the lecture.\n[14:02:40] Can you hear me?\n[14:03:10] Yes.\n"
+    segments, h, said = imported(tmp_path, "stamped.txt", stamped)
+    assert [s.start for s in segments] == [0, 7, 37] and segments[-1].end == 42 and said == [MOVED]
+
+
+def test_times_of_day_in_a_docx_are_moved(tmp_path):
+    file = make_docx(tmp_path, ZOOM_TIMES_OF_DAY.splitlines())
+    said = []
+    import_transcript(file, tmp_path / "unit", None, True, say=said.append)
+    segments = Transcript.from_json(UnitPaths(tmp_path / "unit").transcript).segments
+    assert [s.start for s in segments] == [0, 7, 37] and said == [MOVED]
+
+
+def test_midnight(tmp_path):
+    text = "[23:59:50] We go on.\n[00:00:10] After midnight.\n[00:01:00] The end.\n"
+    segments, _, _ = imported(tmp_path, "late.txt", text)
+    assert [s.start for s in segments] == [0, 20, 70]
+    assert [s.end for s in segments] == [20, 70, 75]
+    # The last line ends with the lecture here too.
+    segments, h, _ = imported(tmp_path, "late.txt", text, duration=72.0)
+    assert segments[-1].end == 72 and h.overrun is False
+
+
+def test_words_and_overlaps_cross_midnight(tmp_path):
+    whisper = json.dumps([
+        {"start": 86390, "end": 5, "text": "we go on",
+         "words": [{"word": "we", "start": 86390, "end": 86395}, {"word": "on", "start": 3, "end": 5}]},
+        # Speech that overlaps the line before it, from before midnight.
+        {"start": 86398, "end": 20, "text": "yes"},
+        {"start": 30, "end": 40, "text": "no", "words": [{"word": "no", "start": 30, "end": 40}]},
+    ])
+    segments, _, _ = imported(tmp_path, "w.json", whisper, first_line=0.0)
+    assert [(s.start, s.end) for s in segments] == [(0, 15), (8, 30), (40, 50)]
+    assert segments[0].words == [{"word": "we", "start": 0, "end": 5}, {"word": "on", "start": 13, "end": 15}]
+    assert segments[2].words == [{"word": "no", "start": 40, "end": 50}]
+
+
+def test_a_long_lecture_is_no_time_of_day(tmp_path):
+    text = "[1:02:33] After the break.\n[1:59:58] The end.\n"
+    segments, _, said = imported(tmp_path, "long.txt", text, duration=7200.0)
+    assert segments[0].start == 3753 and segments[-1].end == 7200 and said == []
+    # One second before the hour is no time of day either.
+    segments, _, said = imported(tmp_path, "long.txt", "[59:59] After the break.\n")
+    assert segments[0].start == 3599 and said == []
+
+
+def test_first_line_at_moves_every_time(tmp_path):
+    segments, _, said = imported(tmp_path, "zoom.txt", ZOOM_TIMES_OF_DAY, first_line=12.0)
+    assert [s.start for s in segments] == [12, 19, 49] and segments[-1].end == 54 and said == []
+    segments, h, _ = imported(tmp_path, "zoom.txt", ZOOM_TIMES_OF_DAY, duration=52.0, first_line=12.0)
+    assert segments[-1].end == 52 and h.overrun is False
+
+    segments, _, said = imported(tmp_path, "late.srt", LATE_SRT, first_line=3.0)
+    assert [(s.start, s.end) for s in segments] == [(3, 6), (10, 14)] and said == []
+    # The end a caption file states is not cut to the lecture: the health check sees it.
+    segments, h, _ = imported(tmp_path, "late.srt", LATE_SRT, duration=11.0, first_line=3.0)
+    assert segments[-1].end == 14 and h.overrun is True
+
+    whisper = json.dumps({"segments": [
+        {"start": 10.0, "end": 12.0, "text": "Hello there",
+         "words": [{"word": "Hello", "start": 10.0, "end": 10.5, "probability": 0.9}, {"word": "there"}, "?"]},
+        # Before the first line: no time becomes negative.
+        {"start": 1.0, "end": 11.0, "text": "early"},
+    ]})
+    segments, _, _ = imported(tmp_path, "w.json", whisper, first_line=0.0)
+    assert [(s.start, s.end) for s in segments] == [(0, 2), (0, 1)]
+    assert segments[0].words == [
+        {"word": "Hello", "start": 0, "end": 0.5, "probability": 0.9}, {"word": "there"}, "?",
+    ]
+
+
+def test_words_that_are_no_list_are_left_alone(tmp_path):
+    file = tmp_path / "w.json"
+    file.write_text(json.dumps([{"start": 10, "end": 12, "text": "Hello", "words": 5}]), encoding="utf-8", newline="\n")
+    assert import_transcript(file, tmp_path / "unit", None, False, first_line=0.0).ok
+
+
+def test_a_caption_file_that_starts_late_is_named_not_moved(tmp_path, capsys):
+    segments, _, said = imported(tmp_path, "late.srt", LATE_SRT)
+    assert [s.start for s in segments] == [3603, 3610] and said == [LATE]
+    argv = ["acquire", "import", "--file", str(tmp_path / "late.srt"), "--unit", str(tmp_path / "u")]
+    assert main(argv) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert "import again with --force --first-line-at" in printed["warning"]
+    assert printed["warning"] == f"{LATE}. {NO_LENGTH_WARNING}"
+    # As a .txt the same captions are moved.
+    segments, _, said = imported(tmp_path, "late.txt", LATE_SRT)
+    assert [s.start for s in segments] == [0, 7] and segments[-1].end == 11 and len(said) == 1
+
+
+def test_the_import_adapter_says_what_a_late_first_line_means():
+    root = Path(__file__).resolve().parents[1] / "skills" / "tutor-any-lecture" / "references"
+    adapter = (root / "adapters" / "import.md").read_text(encoding="utf-8")
+    assert "[--duration SEC | --media FILE] [--first-line-at M:SS] [--force]`" in adapter
+    assert "time of day" in adapter
+    assert "whose times stand alone on a line, or after a name without brackets" in adapter
+    assert "at which time of the recording it is said" in adapter and "--force --first-line-at M:SS" in adapter
+    (keys,) = [line for line in (root / "commands.md").read_text(encoding="utf-8").splitlines()
+               if line.startswith("`health` has the keys")]
+    assert "`warning`" in keys and "first line" in keys

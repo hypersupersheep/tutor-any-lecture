@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .textstats import unspaced
 from .transcript import Segment
 
@@ -67,6 +69,6 @@ def unroll(segments: list[Segment]) -> list[Segment]:
         words = [unit for _, unit in units]
         k = _overlap(previous, words)
         if k < len(units):
-            out.append(Segment(seg.start, seg.end, seg.text[units[k][0]:]))
+            out.append(replace(seg, text=seg.text[units[k][0]:]))
         previous = words
     return out
