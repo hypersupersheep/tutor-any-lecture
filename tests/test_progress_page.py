@@ -484,4 +484,4 @@ def test_documents_name_the_language_flag_and_the_chart():
     assert "--lang" in skill and "--lang" in teaching
     assert "<course>.svg" in teaching and "<course>.svg" in markdown
     (writes,) = [line for line in gate.splitlines() if line.startswith("**Commands that write a file**")]
-    assert "`progress render`" in writes.split("{\"paths\": […]}", 1)[1]
+    assert "`progress render`, the page and its chart, with `lang`" in writes
