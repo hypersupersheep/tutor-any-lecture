@@ -38,6 +38,7 @@
     "opening.other": "Dein Stand in {n} Einheiten",
     "sentence": "{opening}: {clauses}.",
     "clause_sep": "; ",
+    "percent": "{share}\u00a0%",
     "gain_clause": "vor dem Lesen {pre}, danach {post}, ein normierter Zuwachs von {gain}",
     "retention_clause": "nach einer Woche noch {retention} deines Ergebnisses im Nachtest",
     "rise_clause": "nach einer Woche von {post} auf {d7} gestiegen",
@@ -66,7 +67,7 @@
     "none": "Nichts.",
     "no_complete_phase": "Noch keine Phase ist abgeschlossen.",
     "partial": "{k} von {n}",
-    "partial_note": "Eine Phase mit der Angabe „k von n“ ist unvollständig: Bisher sind k ihrer n verfolgten Konzepte bearbeitet, und bis du die übrigen beantwortet hast, zählt sie bei keinem Mittelwert, keinem Zuwachs und keiner Behaltensquote mit.",
+    "partial_note": "Eine Phase mit der Angabe „k von n“ ist unvollständig: Bisher sind k ihrer n vorgesehenen Konzepte bearbeitet, und solange die übrigen fehlen, zählt sie bei keinem Mittelwert, keinem Zuwachs und keiner Behaltensquote mit.",
     "due_partial": ", {k} von {n} beantwortet",
     "wrong_answer": "; deine Antwort: „{text}“"
   }

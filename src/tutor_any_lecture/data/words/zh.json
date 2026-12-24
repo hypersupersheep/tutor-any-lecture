@@ -38,6 +38,7 @@
     "opening.other": "共 {n} 节课",
     "sentence": "{opening}：{clauses}。",
     "clause_sep": "；",
+    "percent": "{share}%",
     "gain_clause": "读讲解前平均 {pre} 分，读完后 {post} 分，标准化增益 {gain}",
     "retention_clause": "一周后保持了课后分数的 {retention}",
     "rise_clause": "一周后从课后的 {post} 分升到 {d7} 分",

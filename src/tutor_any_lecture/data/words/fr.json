@@ -37,8 +37,9 @@
     "opening.one": "Sur {n} unité",
     "opening.other": "Sur {n} unités",
     "sentence": "{opening}\u00a0: {clauses}.",
-    "clause_sep": "; ",
-    "gain_clause": "votre score est passé de {pre} avant la lecture des notes à {post} après, soit un gain normalisé de {gain}",
+    "clause_sep": "\u202f; ",
+    "percent": "{share}\u00a0%",
+    "gain_clause": "après la lecture des notes de cours, votre score est passé de {pre} à {post}, soit un gain normalisé de {gain}",
     "retention_clause": "une semaine plus tard, vous aviez conservé {retention} de votre score au post-test",
     "rise_clause": "une semaine plus tard, votre score était monté de {post} à {d7}",
     "average_clause": "votre moyenne au {phase} est de {mean}",
@@ -68,6 +69,6 @@
     "partial": "{k} sur {n}",
     "partial_note": "Une phase affichée sous la forme «\u00a0k sur n\u00a0» est incomplète\u00a0: pour l’instant, k de ses n concepts suivis ont une réponse, et elle ne compte dans aucune moyenne, aucun gain ni aucune rétention tant que les autres restent sans réponse.",
     "due_partial": ", réponses\u00a0: {k} sur {n}",
-    "wrong_answer": "; votre réponse\u00a0: «\u00a0{text}\u00a0»"
+    "wrong_answer": "\u202f; votre réponse\u00a0: «\u00a0{text}\u00a0»"
   }
 }

@@ -12,6 +12,9 @@ from functools import lru_cache
 from importlib import resources
 
 DEFAULT_LANGUAGE = "en"
+# The three-letter names of the languages that have a file: ``@lang zho`` means Chinese too.
+_THREE_LETTERS = {"deu": "de", "ger": "de", "eng": "en", "spa": "es", "fra": "fr", "fre": "fr", "ita": "it", "por": "pt",
+                  "zho": "zh", "chi": "zh", "cmn": "zh"}
 
 
 def _folder():
@@ -30,8 +33,9 @@ def _file(key: str) -> dict[str, dict[str, str]]:
 
 
 def language(tag: str) -> str | None:
-    """The language of ``tag`` that the words are in: ``es-MX`` is "es", ``zh_Hant`` "zh". None when it has no file."""
+    """The language of ``tag`` that the words are in: ``es-MX`` is "es", ``zh_Hant`` and ``zho`` "zh". None when it has no file."""
     key = tag.strip().lower().replace("_", "-").split("-")[0]
+    key = _THREE_LETTERS.get(key, key)
     return key if key in languages() else None
 
 

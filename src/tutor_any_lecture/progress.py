@@ -621,8 +621,9 @@ def _score(x: float | None) -> str:
     return "—" if x is None else str(_whole(x))
 
 
-def _percent(x: float | None) -> str:
-    return "—" if x is None else f"{_whole(x)}%"
+def _percent(t: _Text, x: float | None) -> str:
+    """A share as the language writes it: ``45%``, in German, French and Spanish with a no-break space before the sign."""
+    return "—" if x is None else t("percent", share=_whole(x))
 
 
 # What Markdown (with Obsidian's ==highlight== and %%comment%%) would take for markup instead of printing it.
@@ -720,14 +721,14 @@ def _sentence(t: _Text, tracked: list[str], scores, gains, retained) -> str:
     gain = normalized_gain(gains)
     if gain is not None:
         pre, post, n = _gain_means(gains)
-        clauses.append((0, t("gain_clause", pre=_score(pre), post=_score(post), gain=_percent(gain)) + basis(n)))
+        clauses.append((0, t("gain_clause", pre=_score(pre), post=_score(post), gain=_percent(t, gain)) + basis(n)))
         covered |= {"pre", "post"}
     kept = retention(retained)
     if kept is not None:
         post, d7, n = _retention_means(retained)
         # More than the post quiz is a rise, not a share kept.
         clause = (t("rise_clause", post=_score(post), d7=_score(d7)) if _whole(d7) > _whole(post)
-                  else t("retention_clause", retention=_percent(kept)))
+                  else t("retention_clause", retention=_percent(t, kept)))
         clauses.append((1, clause + basis(n)))
         covered |= {"post", "d7"}
     for k, phase in enumerate(TRACKED_PHASES):
@@ -767,7 +768,7 @@ def _unit_row(t: _Text, unit: str, s: dict[str, float], states: dict[str, _Phase
         kept = retention({unit: retained[unit]})
     else:
         post_d7, kept = f"{value('post')} → {value('d7')}", None
-    cells = [_cell(unit), pre_post, _percent(gain), post_d7, _percent(kept)]
+    cells = [_cell(unit), pre_post, _percent(t, gain), post_d7, _percent(t, kept)]
     return "| " + " | ".join(cells) + " |"
 
 

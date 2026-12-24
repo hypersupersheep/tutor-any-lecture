@@ -38,6 +38,7 @@
     "opening.other": "Across {n} units",
     "sentence": "{opening}: {clauses}.",
     "clause_sep": "; ",
+    "percent": "{share}%",
     "gain_clause": "your score went from {pre} before the note to {post} after it, a normalized gain of {gain}",
     "retention_clause": "a week later you kept {retention} of your post-quiz score",
     "rise_clause": "a week later your score had risen from {post} to {d7}",

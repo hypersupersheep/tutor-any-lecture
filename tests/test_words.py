@@ -20,11 +20,11 @@ method       | Method     | 方法      | Método        | Méthode       | Meth
 example      | Example    | 例题      | Ejemplo       | Exemple       | Beispiel     | Exemplo       | Esempio
 pitfall      | Pitfall    | 易错      | Error común   | Piège         | Stolperfalle | Erro comum    | Errore comune
 question     | Question   | 问题      | Pregunta      | Question      | Frage        | Pergunta      | Domanda
-of           | of {}      | （{}）    | de {}         | ({})          | zu {}        | de {}         | di {}
+of           | of {}      | （{}）    | ({})          | ({})          | zu {}        | ({})          | ({})
 algorithm    | Algorithm  | 算法      | Algoritmo     | Algorithme    | Algorithmus  | Algoritmo     | Algoritmo
 proof        | Proof      | 证明      | Demostración  | Démonstration | Beweis       | Demonstração  | Dimostrazione
 solution     | Solution   | 解        | Solución      | Solution      | Lösung       | Solução       | Soluzione
-key          | Key        | 要点      | Clave         | À retenir     | Merke        | Chave         | Chiave
+key          | Key        | 要点      | Clave         | À retenir     | Merke        | Ideia-chave   | Idea chiave
 exam         | Exam       | 考点      | Examen        | Examen        | Prüfung      | Exame         | Esame
 note         | Note       | 注意      | Nota          | Remarque      | Hinweis      | Nota          | Nota
 page         | p.~{}      | 第 {} 页  | pág.~{}       | p.~{}         | S.~{}        | p.~{}         | p.~{}
@@ -73,7 +73,7 @@ def test_every_file_is_built_like_the_english_one(tag):
             model = english[group][key]
             assert text.strip(), (group, key)
             assert sorted(re.findall(r"\{[^{}]*\}", text)) == sorted(re.findall(r"\{[^{}]*\}", model)), (group, key)
-            if (tag, group, key) != ("fr", "handout", "colon"):  # French has a blank before a colon
+            if tag != "fr" or text.strip()[0] not in ":;":  # French has a blank before a colon and a semicolon
                 assert text[0].strip() or not model[0].strip(), (group, key)
             assert text[-1].strip() or not model[-1].strip(), (group, key)
 
@@ -107,6 +107,7 @@ def test_no_chinese_word_is_english():
 
 @pytest.mark.parametrize("tag, key", [
     ("es", "es"), ("es-MX", "es"), ("zh-Hant", "zh"), ("ZH_cn", "zh"), (" pt-BR ", "pt"), ("en", "en"),
+    ("zho", "zh"), ("ger", "de"), ("fra-CA", "fr"),
     ("sv", None), ("est", None), ("", None), ("../en", None),
 ])
 def test_a_tag_is_cut_to_its_language(tag, key):

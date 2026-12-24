@@ -312,24 +312,24 @@ def test_chinese_sentence(tmp_path):
 
 
 @pytest.mark.parametrize("lang, gain, averages", [
-    ("es", "En 2 unidades: tu puntuación pasó de 25 antes de leer los apuntes a 100 después, una ganancia normalizada de "
-           "100% (datos de 1 de las 2 unidades); una semana después conservabas el 50% de tu puntuación del test "
+    ("es", "En 2 unidades: tu puntuación pasó de 25 antes de leer los apuntes a 100 después, una ganancia normalizada del "
+           "100\u00a0% (datos de 1 de las 2 unidades); una semana después conservabas el 50\u00a0% de tu puntuación del test "
            "posterior (datos de 1 de las 2 unidades).",
      "En 1 unidad: tu media en el test previo es de 100; tu media en el test posterior es de 100."),
-    ("fr", "Sur 2 unités\u00a0: votre score est passé de 25 avant la lecture des notes à 100 après, soit un gain normalisé de "
-           "100% (pour 1 des 2 unités); une semaine plus tard, vous aviez conservé 50% de votre score au post-test "
+    ("fr", "Sur 2 unités\u00a0: après la lecture des notes de cours, votre score est passé de 25 à 100, soit un gain normalisé "
+           "de 100\u00a0% (pour 1 des 2 unités)\u202f; une semaine plus tard, vous aviez conservé 50\u00a0% de votre score au post-test "
            "(pour 1 des 2 unités).",
-     "Sur 1 unité\u00a0: votre moyenne au prétest est de 100; votre moyenne au post-test est de 100."),
-    ("de", "Dein Stand in 2 Einheiten: vor dem Lesen 25, danach 100, ein normierter Zuwachs von 100% (aus 1 von 2 "
-           "Einheiten); nach einer Woche noch 50% deines Ergebnisses im Nachtest (aus 1 von 2 Einheiten).",
+     "Sur 1 unité\u00a0: votre moyenne au prétest est de 100\u202f; votre moyenne au post-test est de 100."),
+    ("de", "Dein Stand in 2 Einheiten: vor dem Lesen 25, danach 100, ein normierter Zuwachs von 100\u00a0% (aus 1 von 2 "
+           "Einheiten); nach einer Woche noch 50\u00a0% deines Ergebnisses im Nachtest (aus 1 von 2 Einheiten).",
      "Dein Stand in 1 Einheit: im Vortest durchschnittlich 100; im Nachtest durchschnittlich 100."),
     ("pt", "Em 2 unidades: sua nota passou de 25 antes de ler as anotações para 100 depois, um ganho normalizado de 100% "
            "(dados de 1 das 2 unidades); uma semana depois, você ainda mantinha 50% da sua nota do pós-teste "
            "(dados de 1 das 2 unidades).",
      "Em 1 unidade: sua média no pré-teste é 100; sua média no pós-teste é 100."),
-    ("it", "In 2 unità: il tuo punteggio è passato da 25 prima di leggere gli appunti a 100 dopo, un guadagno normalizzato "
-           "di 100% (1 unità su 2); una settimana dopo conservavi una quota del tuo punteggio nel post-test (50%) "
-           "(1 unità su 2).",
+    ("it", "In 2 unità: il tuo punteggio è passato da 25 prima di leggere gli appunti a 100 dopo, con un guadagno "
+           "normalizzato pari a 100% (1 unità su 2); una settimana dopo conservavi una quota pari a 50% del tuo punteggio nel "
+           "post-test (1 unità su 2).",
      "In 1 unità: la tua media nel pre-test è 100; la tua media nel post-test è 100."),
 ])
 def test_the_sentence_in_the_other_languages(tmp_path, lang, gain, averages):
@@ -337,6 +337,13 @@ def test_the_sentence_in_the_other_languages(tmp_path, lang, gain, averages):
     assert render_lines(tmp_path / "a", date(2026, 11, 27), lang=lang)[2] == gain
     write_attempts(tmp_path / "b", mk(unit="u1", pre=[1], post=[1]))
     assert render_lines(tmp_path / "b", date(2026, 11, 20), lang=lang)[2] == averages
+
+
+@pytest.mark.parametrize("lang, share", [("en", "-50%"), ("zh", "-50%"), ("it", "-50%"), ("pt", "-50%"),
+                                         ("de", "-50\u00a0%"), ("es", "-50\u00a0%"), ("fr", "-50\u00a0%")])
+def test_a_percent_sign_stands_as_the_language_writes_it(tmp_path, lang, share):
+    write_attempts(tmp_path, mk(unit="u1", pre=[0.5, 0.5], post=[0, 0.5]))
+    assert f"| u1 | 50 → 25 | {share} | 25 → — | — |" in render_lines(tmp_path, date(2026, 11, 20), lang=lang)
 
 
 # ---- Y1 --------------------------------------------------------------------
