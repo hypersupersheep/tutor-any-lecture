@@ -10,6 +10,10 @@ For agents that read `~/.agents/skills`, the installer copies the three skills, 
 
 Pass each `tutor-any-lecture …` call as an argument list when your tool takes one. Otherwise run it as a shell command: put every path in single quotes, and write a single quote inside a path as `'\''`: `it's week 4.mp4` becomes `'it'\''s week 4.mp4'`. Then no file name can run as shell code. In PowerShell, write a single quote inside a single-quoted path or text as `''` instead, and double the curly ones too (‘ ’ ‚ ‛), which PowerShell also reads as single quotes: `Bayes’ rule.pdf` becomes `'Bayes’’ rule.pdf'`. In `--answer`, write “ ” there in place of straight double quotes, which older PowerShell versions drop. PowerShell runs a quoted command path only with `&` in front of it. The installer, `acquire local`, `transcribe`, `keyframes`, and `acquire url` when it transcribes audio can run for many minutes: use the longest timeout your shell tool allows, or run them in the background.
 
+## Second reading
+
+Where your agent can start another one with a context of its own, let that one do the second reading; otherwise do it yourself, as second-reading says.
+
 ## No browser tools
 
 Panopto, Moodle and the platform adapters' pages are out of reach: they need a browser that already holds the learner's login. Ask for files instead:
@@ -19,7 +23,7 @@ Panopto, Moodle and the platform adapters' pages are out of reach: they need a b
 
 Public video links still work through `acquire url` (see [url](../adapters/url.md)). Never ask for passwords or cookies to make up for the missing browser.
 
-With browser tools, use the browser's existing login and stop at a sign-in page. Where the school or the platform allows it, suggest that the learner ticks the option to stay signed in when they sign in, so the agent stops at sign-in pages less often. If the agent is connected to a password manager that asks the learner to confirm each item it fills, the learner may let it fill the sign-in; the agent never sees, types or stores the password.
+With browser tools, use the browser's existing login and stop at a sign-in page. Where the school or the platform allows it, suggest that the learner ticks the option to stay signed in when they sign in, so the agent stops at sign-in pages less often. If the agent is connected to a password manager that asks the learner to confirm each item it fills, the learner may let it fill the sign-in; the agent never sees, types or stores the password. If the page only asks which account to use, and just one is signed in, pick it; with several, ask the learner which.
 
 ## Claude.ai upload
 

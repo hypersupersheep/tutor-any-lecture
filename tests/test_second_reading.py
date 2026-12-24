@@ -120,3 +120,31 @@ def test_skill_settles_names_goal_and_a_deadline():
         assert [s for s in phrases if s not in section(skill, title)] == [], title
     goal = "`goal`: what the learner asked for in this conversation"
     assert goal in section(skill, "Read and plan") and goal in read("references/profile.md")
+
+
+# ---- the small pages ----
+
+
+def test_the_small_pages_hold_what_the_rehearsals_asked_for():
+    for rel, phrases in {
+        "references/adapters/photos.md": ("a formula as LaTeX between `$` signs", "(`Thm`, `s.t.`)"),
+        "references/adapters/local.md": ("with an imported transcript the order of the two does not matter",
+                                         "`remaining` never lists key frames: stop when every board you will cite"),
+        "references/adapters/import.md": ("A file name that looks like a video's id is not an address",),
+        "references/output-targets/markdown.md": (
+            "exactly the two fields for front and back", "基本型 (traditional Chinese)", "基本 (Japanese)",
+            "Einfach (German)", "Básico (Spanish and Portuguese)", "Basique (French)", "Basilare (Italian)"),
+        "references/agents/claude-code.md": ("Read one reference in a call with the Read tool.",),
+        "references/commands.md": ("and the audio may not or cannot be downloaded",),
+    }.items():
+        assert [s for s in phrases if s not in read(rel)] == [], rel
+
+
+def test_the_changelog_tells_of_the_second_reader():
+    text = (SKILL_DIR.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
+    entry = text.split("\n## ", 2)[1]
+    (check,) = [line for line in entry.split("\n") if line.startswith("- Every note passes an automatic check")]
+    assert "where your agent can start one, a second reader holds the material against the lecture" in check
+    assert "what it finds is corrected before you see it" in check
+    (install,) = [line for line in entry.split("\n") if line.startswith("- Install it on macOS")]
+    assert "first remove its three folders, `lecture-tutor`, `handwritten-notes-pdf` and `excalidraw-concept-map`" in install

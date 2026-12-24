@@ -14,6 +14,10 @@ A sandbox that blocks network access stops the commands that need it: the instal
 
 The sandbox also stops writes outside the open folder. The configuration folder lies there, so doctor's `config_dir` check fails on a sound install and `profile set` cannot save; so do the default workspace `~/TutorAnyLecture` and the browser that `map render`, `sheet render` and `handout render` start. When a command fails with "Operation not permitted", "Permission denied" or "Read-only file system", ask the learner to allow that command outside the sandbox, and run it again only when they do. Do not point XDG_CONFIG_HOME or the workspace somewhere else to get round it: the recorded path, the settings and the quiz log would stay behind.
 
+## Second reading
+
+This skill asks you to delegate the second reading to one subagent. Start it with `spawn_agent`, and where the tool has the field `fork_turns`, set it to `none`: otherwise the subagent takes this conversation along and is no fresh reader.
+
 ## Without browser tools
 
 Panopto, Moodle and the platform adapters' pages are out of reach without a browser that holds the learner's login. Then:

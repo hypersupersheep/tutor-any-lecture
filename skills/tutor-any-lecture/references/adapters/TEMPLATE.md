@@ -23,7 +23,7 @@ Numbered steps the learner or agent can follow without changing anything on the 
 - on exit 1 the agent reads `status`: for `unhealthy` it shows the health numbers and tells the learner before planning on that transcript; for `error` it shows `message`;
 - an existing `sources/transcript.json` is replaced only with `--force` (otherwise exit 3).
 
-Never click submit, post, edit, share or booking controls. At a sign-in page or a "Verify you are human" check, stop and ask the learner to sign in or to pass it; never type credentials. Where the school or the platform allows it, suggest that the learner ticks the option to stay signed in when they sign in, so the agent stops at sign-in pages less often. If the agent is connected to a password manager that asks the learner to confirm each item it fills, the learner may let it fill the sign-in; the agent never sees, types or stores the password.
+Never click submit, post, edit, share or booking controls. At a sign-in page or a "Verify you are human" check, stop and ask the learner to sign in or to pass it; never type credentials. Where the school or the platform allows it, suggest that the learner ticks the option to stay signed in when they sign in, so the agent stops at sign-in pages less often. If the agent is connected to a password manager that asks the learner to confirm each item it fills, the learner may let it fill the sign-in; the agent never sees, types or stores the password. If the page only asks which account to use, and just one is signed in, pick it; with several, ask the learner which.
 
 ## Downloads offered?
 

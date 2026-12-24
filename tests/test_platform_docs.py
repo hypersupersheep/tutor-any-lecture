@@ -439,6 +439,24 @@ def test_documents_point_to_the_new_adapters():
         assert s in contributing, s
 
 
+# ---- which account to use ----
+
+WHICH_ACCOUNT = ("If the page only asks which account to use, and just one is signed in, pick it; with several, ask the "
+                 "learner which.")
+FILE_ADAPTERS = {"import.md", "local.md", "photos.md", "url.md"}  # they open no page behind a sign-in
+
+
+def test_every_place_on_signing_in_says_which_account():
+    folder = ROOT / "skills" / "tutor-any-lecture" / "references"
+    pages = [p for p in sorted((folder / "adapters").glob("*.md")) if p.name not in FILE_ADAPTERS]
+    assert len(pages) == 17  # sixteen platforms and the template
+    pages.append(folder / "agents" / "generic.md")
+    assert [p.name for p in pages if read(p).count(WHICH_ACCOUNT) != 1] == []
+    after = f"the agent never sees, types or stores the password. {WHICH_ACCOUNT}"
+    assert [p.name for p in pages if after not in read(p)] == []
+    assert [p.name for p in pages if "already signed in, pick it" in read(p)] == []
+
+
 # ---- the agent notes (M2a Task 16c) ----
 
 AGENTS = ROOT / "skills" / "tutor-any-lecture" / "references" / "agents"
@@ -451,7 +469,7 @@ NEW_AGENTS = {
 }
 FORMERLY = {"grok-build": " (formerly Cursor)"}
 OLD_AGENTS = {"claude-code", "codex", "generic"}
-AGENT_HEADINGS = ["## Install", "## Running the command", "## Browser tools", "## Sources"]
+AGENT_HEADINGS = ["## Install", "## Running the command", "## Second reading", "## Browser tools", "## Sources"]
 NEVER_ASK = "Never ask for a password or a cookie to make up for a missing browser."
 LEARNER_APPROVES = (
     "The learner answers the agent's approval prompts; never change the agent's permission settings to skip them."
@@ -496,6 +514,20 @@ def test_new_agent_notes_have_one_shape(stem):
     assert lines[2] == f"The workflow is SKILL.md's; this page only maps it onto {NEW_AGENTS[stem]}."
     assert h2_lines(text) == AGENT_HEADINGS
     assert len(lines) <= 50
+
+
+@pytest.mark.parametrize("path", agent_notes(), ids=lambda p: p.name)
+def test_every_agent_note_says_who_reads_a_second_time(path):
+    headings = h2_lines(read(path))
+    assert headings.count("## Second reading") == 1
+    assert headings[headings.index("## Second reading") - 1] in ("## Running the command", "## Calling the command")
+    part = h2_section(read(path), "Second reading")
+    reader = {
+        "claude-code.md": "Never use `fork`", "codex.md": "`fork_turns`, set it to `none`", "gemini-cli.md": "`generalist`",
+        "opencode.md": "`general`", "copilot-cli.md": "`general-purpose`", "grok-build.md": "`general-purpose`",
+        "generic.md": "otherwise do it yourself",
+    }
+    assert reader[path.name] in part
 
 
 # B4

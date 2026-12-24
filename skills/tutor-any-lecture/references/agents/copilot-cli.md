@@ -20,6 +20,10 @@ The installer, `acquire local`, `transcribe`, `keyframes`, and `acquire url` whe
 
 Copilot CLI [asks before it uses a tool](https://docs.github.com/en/copilot/concepts/copilot-surfaces/copilot-cli) that is not yet allowed. The learner answers the agent's approval prompts; never change the agent's permission settings to skip them.
 
+## Second reading
+
+The second reader is the built-in agent `general-purpose`, started with the tool `task`; not `explore`, whose answers are short.
+
 ## Browser tools
 
 Copilot CLI has [browser use](https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/browser-use), a public preview that is off by default. Only the learner turns it on: they install the GitHub Copilot extension in Chrome or Edge, enable the `browser-use` plugin under `/plugin` (it needs Node.js 22 or later) and start a new session. It [works on sites where the learner is already signed in](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/browser-use). The learner can also add a browser as an [MCP server](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers).

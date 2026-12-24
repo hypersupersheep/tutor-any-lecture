@@ -18,6 +18,10 @@ The installer, `acquire local`, `transcribe`, `keyframes`, and `acquire url` whe
 
 By default OpenCode [runs commands without asking](https://opencode.ai/docs/permissions/), so ask in the chat wherever SKILL.md wants the learner's agreement, such as before installing. The learner answers the agent's approval prompts; never change the agent's permission settings to skip them.
 
+## Second reading
+
+The second reader is the built-in agent `general`, started with the tool `subagent` (`task` in version 1). It runs in the background; go on when its report is there.
+
 ## Browser tools
 
 The OpenCode desktop app has a browser that the agent controls through the [`browser` tools](https://opencode.ai/docs/tools/). Its public documentation does not say whether that browser keeps sign-ins between sessions, or whether the agent can run a page script there, which the Panopto transcript needs. Outside the desktop app, the learner can add a browser as an [MCP server](https://opencode.ai/docs/mcp-servers/).
@@ -31,6 +35,7 @@ Stop at any sign-in page and ask the learner to sign in. Where the school or the
 Written from public documentation read on 2026-12-24; not yet run end to end:
 - [Skills](https://opencode.ai/docs/skills/)
 - [Tools](https://opencode.ai/docs/tools/)
+- [Agents](https://opencode.ai/docs/agents/)
 - [Config](https://opencode.ai/docs/config/)
 - [Permissions](https://opencode.ai/docs/permissions/)
 - [MCP servers](https://opencode.ai/docs/mcp-servers/)

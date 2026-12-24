@@ -20,6 +20,10 @@ The installer, `acquire local`, `transcribe`, `keyframes`, and `acquire url` whe
 
 The [run mode](https://docs.grok.com/build/agents-window/agent/security/run-modes) decides which commands wait for the learner and which run in a sandbox. The sandbox writes only inside the open project and temporary folders, and blocks the network except for a list of addresses, by default those of common package managers and language tools. So the installer, a workspace outside the project, `acquire url`, the first transcription and the first `map render`, `sheet render` or `handout render` may need to run outside it: when one fails that way, ask the learner to allow that command, and run it again. The learner answers the agent's approval prompts; never change the agent's permission settings to skip them.
 
+## Second reading
+
+The second reader is a subagent with a context of its own, started with the task tool; in the terminal leave its type out, which gives `general-purpose`. Go on when its report is there.
+
 ## Browser tools
 
 The app has a [browser of its own](https://docs.grok.com/build/agents-window/agent/tools/browser), with nothing to install. It keeps sign-ins between sessions, separately for each project, so the learner signs in there once. Once it holds the learner's sign-in, follow [panopto](../adapters/panopto.md), [moodle](../adapters/moodle.md) and the platform adapters with it: navigate and read the page. Its public documentation does not say whether the agent can run a page script there, which the Panopto transcript needs; if it cannot, or in a session without the browser, ask for the files as [generic](generic.md#no-browser-tools) says. The learner can also add a browser as an [MCP server](https://docs.grok.com/build/agents-window/mcp).
@@ -33,6 +37,8 @@ Written from public documentation read on 2026-12-24; not yet run end to end:
 - [Skills, plugins & marketplaces](https://docs.grok.com/build/features/skills-plugins-marketplaces)
 - [Grok Build agent](https://docs.grok.com/build/agents-window/agent/overview)
 - [Run modes](https://docs.grok.com/build/agents-window/agent/security/run-modes)
+- [Subagents in the agents window](https://docs.grok.com/build/agents-window/subagents)
+- [Subagents](https://docs.grok.com/build/features/subagents)
 - [Browser](https://docs.grok.com/build/agents-window/agent/tools/browser)
 - [Model context protocol (MCP)](https://docs.grok.com/build/agents-window/mcp)
 - [Cursor is now Grok Build](https://grok.com/news/cursor-is-now-grok-build)

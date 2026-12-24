@@ -18,6 +18,10 @@ The shell tool is [`run_shell_command`](https://geminicli.com/docs/tools/shell/)
 
 The installer, `acquire local`, `transcribe`, `keyframes`, and `acquire url` when it transcribes audio can run for many minutes. A command that prints nothing for five minutes is stopped (the default of the [setting](https://geminicli.com/docs/reference/configuration/) `tools.shell.inactivityTimeout`), so run these with `is_background` and wait for them to finish. Shell commands [ask the learner first](https://geminicli.com/docs/reference/policy-engine/) by default. The learner answers the agent's approval prompts; never change the agent's permission settings to skip them.
 
+## Second reading
+
+The second reader is the built-in subagent `generalist` (tool `invoke_agent`). It stops after a number of turns or minutes. When its report is cut short, or in Plan Mode, do the reading yourself.
+
 ## Browser tools
 
 Gemini CLI brings a [browser agent](https://geminicli.com/docs/core/subagents/) (`browser_agent`), which is off by default and needs Chrome 144 or later. Only the learner turns it on, in their `settings.json`:
