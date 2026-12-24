@@ -522,7 +522,7 @@ def test_documents_say_how_a_handout_is_read():
     for words in ("is read slide by slide", "(slide N) means the page of the PDF", "one slide a page"):
         assert words in local, words
     writing = (references / "writing.md").read_text(encoding="utf-8")
-    for words in ("never the footer of one slide on it", "the page of a handout"):
+    for words in ("never the footer of one slide on it", "On a handout with several slides on a page it is the page's"):
         assert words in writing, words
 
 
@@ -530,5 +530,5 @@ def test_documents_say_which_number_is_cited():
     skills = Path(__file__).resolve().parent.parent / "skills"
     documents = {path: path.read_text(encoding="utf-8") for path in skills.rglob("*.md")}
     writing = documents[skills / "tutor-any-lecture" / "references" / "writing.md"]
-    assert "whose `label` is null is cited by its `n`" in writing
+    assert "or the page's `n` where `label` is null" in writing
     assert [path for path, words in documents.items() if "footer number" in words.lower()] == []

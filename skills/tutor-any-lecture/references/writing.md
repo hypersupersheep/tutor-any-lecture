@@ -1,56 +1,39 @@
-# Writing contract for explanation.md
+# Writing contract for explanation.md, the learner's note
 
-This file says what the explanation note looks like. Read it before writing and check the note against it afterwards. The note follows the lecture as it was given and keeps the lecturer's points and best explanations faithfully. It is not a preview note (a systematic text that lets someone skip the lecture); the two are different genres with different uses. The handout is a third kind, the same lecture sorted by topic for print, with its own contract, [handout](handout.md).
+`tutor-any-lecture verify --unit DIR` checks what can be counted; [gate](gate.md) says how it counts.
 
-Why it looks like this: headings help recall only where the topic really changes (Hyönä and Lorch 2004), so forced sections hurt; self-explanation prompts work when they ask why, not what (Bisra et al. 2018); practice questions should match the format of the assessment (Dunlosky et al. 2013); and formatting is best steered by positive examples rather than bans. The rules were tuned on real lectures and revised once after a with-rules versus without-rules comparison.
+## Whom you write for
 
-`tutor-any-lecture verify --unit DIR` enforces the numeric parts of this contract (see [gate](gate.md)). The numbers below are the ones in `notecheck.THRESHOLDS`, which is what verify enforces; its `measures:` line prints what it measured, also on PASS.
+Write for a reader who was not at the lecture and has only the note: enough to follow every step, to see what the lecturer pointed at, and to explain the main result to a friend.
 
-**Units of measure.** Length is counted over the lecture prose: the note without code (fenced blocks and inline code), without the four marker sections and without its pictures and their captions. Within it, math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`) and URLs are left out and a link counts its text only; everything else counts: the H1 and every heading, the table of contents, the how-to-read lines, callouts of every type, blockquotes and quoted text, and tables. A citation group counts nothing, linked or not. A Chinese, Japanese or Korean note counts Han characters, kana and Hangul syllables only (Latin letters, digits and punctuation count nothing, so English quotes add nothing). The CJK windows were set on Chinese notes; for Japanese and Korean notes they are estimates, and every length rule is a WARN. Any other note counts words, a word being a run of letters or digits joined by inner apostrophes or hyphens. `slide N` is the page's `label` in `sources/slides/pages.json`, the number printed on the slide, not the page's place in the file (`n`): a deck that builds a slide step by step has several pages with one number. A page whose `label` is null is cited by its `n`.
+- **Keep the lecture's topics and their order.** Inside a topic, use the order that is easiest to understand.
+- **Write about the idea, not about the lecturer.** "The lecturer says" stands only where it matters whose view it is. Name no teacher and no student.
+- **Give room to what is hard, not to what took long.** An aside that carries no argument gets half a sentence or none. An example that shows the central idea from another side is told in full.
+- **Write every step as a full sentence.** If a conclusion takes three steps, all three are on the page.
+- **Explain what the lecture takes for granted**: an idea from an earlier session, a technical word, a sign such as `∪` or `∑`. The profile's `level` says how much more background to give ([profile](profile.md)).
 
-## Language and terms
+## The shape of the note
 
-The note is written in `plan.note_language`. The `terms` setting decides how technical terms appear:
-- `bilingual`: when the lecture language and the note language differ, write each term one way throughout: in the note's language, with the lecturer's original in parentheses at its first use (`二元关系 (binary relation)`), then the note-language term alone;
-- `note`: the note language only;
-- `original`: the lecturer's term only.
-
-Use one spelling of each term across the note, items.json, cards.json and map.json.
-
-Which checks can read which languages, and what they report when they cannot, is in [gate](gate.md), Languages.
-
-Write directly: conclusion first, no greetings, no wrap-up. When you report the lecturer's position, write "the lecturer says", not "we think". Write headings in sentence case: a run of capitalised words, or a word with a capital inside it (an acronym, a CamelCase name), that does not appear in the transcript or slides draws a `terms` warning. NOTE callouts and the marker sections are exempt, and so are the lines between the H1 and the first H2 (the table of contents and the how-to-read lines) and the callout type names NOTE, IMPORTANT, WARNING and CAUTION anywhere.
-
-## Skeleton
+Copy this skeleton; keep its `tal:` comments exactly, each on a line of its own.
 
 ```markdown
 # <Unit title>
 
-- [Pretest](#pretest)
+**In short.** <Two to four sentences: the question the lecture asks, what it finds, what follows> (slide 24, 1:10–2:05, 54:28–54:54).
+
+How to read this note: <the text below>
+
 - [<Topic 1>](#<slug>)
+- [<Topic 2>](#<slug>)
+- [Pretest](#pretest)
 - [Not covered and errata](#not-covered-and-errata)
-
-How to read this note: <two or three sentences, in the note language>
-
-## Pretest
-
-<!-- tal:pretest -->
-1. <pre-variant prompt, verbatim from items.json>
-   <details><summary>Answer</summary>
-
-   <cited answer>
-
-   </details>
-<!-- /tal:pretest -->
 
 ## <Topic 1>
 
-*(slides 2–4, 0:40–3:10)*
-
-<paragraphs>
+<paragraphs and pictures>
 
 <!-- tal:check -->
-1. <practice prompt, verbatim from items.json>
+1. <practice prompt, word for word from items.json>
    <details><summary>Answer</summary>
 
    <cited answer>
@@ -61,186 +44,181 @@ How to read this note: <two or three sentences, in the note language>
 ## <Topic 2>
 ...
 
+## Pretest
+
+<!-- tal:pretest -->
+1. <pre-variant prompt, word for word from items.json, its answer in the same form>
+<!-- /tal:pretest -->
+
 ## Not covered and errata
 
 <!-- tal:not-covered -->
-- slide 9: <one sentence on why it was not covered>
+- slide 9: <why the lecture did not cover it>
+- 8:20–10:21: <what was said, and why the note leaves it out>
 <!-- /tal:not-covered -->
 
 <!-- tal:errata -->
-> [!CAUTION]
-> Transcript and slide errata
->
-> | Time | Heard | Should be |
-> |---|---|---|
-> | 12:31 | eigenvaloo | eigenvalue |
+<details><summary>Transcript and slide errata</summary>
+
+| Place | As given | Should be |
+|---|---|---|
+| 5:22 | hard immunity | herd immunity |
+| slide 15 | 2^26 = 67,108,865 | 67,108,864 |
+
+</details>
 <!-- /tal:errata -->
 ```
 
-- Each answer has a blank line above and below it inside `<details>`, as in the skeleton: the blank lines let Markdown and math render inside the block.
-- Start the note with one H1 (a style rule; verify does not check it). Then the table of contents, then the "how to read this note" lines, then the sections.
-- **How to read this note** (kept from v1, shortened): the body holds only what the lecturer said and the slides show, in lecture order; quoted text is verbatim from the slides or the recording, with `…` marking a cut and `[ ]` an insertion; `(slide N)` is the number printed on the slide, or the page of a handout that prints several slides on one page, and `(mm:ss)` the recording time; note boxes are tutor additions, caution boxes are errata and doubts; equations are numbered so they can be referred to. Add or drop half a sentence to fit the unit (for example, no exercises).
-- **Table of contents.** One list item per H2 that you want listed. Each link must match an H2: `[text](#slug)` for markdown (see [markdown](output-targets/markdown.md)), `[[#Heading]]` with the heading text exactly for obsidian (see [obsidian](output-targets/obsidian.md)). Keep `[ ] | #` out of H2 text. The obsidian target's `[[#…]]` links and `==highlights==` do not render on GitHub: write for the markdown target when the note will be read there. On the markdown target never write `[[#…]]` links: the gate does not check them there, and GitHub shows them as text.
-- **Optional sections.** "What the lecturer said about the course" collects arrangements, assessment, readings and exam scope that the lecturer scattered across the session, with every time range on its anchor line. "Exercises" and a formula quick-reference table appear only when the source has exercises or formulas (see below).
-
-The fixed strings follow the note language. The skeleton shows the English forms; a Chinese note writes `## 课前测` for the pretest heading, `## 未讲到的内容和勘误` for the last heading, `<details><summary>答案</summary>` for each answer, `> 转写稿和课件勘误` for the errata title and `| 时间 | 听到的 | 应为 |` for its table header, and starts the how-to-read lines with `阅读说明：`. The table of contents links the headings as they are written. The gate requires none of the English forms: it finds an answer by its `<details` tag, whatever the summary says.
-
-## Headings and anchor lines
-
-One H2 per topic change by the lecturer, in lecture order; a 90-minute lecture usually has 10 to 16. Take topic changes from the lecturer's transition sentences ("so, bond valuation") and the slide sections; sources/chapters.json, when present, is a hint only (its chapters are often too fine and their titles often wrong). The single exception to lecture order is the optional course-arrangements section.
-
-H3 appears only for three things, and its title starts with "Derivation:", "Worked example:" or "Class discussion:"; usually 3 to 6 per lecture. The gate does not read H3 titles, so a note in another language writes these prefixes in its own language (in Chinese `推导：`, `例题：`, `课堂讨论：`). An H3 holds only the derivation or example itself; the lecturer's asides during it go back into the H2 prose (they may follow the H3). There is no H4. A heading may start with a number (`## 2008 crisis and rates`), but never with an outline prefix such as `1.`, `2)`, `1.2` or `1.2.3` (`## 1. Rates` fails the gate). A section shorter than 150 CJK characters or 90 words is thin: merge it into the previous one. Headings in a Chinese, Japanese or Korean note join their parts with that language's punctuation (`## 复利：两种算法`), not bare spaces: the markdown slug drops the punctuation (`#复利两种算法`) but turns each space into `-`.
-
-The first line of every topic H2 is an italic anchor line written as a citation, for example `*(slides 14–16, 40:38–48:34)*` or, with several time ranges, `*(5:45–12:08, 36:47–40:29)*`. An anchor line does not count as citing the stretch it names: the sentences below it carry their own times. Fixed sections (pretest, not covered and errata, exercises, formula table) have no anchor line.
-
-## What a section is made of
-
-Each H2 holds one to six paragraphs; a paragraph completes one step of reasoning (roughly 60 to 250 CJK characters or 40 to 150 words; over 300 CJK characters or 180 words is too long). A display equation `$$…$$` belongs to its paragraph. Write math as `$…$` and `$$…$$` only, and number a key formula with `\tag{n}` inside its display, `$$…\tag{n}$$`; `\(…\)` and `\[…\]` do not render on GitHub and draw a `math_form` warning. Write a currency sign as `\$`, so it is not read as math. Inside a paragraph the content keeps this order, using only the parts that exist: why the lecturer introduces the idea, then the definition (verbatim, cited), then intuition or a concrete example (examples before symbols), then the formula or derivation (key formulas numbered, each derivation step naming the rule it uses), then a worked example, then the most common mistake.
-
-The body of a paragraph is your explanation; quotes are the evidence set into it. At most 3 quotes per paragraph; quote definitions, results and the lecturer's own explanations, never transitions, repetitions or a second phrasing of the same point (paraphrase those and cite the time). Quote where the lecturer's own wording matters (a definition, the statement of a result, a phrase worth remembering), in whole clauses, not as fragments spliced into a sentence of yours. A definition or a result that the reader should see whole, one sentence or more, goes in a blockquote with its citation on its last line; shorter words of the lecturer go inline. A note in another language than the lecture is written in its own language, with the quotes set into it. A WARN from the quote measure (below) is advice, not a target: never add quotes to reach a number. Lists are only for parallel items: the formula table, the errata table, the exercise list and the item lists in marker sections. Reasoning, explanation and cause go into sentences. At most 15 bold spans in the note, at most one bolded conclusion per section.
-
-`==highlights==` are for the obsidian target only, at most 8, and only for two triggers: the lecturer says something will or will not be examined, or an exercise uses the formula or convention directly. The markdown target has no highlights.
-
-A paragraph written the right way (an illustrative finance example; the quotes are invented for the illustration, not real lecture words):
+- **In short** has the numbers that matter, words a newcomer knows and no formulas. Cite the places of the question and of the finding. Write no other summary.
+- **How to read this note** leaves out what the unit does not have.
+- **Contents**: one item for each H2, `[text](#slug)` for [markdown](output-targets/markdown.md), `[[#Heading]]` for [obsidian](output-targets/obsidian.md).
+- **Topics**: one H2 where the lecturer changes the topic, usually one for every five to nine minutes. Find the changes in the lecturer's transitions and the slides' sections; sources/chapters.json is only a hint. A topic shorter than 90 words (150 CJK characters) joins its neighbour.
+- **Headings** are short and in sentence case, without `1.` or `1.2` in front and without `[ ] | #`. In Chinese, Japanese and Korean join their parts with that language's punctuation, not with spaces.
+- **H3** is only for `Derivation: …`, `Worked example: …` and `Class discussion: …`, at the end of a section, before its questions. In the middle of a section such a part has no heading. There is no H4.
+- **After the topics** stand, in this order and only when there is something to put in them: about the course (what was said about the exam, the readings and what comes next, gathered from the whole session); exercises; a formula table; the pretest; not covered and errata.
 
 ```markdown
-Discrete compounding starts from £1 (slide 15). At rate $r$ paid once a year, the account holds $(1+r)$ after one year; at $r=10\%$ that is £1.10. After two years it holds the first year's $(1+r)$ plus interest on it: $(1+r)+(1+r)\times r=(1+r)^2$, or £1.21. The lecturer stresses why: in the second year not only the principal earns, because "the interest you earned last year earns interest too", so the result is a square and not $1+2r$ (44:38–44:53). For $n$ years it is $(1+r)^n$, and "give it fifty years and the number gets very large" (45:15–45:19).
+How to read this note: a citation gives the number of the slide and the time in the recording; at the end of a paragraph it covers the whole paragraph. Words in quotation marks are a speaker's or the slide's own; … marks a cut, [ ] an insertion. What ends with (tutor) is not from the lecture: everything after the citation before it, or the whole paragraph or box. The questions and their examples are the tutor's; the citation in an answer names the place that teaches the method. The pretest at the end holds the questions asked before the reading.
+
+阅读说明：段末括号里的出处管整段，slide 后面是课件页码，其余是录像时间。引号里是课堂上或课件里的原话，… 表示删节，[ ] 里的字是补上的。以（助教）结尾的内容课上没有讲：从它前面的出处之后算起，前面没有出处就是整段或整个提示框。题目和其中的例子是助教出的，答案里的出处指向课上讲这个方法的地方。文末的课前测是读之前问过的题。
 ```
 
-The same content as fragments (what appeared without rules): a bold label, then three bullets "after 1 year: $1+r$", "after 2 years: $(1+r)^2$", "after $n$ years: $(1+r)^n$". The same content as a pile of quotes (what appeared with rules but no cap): every clause is a quote, and the explanation disappears. The first version links the lecturer's reason, words and formula into one argument; the second cuts them into items that explain nothing; the third only quotes.
+## How a section explains
 
-**Pictures.** Where the lecture argues with a chart, a photograph or a drawing, show it, at the place in the text that speaks of it, and never between a heading and its anchor line. `tutor-any-lecture slides figure --unit DIR --page N [--box LEFT,TOP,RIGHT,BOTTOM] --name NAME` cuts it from the page into `figures/`. N is the page's `n` in pages.json, not the number on the slide. The box is in percent of the page's width and height and need not be exact, because edges of one colour are cut away; look at the result, and add `--force` to cut again. Paste the `markdown` line that the command prints on a line of its own, and say in its brackets what the picture shows, for a reader who cannot see it. Below it, after an empty line, stands the caption: one line in italics that says what to see, with the citation (`slide` in the printed object is its number). A picture comes from the unit folder, never from the web. An SVG file in `figures/` works too when its colours are plain values, because `var(--…)` means nothing outside the handout.
+1. **Open with its question**, as the reader would ask it after the section before (`Why does a net protect people who do not own one?`), never the heading with a question mark. One sentence of the section answers it.
+2. **Where a topic weighs reasons, give the main one first and say so.** Then the others, each with how it works and what follows. Where the lecture leaves the matter open, set the positions side by side and choose none.
+3. **A case before the rule, numbers before symbols.** Take the lecture's example with its numbers and work it through; only then write the general statement or the formula. If it has none and the rule is a calculation, take small round numbers and say that they are invented. A theorem, a mechanism or a thesis gets a concrete instance, never made-up data. One example keeps one set of numbers, and neither a letter nor an invented number comes back in another role. The lecture's main result stands in the text once, with its numbers and the calculation that leads to it.
+4. **Close what you open.** A question you raise or an idea you announce for later is taken up again, or said to be open. When a result arrives, say what it means for each idea that predicted something: confirmed, contradicted, undecided.
+5. **Compare in full.** Name both sides, the size of the difference, and what each percentage is a share of. For a study say how the groups came about, how many were in them, and why the comparison tests the idea, or that the lecture does not say. "Not significant" is not "no effect": say what the data allow.
+6. **Say how firm a statement is**: assumed, proved, measured, only stated, or just an example. The lecturer's own doubt about a figure stays with the figure.
+7. **Meet a doubt where it arises**, in one sentence: two numbers for the same thing, two terms with nearly the same name, one word or letter with two meanings, a case on the border of a definition, a second calculation or a rule known from school that seems to disagree.
+8. **Name a term where its idea is explained**, before the first sentence that needs it.
+
+A paragraph completes one step of the reasoning, usually in 40 to 150 words (60 to 250 CJK characters) and never in more than 180 (300). A section has one to six. Lists are for parallel items only, on at most a tenth of the lines: reasons and causes go into sentences. A table of data keeps the rows and columns that the text uses, with their units. Bold marks a term where it is explained and at most one conclusion in a section, at most 15 times in the note.
+
+A paragraph written this way, for a made-up lecture on interest:
 
 ```markdown
+Why does an account that pays 10% on its balance grow by more than the same £10 every year? Put in £100. After one year it holds £110. The second year pays 10% on all of that, £11 and not £10, so it holds £121: the extra pound is interest on last year's interest. Every year multiplies the balance by 1.10, so after $n$ years it is $100\times1.10^n$. In general, a deposit $P$ at the yearly rate $r$ becomes $P(1+r)^n$ (slide 15, 44:38–45:19). After 30 years that is £1,745, against £400 if only the deposit earned interest (tutor).
+```
+
+## Citations: one for a paragraph
+
+- **A paragraph ends with one citation**, which covers everything in it that comes from the lecture, `(slides 17–18, 30:42–33:09)`, or with the mark `(tutor)` when it is yours. Both stand before the full stop. Keep the span short, two minutes as a rule and five at most; name each place when the paragraph gathers several.
+- **A second citation** stands in the paragraph only after a quotation, and after a number or a claim from another place than the rest. It is exact: where the words begin. Put a quotation at the end of its sentence; when it also ends the paragraph, the paragraph's citation is enough.
+- **A paragraph runs on over what it introduces**: a display formula, a blockquote, a list, a table, code. One citation, before it or after it, covers all. When a remark of your own follows, put the citation below the block, so that `(tutor)` covers the remark alone.
+- **Cite the slide for what it shows, the time for what was said**, both when both apply. Take definitions, theorems, names, numbers and formulas from the slides or the board, not from the machine-made transcript. With neither, compare every place where the thing is said; what stays doubtful goes into a CAUTION box.
+
+**Forms.** `(slide 14)`, `(slides 14–16)`, `(13:42)`, `(13:42–14:05)`, `(slide 15, 13:42)`, past an hour `(1:02:03)`, an estimated time `(~13:40)`; the same in every language, in half-width parentheses. A parenthesis that holds anything else, such as `(see slide 4)`, is no citation. The number is the one printed on the slide, `label` in pages.json, or the page's `n` where `label` is null. On a handout with several slides on a page it is the page's, never the footer of one slide on it. Say so in How to read this note, name the page once in a section, and then cite the time alone.
+
+**Links.** Write plain times, then always run `tutor-any-lecture cite link --unit DIR`, again after every edit: it links the times where the video's address allows ([gate](gate.md), Time links).
+
+## Your own words
+
+Use the lecturer's own reason and image first. Add yours only where the reader would still stop: a skipped step, background, a contrast, an example. Add no date, number, name, study or session number from memory.
+
+- **In the text**: one or two sentences after the paragraph's citation, or a paragraph of their own. Either ends with `(tutor)`. What the argument needs stands here, also a case of your own before the lecture's rule.
+- **In a box**, `> [!NOTE]`: what the argument can do without, in at most 90 words (150 CJK characters). It ends with what the reader can take from it.
+- **The mark is needed** for whatever the lecture does not state, and only for that: a number you worked out, a reason, background, a limit of the evidence, a conclusion. An opening question, a sentence that joins two thoughts, the meaning of a word or a sign, arithmetic that leads to a number the lecture gives, and the lecture's content in other words need none.
+- **Never give the lecturer what they did not say.** When they name one side of a contrast, the other side is yours. When a shortcut of theirs would lead to a wrong conclusion or calculation, give their claim first, and the exact statement in a NOTE after it.
+
+## Quotations: few and whole
+
+Quote where the wording is worth keeping: a definition, a result, a sentence the reader will remember. Quote a whole clause or sentence, at most one in a paragraph and at most a quarter of the note in all. `quote_density` in plan.json moves this: `light` quotes definitions and results only, up to a tenth; `dense` also the lecturer's key explanations, up to three in a paragraph and 40 percent.
+
+- **Quotation marks mean a quotation.** Whatever stands in quotation marks of any kind is a speaker's or the slide's own words, with a citation in its paragraph, box, list item or table row. Put no quotation marks round a title, a term, a paraphrase or a stressed phrase; write a title in italics.
+- **Word for word, in the lecture's language**, copied from the transcript or from pages.json, an equation with its `$` signs. `…` marks a cut, also of a filler word. `[ ]` marks an insertion: a name for a pronoun, the slide's word for one the transcript misheard, a changed letter (`[the rate]`, `[T]he`).
+- **In a blockquote** stands a definition or theorem in words, of a sentence or more, and a passage that the lecture interprets, with the citation on the last line. A definition that is a formula stands as display math.
+- **Give a quotation, and a point in your own words, to whoever made it**: `a student objects that …`, or the author of a text read aloud. `Class discussion: …` holds the question, each position with its reason, and what stayed open.
+
+## Pictures
+
+Show a chart, a diagram, a map, a photograph or a drawing on the board at the sentence that sends the reader to something in it: a shape, a position, a trend. Leave out decoration, a photograph that only makes a story vivid, a chart whose whole message is two numbers, a third example of one thing. Take no picture from the web.
+
+- **Cut it from its page**: `tutor-any-lecture slides figure --unit DIR --page N [--box LEFT,TOP,RIGHT,BOTTOM] --name NAME`. N is the page's `n`, not the number on the slide. The box is in percent of the page and need not be exact; leave out the slide's title. Paste the printed `markdown` on a line of its own.
+- **Draw your own** when the cut is blurred or narrower than 500 pixels or carries labels the text does not use, when the lecturer completes the slide while talking, and when the text describes a curve in words or the slide proves its point with a table of numbers. Write an SVG file in `figures/` with a white background, `sans-serif` labels in the note's language and plain colour values (`#1f77b4`), never `var(--…)`. Compute every point you plot. Tell marks apart by shape or label, not by colour alone.
+- **Look at every picture** you cut or drew: every label can be read, and nothing covers anything else.
+- **Teach the reader to read it**: what the axes or parts are, what each kind of mark stands for, where to look, what to conclude. Report a zigzag, not only the two ends of a line. A value read off a chart is "about 40".
+- **In the brackets** describe it in one sentence, with the main numbers or the main contrast, for a reader who cannot see it. **Below it**, after an empty line, put the caption: one line in italics that says what to see and ends with a citation or with `(tutor)`. When you redrew a slide, say so and name what you added or left out: `redrawn, with the products added (slide 16, 24:10)`.
+- **Without slides**, the key frames or photos of the board are the pages. Where there is no picture, or you cannot see it, draw only what the words fix, with `(tutor)`. Never describe what you have not seen; list a page you cannot read as not covered.
+
+~~~markdown
 ![Line chart: take-up falls from 90% at a price of 0 to 20% at the highest price](figures/take-up.png)
 
 *Take-up falls most between free and the first small price (slide 17, 24:10).*
-```
+~~~
 
-## Derivations, examples and teaching order
+## Derivations, formulas, code, exercises
 
-Every derivation ends with one "why does this step hold" prompt about a step whose reason the lecturer gave, and a derivation with no such step has no prompt. The prompt closes the derivation's H3, with its answer folded:
+**A derivation or proof** opens with its idea in one sentence and names the rule or hypothesis that each step uses. After at most 15 steps a sentence says what has been shown. A step the lecturer skipped uses the lecturer's method and stands in a paragraph of its own, as yours. End with one question about a step whose reason the lecturer gave, `*Why <the step>?*` on a line of its own, its cited answer in `<details>` below; without such a step, ask none.
 
-```markdown
-### Derivation: <what is derived>
+**Formulas.** Write math as `$…$` and `$$…$$` only, never `\(…\)` or `\[…\]`. Number a formula that the text comes back to, `\tag{2}` inside its `$$…$$`, and write `equation (2)` only where that tag exists. Write a currency sign as `\$`. Keep the lecturer's notation.
 
-<the steps, each naming the rule it uses>
+**Code** stands in a fence with the language's name, in the lecture's last version, cut to the lines the text speaks about and the loop or function round them. Show a failed version first when the lecture learns from it, and the version that runs when slide and program file differ. Say what a name means that the excerpt uses and does not define. A cut is a comment line, `# …`; a line you add or change ends with `# (tutor)`. Follow one call or one pass of a loop with concrete values; explain syntax only where it is the topic. Run the code for its output, or show only what the slides or the recording show.
 
-*Why <the step in question>?*
+**Exercises**, only when the source has them: for each, which formula or idea applies, what to watch for, and in `<details>` the answer, its numbers computed with code. When the wording allows two readings, give both answers and say which one the slides' closest example supports.
 
-<details><summary>Answer</summary>
+**A formula table**, only from five formulas on: number, formula, where it is used.
 
-<the answer, quoting the lecturer, with its citation>
+## Questions in the note
 
-</details>
-```
+Print about one question for every eight minutes of lecture, two at least and ten at most, the pretest and the questions of derivations not counted. They stand in `tal:check` sections at the end of the topics whose idea carries the argument, one section in a topic, with one or two questions.
 
-In a Chinese note the prompt line is `*为什么<那一步>？*` and the H3 starts with `推导：`. The answer is lecture prose: the quote checks read it, so its quote must be at the place it cites.
+- Ask where a reader is likely to nod without having understood. No question repeats the paragraph above it, and no two are solved by the same steps with other numbers. Where the lecture argues with charts or intervals, one question has the reader read one, the way the lecture reads them.
+- After a worked example ask a faded example: a parallel case with new numbers, the first steps done, at least two left.
+- Solve each question from its own text before you write its answer, and hold the answer against the whole section, its boxes included. When a careful reader could defend another answer, change the question. A parallel case keeps what the conclusion rests on, such as the random draw.
+- A question may use the picture or the numbers of its section, and then names them. The answer shows its calculation.
+- For each tracked concept its topic teaches, on the lecture's example, everything the pretest's question needs, without that question's numbers. The answer under a pretest question has at most two sentences: the result, the idea it rests on, its citation, no worked steps.
+- The body, its opening questions included, never repeats the wording of a question.
+- Keep the empty lines inside `<details>`: without them no formula shows in the answer.
 
-After a worked example the lecturer gives (an H3 `Worked example:`), the section's `tal:check` holds first a faded example (a parallel case with new numbers whose first steps the prompt works, asking for the last ones), then a setup-only item (a parallel case alone). Both are practice items of kind `apply` from items.json, printed verbatim like every check item.
+## Boxes
 
-Explain a term or result before the first sentence that uses it. When the lecturer uses a term before defining it, keep the lecture's order and add a NOTE callout of one sentence with its meaning where the term first appears. A derivation or a worked example shows at most 15 steps in one run: cut a longer one into runs of at most 15 steps, each ending with a sentence that says what it has shown.
+Use four types of box and no other: `> [!NOTE]` for what is yours, `> [!IMPORTANT]` for a key result, `> [!WARNING]` for a common mistake, `> [!CAUTION]` for a doubt about the source. End every box with a citation or with `(tutor)`, a NOTE always with the mark. Put a box right after the thing it speaks about, before anything that builds on it, and at most two in a section.
 
-## Faithful to the lecturer
+## Not covered and errata
 
-Every definition, theorem and result in the body maps to a slide or a time. Definitions and theorems are quoted verbatim from the slides with `(slide N)`; the lecturer's key spoken explanations are quoted verbatim from the transcript with `(mm:ss)` or a time range. Cite only the real source: slide content cites the slide, spoken content the time, both when both apply. Every clause of a sentence you attribute to the lecturer is in the span it cites. Context, a contrast or a consequence that you add goes into a sentence of its own that does not name the lecturer, or into a NOTE callout; when the lecturer names one side of a contrast, write only that side. If the lecturer says this course teaches you to make programs fast, do not write that the lecturer says other courses only teach you to make them run. A student's remark may be quoted as "a student answers: …" with its time and the lecturer's response. Give a quote to the speaker the transcript names; when a student's words are inaudible and the lecturer restates them, write that the lecturer restated a student's answer. When the transcript labels its speakers (`LECTURER: `, `STUDENT 2: `), an English or Chinese note that gives a lecturer's words to a student, or a student's words to no student, gets a `quote_source` WARN that names the label and the time (`quote '…' is STUDENT's words at 1:40`).
+First go through the slides page by page and through the recording from start to end.
 
-**Quotation marks mean a quotation.** In the note, every span inside quotation marks of any of these pairs, `"…"`, `“…”`, `„…“`, `„…”`, `«…»`, `»…«`, `‘…’`, `‚…‘`, `‹…›`, `「…」`, `『…』`, `＂…＂`, of 15 characters or more, or 6 or more when it holds a CJK character, must be the lecturer's or the slide's own words, and the gate checks it: in the lecture prose such a span needs a citation in its paragraph (`uncited_quote`, FAIL) and is looked up at the place it cites (`quote_source`, below). Marks pair left to right on one line, never nested; an `’` followed by a letter or digit is an apostrophe. A paraphrase or an example in your own words takes no quotation marks, also in a Chinese note, where “…” is otherwise common for emphasis. A title, a term or an emphasised phrase takes no quotation marks of any kind (『…』 and 「…」 included); write a title in italics.
+- `tal:not-covered` names every slide that no citation reaches, as `slide N` or `slides N–M`, and every stretch of 45 seconds or longer that none reaches, as `8:20–10:21`; In short does not count. Give each a short reason: the break, small talk, an announcement, an aside. At the goals `exam` and `quick` one line may stand for a longer part left out on purpose. A student's question that adds content or tests the evidence gets a sentence in the note instead.
+- `tal:errata` lists slips that would mislead a reader who listens or reads along: a wrong number, a wrong name, a word that turns the meaning. `Place` is the start of the transcript line that holds the words, or the slide's number. `As given` holds the words copied, not described. `Should be` says whose slip it was only when that is certain. sources/suspects.json holds leads, not findings ([teaching](teaching.md), Suspects). A slip that changes a conclusion gets a CAUTION box at its place instead. Without slips, leave the part out.
 
-**Quotes are verbatim**, in the lecture's language (a note in another language still quotes the lecture's own words), copied from the transcript or the slide they cite. Two editorial marks are allowed: `…` (or `...`) marks an omission, such as filler words ("uh", "you know") or a self-repetition you cut; `[ ]` marks an insertion, such as `[the rate]` for a pronoun, or the slide's word in place of a mis-heard one. An insertion may also stand inside a word (`[T]he`, `rate[s]`): the gate reads the whole word. Letter case and punctuation may differ; words may not. The gate (`quote_source`, reported under `citations`) checks every cited quote of the lecture prose (an inline quote of 15 characters or more, or 6 or more when the span holds a CJK character, or a blockquote that is not a callout; in a paragraph, list item, table row or callout): each run of three or more words (six or more CJK characters) between editorial marks must be in the text it cites, that is the cited slide, or the transcript within 60 seconds of the cited time or range. A quote found only elsewhere in the transcript or slides is a WARN that names where it was found: fix the citation. A quote found nowhere is a FAIL: copy the words again, or paraphrase and drop the quotation marks. A quote with no such run at all, only short fragments between marks ("rate … balance"), cannot be checked and is a WARN: quote a whole clause, or paraphrase. Copy an equation inside a slide quote as pages.json has it, its `$` signs included, with one backslash where the JSON file writes two.
+## Language and terms
 
-Keep the lecturer's notation. A notation clash in the slides (one letter, two meanings) goes into a CAUTION callout; the body keeps the notation. When the slides give only a numeric example, a general form may go in the body, followed by a sentence saying the slides give only the example and the general form is a rewrite. Steps the lecturer skipped may be filled in a NOTE callout, using the method the lecturer named.
+- The note is in `plan.note_language`. `terms` in the profile says how a technical term appears: `bilingual`, in the note's language with the lecturer's word in parentheses at the first use (`二元关系 (binary relation)`); `note`, in the note's language only; `original`, the lecturer's word only. Use one spelling of each term across the note, items.json, cards.json and map.json.
+- Write no greeting, no announcement of what comes next, no stock phrases (the gate has a list).
+- Use these strings as they stand. In another language translate them, but keep `(tutor)`.
 
-The transcript is machine-made: names and numbers are often wrong ("forty years" for "four years", "80%" for "8%"). Numbers, names, institutions and formulas follow the slides. Inside a quote, correct a clear mis-hearing only when the slides confirm the right word: write that word in `[ ]` in place of the mis-heard one, and list the error in the errata section. Small talk before the lecture and during the break stays out; say in the not-covered section, in one sentence, which time range was the break. A substantive exchange during the break may go into the body or a NOTE callout, marked as during the break.
+| English | Chinese |
+|---|---|
+| `**In short.**`, `How to read this note:` | `**本讲概要。**`, `阅读说明：` |
+| `Derivation:`, `Worked example:`, `Class discussion:` | `推导：`, `例题：`, `课堂讨论：` |
+| `*Why <the step>?*`, `equation (2)`, `redrawn` | `*为什么<那一步>？*`, `公式 (2)`, `重画` |
+| `## About the course`, `## Exercises`, `## Formula table` | `## 课程与考试`, `## 习题`, `## 公式表` |
+| `## Pretest`, `## Not covered and errata` | `## 课前测`, `## 未讲到的内容和勘误` |
+| `Answer`, `Transcript and slide errata` | `答案`, `转写稿和课件勘误` |
+| `Place`, `As given`, `Should be` | `位置`, `原文`, `应为` |
+| `(tutor)` | `（助教）` |
 
-Order of writing: first pull the quotes you will use, with their sources, into a scratch file `quotes.md` in the unit folder (a working file, never a deliverable); then write the body around them; then check every sentence attributed to the lecturer against `quotes.md` and delete it or move it into a NOTE callout when it is not there. What you add is never attributed to the lecturer: it stands in a sentence that does not name the lecturer, or in a NOTE callout. Last, walk through the slides page by page: each page's definitions, formulas and examples land in some section, or the page is listed as not covered.
+## Length
 
-## Callouts
+Words or CJK characters of prose for each minute of the lecture; code, formulas, citations, pictures, contents, the how-to-read text and marker sections count nothing:
 
-GitHub alert syntax `> [!TYPE]`, with exactly four types:
-- `> [!NOTE]`: a tutor addition, not from the lecture;
-- `> [!IMPORTANT]`: a key result;
-- `> [!WARNING]`: a common mistake;
-- `> [!CAUTION]`: transcript or slide errata and doubts.
-
-Any other type fails the gate. Answers always go in `<details><summary>Answer</summary>…</details>`, never in a callout.
-
-A NOTE callout holds only five kinds of content: derivation steps the lecturer skipped; numbers computed from an expression the slides only state; one or two sentences linking the unit to earlier or later material; context, a contrast or a consequence you add (see Faithful to the lecturer); a one-sentence meaning of a term the lecturer uses before defining it (see Derivations, examples and teaching order). Each box is at most 150 CJK characters or 90 words (LaTeX not counted), at most two per section. It may end with one "why" or "how" question for the reader, never a "what" question and never an item prompt. When referring to later material, write "later, when X is covered"; do not invent week or session numbers. Proper names you add yourself belong in a NOTE callout (the `terms` check skips NOTE callouts).
-
-## Marker sections
-
-explanation.md carries machine-readable sections between paired markers: `<!-- tal:NAME -->` opens and `<!-- /tal:NAME -->` closes. NAME is one of `pretest`, `check`, `not-covered`, `errata`. `check` occurs at most one per H2 section, at the section's end; the others at most once in the note. Authoring rule: each marker on its own line; headings stay outside the markers; never nested; never inside a code fence. An unclosed, nested, unknown or duplicated marker, or a close marker with no matching open, fails the gate (`markers`).
-
-What the sections print:
-- `pretest`: exactly the prompts of the variants assigned to phase `pre`, one per tracked concept, as `tutor-any-lecture items next --unit DIR --phase pre` prints them and in that order (sorted concept id), each as a numbered item followed by a `<details>` answer, which comes from items.json.
-- `check`: practice items only, verbatim from items.json, each numbered and followed by a `<details>` answer. Never a tracked item.
-- `not-covered`: every slide the lecture did not cover, written as `slide N`, or `slides N–M` for a run (en dash or hyphen), with a sentence on why; the break, if any, in one sentence. The gate reads this section for slide numbers and time ranges: every stretch of the recording of 90 seconds or longer that no citation reaches is cited in the prose, or listed here as `- 8:20–10:21: ` and a reason (`- 45:10–55:00: the break`). At goal exam or quick, one line with a range may cover a longer part that the note leaves out on purpose (`- 12:00–31:00: a second example, left out at this goal`). With nothing to list, leave the section out.
-- `errata`: the real transcription errors among `sources/suspects.json` (one entry per pair: heard word, nearest slide term, count and first times in seconds; write the times you checked as mm:ss), flagged, never silently fixed. A suspect that the lecturer really said, another form of the slide's word or a word of its own, is not listed (see [teaching](teaching.md), Suspects). The lecturer's own slips go here too (say whether they corrected themselves), and slide typos with the slide number in the time column. The Should be cell names whose slip it was ("lecturer's slip, corrected") only when the transcript's speaker labels or the lecturer's own words show it; otherwise it says "speaker unclear". The gate checks only the markers of this section; with no errata, leave the section out.
-
-Every numbered item in `pretest` and `check` needs its `<details>` answer before the next numbered item. The answer cites its source. Start the answer after one blank line below `<summary>Answer</summary>`, as in the skeleton: on the same line, the `terms` check reads "Answer" and a capitalised first word of the answer as one term.
-
-**No restating.** The lecture prose (the note with every marker section removed) never restates an item prompt: no sentence of it may reach 0.6 containment of any prompt. For each tracked concept, the section that covers it gives the cited answer to that concept's pretest question in its own prose. The answer under each pretest item gives the result in at most two sentences, the result and the idea it rests on, with its citation, and no worked steps; the worked steps belong in the section's prose, on the lecturer's own example (see [teaching](teaching.md), items.json).
-
-## Citations
-
-Every claim attributed to the lecturer carries `(slide N)`, `(mm:ss)` or `(slide N, mm:ss)`; ranges `(slides 14–16)`, `(13:42–14:05)`; an estimated time is written `(~13:40)`. Past one hour write `(1:02:03)`. Full-width parentheses `（…）` are accepted. Cite the page's `label`, the number printed on the slide; where it is null, its `n`. On a handout with several slides a page, the number is the page's, never the footer of one slide on it; name the slide by its title. A slides-only unit cites slides only.
-
-The gate reads a parenthesis as a citation only when it holds nothing but citation parts separated by commas: `slide N`, `slides N–M` (plural, with a range), a time, a time range, `~` directly before a time. `(slide 14-16)`, `(slides 4)` and `(see slide 4)` are not citations. A slide number above the last slide, or a time more than 2 seconds past the duration, fails the gate.
-
-**Time links.** Write plain time citations, then always run `tutor-any-lecture cite link --unit DIR` before the gate, and run it again after edits; never write these links by hand. When source.json's `kind` is "url" or "platform" and its `url` has a time form, it turns every plain time citation outside code into a link to that second of the video, inside the parentheses, in the form of the address's platform:
-
-| platform | address | time form |
-|---|---|---|
-| YouTube | `youtube.com/watch?v=…` (or `www.`, `m.`), `youtu.be/…` | `t=<seconds>s` |
-| Bilibili | `bilibili.com/video/…` (or `www.`, `m.`) | `t=<seconds>` |
-| Vimeo | `vimeo.com/<digits>` (or `www.`) | `#t=<seconds>s` |
-| Panopto | any host, `…/Pages/Viewer.aspx?id=…` | `start=<seconds>` |
-
-Seconds are whole; a time already in the address is replaced and its other parameters keep their order; spaces and parentheses are percent-encoded. On YouTube a time becomes `([13:42](<url>&t=822s))`. A range links its start only: `([13:42](<url>&t=822s)–14:05)`. A slide and a time: `(slide 15, [13:42](<url>&t=822s))`. The `~` stays before the bracket: `(~[13:40](<url>&t=820s))`. Linked times are left alone, so running it again changes nothing; it prints `{"path", "linked"}`. When it cannot link, the note is unchanged and `reason` says why: `no source.json in the unit: no video to link to`, `the source is not an online video`, `source.json has no video address`, or `no time links for <host>: the times stay plain`. The gate's `time_links` WARN (under `citations`) names the time citations of a linkable unit that are not linked yet (run `cite link`), and any time link whose address points at another time than its text or holds no time. Citation strings in items.json, cards.json and map.json stay plain.
-
-## Length by goal and duration
-
-Per minute of lecture, CJK characters / words of lecture prose (counted as in Units of measure, above); deep | exam | quick:
-
-| per minute | deep | exam | quick |
+| | deep | exam | quick |
 |---|---|---|---|
-| total length | 44–89 / 26–53 | 30–70 / 18–42 | 10–25 / 6–15 |
-| time citations | ≥ 0.67 | ≥ 0.5 | ≥ 0.2 |
-| verbatim quotes | ≥ 0.22 | ≥ 0.15 | ≥ 0.07 |
+| words | 26–53 | 18–42 | 6–15 |
+| CJK characters | 44–89 | 30–70 | 10–25 |
 
-**The length window.** The note's length divided by the minutes must fall in the row's range, with one exception for short lectures: the top of the window is never below 400 words (800 CJK characters) in total, so a short lecture may still have real paragraphs. The top per minute is therefore `max(table top, 400 / minutes)` for words and `max(table top, 800 / minutes)` for CJK characters; the bottom does not change. For a 3-minute lecture at goal deep that is 26–133.3 words per minute, 78 to 400 words in all.
+The top is never below 400 words (800 CJK characters) in all. For a lecture of unknown length take the end of the transcript; slides alone have no window. Above the top, cut second explanations and what the reader does not need; below the bottom, look for what was skipped. Never add a sentence or a quotation to reach a number.
 
-Over the top of the window, first check for content the lecturer did not give; under the bottom, check the slide-by-slide walk for gaps. When neither plan.json nor source.json gives a duration, the end of the transcript stands in for it, and a warning says so.
+`exam` gives its words to what will be examined, `quick` to the main line, with four to six topics an hour and three questions at most.
 
-**Goal and coverage.** No extra sections inserted into lecture prose; goal changes length and coverage. Every goal keeps citations and faithfulness. There is no "speed-read" block, no "to-do for next week", no "interview questions", no summary at the end.
+## Order of work
 
-## Structure rules the gate enforces
+1. Read everything first: the transcript, every page, every picture. Note in a scratch file the lecture's question and its answer, the topics with their spans, the pictures to show, and the few sentences worth quoting, copied with their times.
+2. Write items.json, assign it, then the note ([teaching](teaching.md), Order of work).
+3. Hold the note against the source, sentence by sentence. Did the lecturer say or show this inside the cited span? Is every number the slide's or the chart's, every picture what its text says? Does each `all`, `only` and `never` hold for every case on the page? What does not hold is corrected, moved behind `(tutor)`, or deleted.
+4. Read it once as somebody who was not there: where would you stop, and what would you ask?
+5. Run `cite link`, then the gate.
 
-- No H4 or deeper; no heading that starts with an outline prefix (`1.`, `2)`, `1.2`, `1.2.3`) (FAIL). A heading that starts with a plain number passes.
-- At most `max(16, ceil(16 × minutes / 90))` H2s (WARN).
-- An H2 section of fewer than 150 CJK characters / 90 words is thin (WARN); a section whose prose is all inside marker sections is not counted.
-- A paragraph over 300 CJK characters / 180 words is too long (WARN).
-- At most 3 inline quotes per paragraph, and a paragraph with a quote carries a citation (FAIL). Quotes are text in `"…"`, `“…”`, `„…“`, `„…”`, `«…»`, `»…«`, `‘…’`, `‚…‘`, `‹…›`, `「…」`, `『…』`, `＂…＂` on one line, counted from 15 characters, or from 6 when the span holds a CJK character.
-- Every non-callout blockquote is cited in it or on the next non-blank line (FAIL).
-- At most 15 bold spans (WARN); `==highlights==` at most 8 for obsidian and none for markdown (WARN).
-- Bullet lines at most 10% of the prose lines (WARN); table rows and table-of-contents lines are not bullet lines.
-- The quote measure (WARN), over the lecture prose. Its top side, *quoted characters*, is the non-space characters inside every inline quote of 15 or more characters, or 6 or more when the span holds a CJK character (the marks not counted), plus those of every non-callout blockquote line (the `>` not). Citations and link addresses are left out on both sides: a citation group counts nothing, a link or image counts its text only and a URL nothing, so `cite link` leaves the measure as it was. A note that quotes a lecture in its own script divides them by all non-space characters of the prose, other markup included, and expects 10–40% (`quote_share`). A Chinese, Japanese or Korean note of a lecture in another script divides them by its length in CJK characters (`quote_ratio`), and the window follows `quote_density` in plan.json: light 0.15–0.6, standard 0.4–1.2 (the default), dense 1.0–2.0. `quote_ratio` applies only to a Chinese, Japanese or Korean note of a lecture in another script; every other pair uses `quote_share`, including an English note of a Chinese lecture and a Japanese note of a Chinese lecture. Worked example: a Chinese note has 3,000 CJK characters of prose and quotes an English lecture 30 times, each quote about as long as “the interest you earned last year earns interest too”, which counts 44 (letters only: the spaces and the marks count nothing); 30 × 44 = 1,320 quoted characters over 3,000 CJK characters is a ratio of 0.44: inside the light and the standard window, below the dense one.
-- TOC links must match H2s: `[[#Heading]]` for obsidian, `[text](#slug)` for markdown (FAIL).
-- Callout types and `<details>` answers as above; marker problems (FAIL).
-
-Besides structure, verify checks citations and quotes (above), slide coverage (every slide is cited or listed in `tal:not-covered`), terms, numbers with units, the items, cards and map, and the stock phrases listed for the note language ("delve", "it's worth noting", "in conclusion", "in summary", 综上所述 and similar; English and Chinese have lists), found as whole words in your own words only: quotations, blockquotes that are not callouts, code and links are not read, while callouts, marker sections, headings and answers are; see [gate](gate.md). The terms and numbers checks read the lecture prose only: the marker sections, NOTE callouts, code and math are left out, so a number that appears only in the pretest or an answer does not count as in the note.
-
-## Exercises, formula table and v1 structures
-
-- **v1 structures mapped to the v2 note model.**
-  - v1's fixed "self-test" section (6–10 questions, answers in `> [!note]-` boxes) is replaced by `tal:check` sections: at most one per H2 section, at its end, built only from practice items, each answer inside `<details><summary>Answer</summary>…</details>`. The pretest is the `tal:pretest` section; neither marker section holds hand-written questions that are not in items.json.
-  - v1's `> [!warning]` errata callout and correction table become a `> [!CAUTION]` callout inside the `tal:errata` section (rows: time, heard, should be).
-  - v1's YAML front matter is dropped: the gate and the CLI read plan.json and source.json, not the note's front matter. In particular there is no `lecturer:` field and no teacher name anywhere. The "how to read this note" paragraph is kept, shortened, as the first lines after the H1 and the TOC, in the note language.
-  - v1's "Exercises" section and formula quick-reference table are optional sections: allowed only when the source has exercises or formulas. They are ordinary H2 sections of lecture prose (cited, within the length and bullet limits), and any exercise answer is folded in `<details>`. The formula table may use table rows, which are not bullet lines.
-  - v1's working file `quotes.md` stays a scratch file in the unit folder's working area, never a deliverable and never listed in the output table.
-- **Exercises.** For each exercise say which formula applies and what to watch for; put the numeric answer, computed with code rather than by hand, in `<details><summary>Answer</summary>…</details>`. When the wording is ambiguous, pick the reading of the slides' closest example, say which and why, and give the other reading's answer in the same `<details>`.
-- **Formula table.** Columns: number, formula, where it is used. One line after the table may state the exam conventions the lecturer gave. The note ends there.
-
-## Example
-
-For a complete note that passes the gate, run `tutor-any-lecture selftest --keep DIR`: it leaves a generated unit in DIR. For a Chinese note of the same lecture, run `tutor-any-lecture selftest --keep DIR --sample zh`.
+Run `tutor-any-lecture selftest --keep DIR` for a complete example, in Chinese with `--sample zh`.

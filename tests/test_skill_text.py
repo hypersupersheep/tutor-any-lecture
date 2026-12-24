@@ -385,7 +385,9 @@ def test_writing_lists_every_quotation_mark_pair():
 
 
 def test_writing_states_the_speaker_rule():
-    assert "Give a quote to the speaker the transcript names" in read(REFERENCES / "writing.md")
+    quotations = section(read(REFERENCES / "writing.md"), "Quotations: few and whole")
+    for s in ("to whoever made it", "or the author of a text read aloud"):
+        assert s in quotations, s
 
 
 def test_gate_states_what_the_checks_cannot_read():
@@ -402,7 +404,9 @@ def test_writing_has_one_math_rule():
 
 def test_writing_skeleton_answers_have_blank_lines():
     answer = "   <details><summary>Answer</summary>\n\n   <cited answer>\n\n   </details>"
-    assert read(REFERENCES / "writing.md").count(answer) == 2
+    writing = read(REFERENCES / "writing.md")
+    assert writing.count(answer) == 1
+    assert "Keep the empty lines inside `<details>`" in section(writing, "Questions in the note")
 
 
 def test_documents_state_how_cjk_is_read():
@@ -634,18 +638,16 @@ FIGURE_COMMAND = "tutor-any-lecture slides figure --unit DIR --page N [--box LEF
 
 
 def fenced_examples(text: str) -> list[str]:
-    """What the ```markdown fences of ``text`` hold."""
-    return re.findall(r"^```markdown\n(.*?)^```$", text, re.MULTILINE | re.DOTALL)
+    """What the ~~~markdown fences of ``text`` hold."""
+    return re.findall(r"^~~~markdown\n(.*?)^~~~$", text, re.MULTILINE | re.DOTALL)
 
 
 def test_writing_says_how_a_picture_stands(tmp_path):
     from tutor_any_lecture.notepictures import check_pictures, find_pictures
 
-    writing = read(REFERENCES / "writing.md")
-    made_of = section(writing, "What a section is made of")
-    pictures = made_of[made_of.index("\n**Pictures.** "):]
-    for s in (f"`{FIGURE_COMMAND}`", "in italics", "not the number on the slide", "never from the web", "`--force`",
-              "`markdown` line", "between a heading and its anchor line", "`var(--…)`"):
+    pictures = section(read(REFERENCES / "writing.md"), "Pictures")
+    for s in (f"`{FIGURE_COMMAND}`", "one line in italics", "not the number on the slide", "Take no picture from the web",
+              "Paste the printed `markdown`", "`var(--…)`"):
         assert s in pictures, s
     (example,) = fenced_examples(pictures)
     (tmp_path / "figures").mkdir()
@@ -653,8 +655,6 @@ def test_writing_says_how_a_picture_stands(tmp_path):
     for target in ("markdown", "obsidian"):
         assert len(find_pictures(example, target)) == 1
         assert [r.details for r in check_pictures(example, target, tmp_path)] == [[], []]
-    (units,) = [line for line in writing.splitlines() if line.startswith("**Units of measure.**")]
-    assert "without the four marker sections and without its pictures and their captions" in units
 
 
 def table_row(text: str, first: str) -> str:

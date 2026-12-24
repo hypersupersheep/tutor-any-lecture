@@ -272,7 +272,7 @@ def table_row(text: str, first: str) -> str:
 
 
 def test_references_name_the_handout():
-    assert "[handout](handout.md)" in read(REFERENCES / "writing.md")
+    assert "[handout](references/handout.md)" in read(SKILL)
 
     teaching = sections(read(REFERENCES / "teaching.md"))
     outputs = line_starting(teaching["plan.json"], "- `outputs`: a list of strings from")

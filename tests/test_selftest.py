@@ -508,7 +508,7 @@ def test_readmes_and_writing_follow_the_samples():
                   for line in text.split("\n") if line.startswith(">")]
         assert [q for q in quoted if q.strip()] == first_two
     writing = (ROOT / "skills" / "tutor-any-lecture" / "references" / "writing.md").read_text(encoding="utf-8")
-    assert "For a Chinese note of the same lecture, run `tutor-any-lecture selftest --keep DIR --sample zh`." in writing
+    assert "for a complete example, in Chinese with `--sample zh`." in writing
 
 
 # ---- failure paths and cleanup ----

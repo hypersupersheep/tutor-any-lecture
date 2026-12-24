@@ -654,7 +654,7 @@ def test_documents_say_how_equations_are_read():
     references = SKILL_DIR / "references"
     gate = (references / "gate.md").read_text(encoding="utf-8")
     assert "**Equations on slides.**" in gate and "the words around it decide" in gate
-    assert "Copy an equation inside a slide quote" in (references / "writing.md").read_text(encoding="utf-8")
+    assert "an equation with its `$` signs" in (references / "writing.md").read_text(encoding="utf-8")
     local = (references / "adapters" / "local.md").read_text(encoding="utf-8")
     assert "equations as LaTeX" in local and "`formulas` in pages.json" in local
     markdown = (references / "output-targets" / "markdown.md").read_text(encoding="utf-8")
