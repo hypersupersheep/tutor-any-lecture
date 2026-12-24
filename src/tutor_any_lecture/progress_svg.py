@@ -13,16 +13,19 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from . import palette
+from .maplayout import text_width, wrap
 
 WIDTH = 720
 TOP = 64  # y where the first row begins
-ROW_HEIGHT = 28
+ROW_HEIGHT = 28  # of a row whose label takes one line
+LINE_STEP = 16  # what the second line of a label adds to its row
 BOTTOM = 16  # space under the last row
 SCALE_X0 = 260  # x of score 0
 SCALE_STEP = 4.4  # pixels per point, so 100 sits at x 700
 TICKS = (0, 25, 50, 75, 100)
 SIDE_BY_SIDE = 12  # distance between marks of equal scores in one row
-LABEL_COLUMNS = 30  # a wider label is cut to 29 columns and "…"
+FONT_SIZE = 13
+LABEL_WIDTH = 205  # of a line of a label, in Helvetica: the marks of score 0 begin at x 242
 FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif"
 PHASES = ("pre", "post", "d7")  # mark order: in the legend, and side by side in a row
 
@@ -55,21 +58,25 @@ def _text(value: str) -> str:
     return escape(_clean(value))
 
 
-def _columns(char: str) -> int:
-    return 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
+def _wide(char: str) -> bool:
+    return unicodedata.east_asian_width(char) in ("W", "F")
 
 
-def _cut(label: str) -> str | None:
-    """The label cut to its longest prefix of at most 29 columns plus "…", or None when it fits in 30."""
-    if sum(map(_columns, label)) <= LABEL_COLUMNS:
-        return None
-    kept, used = [], 0
-    for char in label:
-        used += _columns(char)
-        if used > LABEL_COLUMNS - 1:
+def _lines(label: str) -> tuple[list[str], bool]:
+    """The label in at most two lines, broken as on the map, and whether it was cut.
+
+    A label that needs more is cut between two words, or two Chinese characters, and ends in "…"; within a word
+    only where more than half of what fits would be lost otherwise."""
+    lines = wrap(label, LABEL_WIDTH, FONT_SIZE)
+    if len(lines) <= 2:
+        return lines or [""], False
+    ends = [n for n in range(len(label) - 1, 0, -1) if text_width(label[:n], FONT_SIZE) <= 2 * LABEL_WIDTH]
+    between = [n for n in ends if 2 * n > ends[0] and (label[n] == " " or _wide(label[n]) or _wide(label[n - 1]))]
+    for n in between + ends:
+        lines = wrap(label[:n].rstrip() + "…", LABEL_WIDTH, FONT_SIZE)
+        if len(lines) <= 2:
             break
-        kept.append(char)
-    return "".join(kept) + "…"
+    return lines, True
 
 
 def _mark(phase: str, x: float, y: int, colours: dict[str, str]) -> str:
@@ -95,21 +102,28 @@ def _marks(scores: dict[str, int], y: int, colours: dict[str, str]) -> list[str]
 
 def _label(label: str, x: int, y: int, ink: str, attributes: str = "") -> tuple[str, str, str]:
     """A row label's parts: the <title> that holds a cut label whole (else ""), the <text>
-    opening tag, and the text shown."""
+    opening tag, and the text shown, two lines of it as two <tspan>. ``y`` is the middle of the row."""
     label = _clean(label)
-    cut = _cut(label)
-    title = f"<title>{escape(label)}</title>" if cut is not None else ""
-    return title, f'<text{attributes} x="{x}" y="{y}" fill="{ink}">', escape(cut if cut is not None else label)
+    lines, cut = _lines(label)
+    title = f"<title>{escape(label)}</title>" if cut else ""
+    y += 5 - LINE_STEP * (len(lines) - 1) // 2
+    shown = escape(lines[0])
+    if len(lines) == 2:
+        space = " " if label.startswith(lines[0] + " ") else ""  # it reads as one name when it is copied
+        shown = (f'<tspan x="{x}" y="{y}">{shown}{space}</tspan>'
+                 f'<tspan x="{x}" y="{y + LINE_STEP}">{escape(lines[1])}</tspan>')
+    return title, f'<text{attributes} x="{x}" y="{y}" fill="{ink}">', shown
 
 
 def chart_svg(title: str, legend: list[str], rows: list[ChartRow]) -> str:
     """The chart as SVG text. ``legend`` labels pre, post and d7, in that order."""
     colours = palette.load_palette()
     ink = colours["ink"]
-    height = TOP + ROW_HEIGHT * len(rows) + BOTTOM
+    heights = [ROW_HEIGHT + LINE_STEP * (len(_lines(_clean(row.label))[0]) - 1) for row in rows]
+    height = TOP + sum(heights) + BOTTOM
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{height}" '
-        f'viewBox="0 0 {WIDTH} {height}" role="img" font-family="{FONT}" font-size="13">',
+        f'viewBox="0 0 {WIDTH} {height}" role="img" font-family="{FONT}" font-size="{FONT_SIZE}">',
         f"<title>{_text(title)}</title>",
         f'<rect x="0" y="0" width="{WIDTH}" height="{height}" fill="{colours["paper"]}"/>',
         '<g class="legend">',
@@ -123,13 +137,15 @@ def chart_svg(title: str, legend: list[str], rows: list[ChartRow]) -> str:
         out.append(f'<text x="{x}" y="52" text-anchor="middle" fill="{ink}">{v}</text>')
         out.append(f'<line x1="{x}" y1="{TOP}" x2="{x}" y2="{height - BOTTOM}" stroke="{ink}" stroke-opacity="0.15"/>')
     out.append("</g>")
-    for k, row in enumerate(rows):
-        y = TOP + ROW_HEIGHT * k + ROW_HEIGHT // 2
+    top = TOP
+    for row, row_height in zip(rows, heights):
+        y = top + row_height // 2
+        top += row_height
         if row.scores is None:
-            title_el, opening, shown = _label(row.label, 16, y + 5, ink, ' class="section" font-weight="bold"')
+            title_el, opening, shown = _label(row.label, 16, y, ink, ' class="section" font-weight="bold"')
             out.append(f"{opening}{title_el}{shown}</text>")
         else:
-            title_el, opening, shown = _label(row.label, 28, y + 5, ink)
+            title_el, opening, shown = _label(row.label, 28, y, ink)
             out.append(f'<g class="row">{title_el}{opening}{shown}</text>')
             out += _marks(row.scores, y, colours)
             out.append("</g>")

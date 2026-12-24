@@ -864,11 +864,13 @@ def write_progress(course: str, workspace: Path, today: date, lang: str | None =
         table = [header, _separator(header)]
         table += [_unit_row(t, u, scores.get(u, {}), states[u], gains, retained) for u in tracked]
         partial = any(_partial(states, u, p) for u in tracked for p in TRACKED_PHASES)
+        full = any(gains.get(u, scores.get(u, {})).get("pre", 0) >= 1 for u in tracked)  # the pretest that the row shows
         blocks += [
             f"![{t('chart_alt')}](<{chart.name}>)",
             f"## {t('units_heading')}",
             "\n".join(table),
             t("scale_note"),
+            *([t("no_gain_note")] if full else []),
             *([t("partial_note")] if partial else []),
             f"## {t('concepts_heading')}",
         ]

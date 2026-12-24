@@ -240,6 +240,23 @@ def test_sentence_skips_an_undefined_gain(tmp_path):
     assert "—" not in first and "—" not in second
 
 
+@pytest.mark.parametrize("lang", languages())
+def test_the_page_says_why_there_is_no_gain(tmp_path, lang):
+    """Below the units, and only where a pretest was 100."""
+    note = words("progress", lang)["no_gain_note"]
+    for name, attempts, applies in (
+            ("pair", mk(unit="u1", pre=[1, 1], post=[1, 0.5]), True), ("no post", mk(unit="u1", pre=[1]), True),
+            ("one of two", mk(unit="u1", pre=[0], post=[1]) + mk(unit="u2", pre=[1], post=[1]), True),
+            # the gain is measured on the concepts that both quizzes asked
+            ("of the pair", mk(unit="u1", pre=[1, 0], post=[1]), True),
+            ("below", mk(unit="u1", pre=[1, 0.5], post=[1, 1]), False), ("no pre", mk(unit="u1", post=[1]), False)):
+        write_attempts(tmp_path / name, attempts)
+        lines = render_lines(tmp_path / name, date(2026, 11, 20), lang=lang)
+        assert lines.count(note) == applies, name
+        if applies:
+            assert lines[lines.index(words("progress", lang)["scale_note"]) + 2] == note
+
+
 def test_sentence_says_from_how_many_units_a_number_comes(tmp_path):
     """A running course: a number of one unit is not told as a number of all four."""
     write_attempts(tmp_path, mk(unit="W0", pre=[1, 0], post=[1, 1], d7=[1, 0])
@@ -368,8 +385,13 @@ def svg_root(path):
 
 
 def own_text(el):
-    """The text of `el` itself, without the text of a <title> child."""
-    return (el.text or "") + "".join(child.tail or "" for child in el)
+    """The text of `el` itself and of its lines, without the text of a <title> child."""
+    return (el.text or "") + "".join((child.text or "") * (child.tag == f"{SVG}tspan") + (child.tail or "") for child in el)
+
+
+def lines_of(label):
+    """The lines of a row's label as they are shown."""
+    return [line.text.rstrip() for line in label.findall(f"{SVG}tspan")] or [own_text(label)]
 
 
 def mark_x(el):
@@ -494,23 +516,56 @@ def render_progress_d7(ws):
     return render_progress("C", ws, date(2026, 11, 27)).with_suffix(".svg")
 
 
-def test_long_and_cjk_labels_are_cut(tmp_path):
-    ws = tmp_path / "ws"
-    latin = "A very long concept name that runs past it ok"
-    cjk = "一二三四五六七八九十一二三四五六七八九十"
-    unit = "A unit name far longer than thirty columns"
-    assert (len(latin), len(cjk)) == (45, 20)
-    write_plan(ws / "courses" / "C" / "u", "C", unit, [("c1", latin), ("c2", cjk), ("c3", "R&D <基础>")])
+def labelled_chart(ws, unit, names):
+    """The chart of one unit with these concept names, and the lines of every label, top to bottom."""
+    concepts = [(f"c{n}", name) for n, name in enumerate(names, 1)]
+    write_plan(ws / "courses" / "C" / "u", "C", unit, concepts)
     write_attempts(ws, [attempt(unit=unit, item_id=f"{c}-A", variant="A", concept=c, phase="pre", score=0)
-                        for c in ("c1", "c2", "c3")])
+                        for c, _ in concepts])
     chart = render_progress("C", ws, date(2026, 11, 20)).with_suffix(".svg")
-    labels = [r[1] for r in chart_rows(chart)]
-    assert labels == ["Units", unit[:29] + "…", unit[:29] + "…", latin[:29] + "…", cjk[:14] + "…", "R&D <基础>"]
-    titles = row_titles(chart)
-    assert titles[latin[:29] + "…"] == latin
-    assert titles[cjk[:14] + "…"] == cjk
-    assert titles[unit[:29] + "…"] == unit
-    assert "R&D <基础>" not in titles
+    labels = [el for el in svg_root(chart).iter(f"{SVG}text") if el.get("class") == "section" or el.get("x") == "28"]
+    return chart, [lines_of(label) for label in labels]
+
+
+def test_a_long_label_takes_two_lines(tmp_path):
+    """Broken between words, and in Chinese between characters; a name that is shown whole needs no title."""
+    unit = "A unit name far longer than thirty columns"
+    chart, labels = labelled_chart(tmp_path, unit, [
+        "A very long concept name that runs past it ok", "一二三四五六七八九十一二三四五六七八九十", "R&D <基础>"])
+    two = ["A unit name far longer", "than thirty columns"]
+    assert labels == [["Units"], two, two, ["A very long concept", "name that runs past it ok"],
+                      ["一二三四五六七八九十", "一二三四五六七八九十"], ["R&D <基础>"]]
+    assert [row[1] for row in chart_rows(chart)][1] == unit  # the space between the lines is still there
+    assert row_titles(chart) == {}
+
+
+def test_only_what_is_longer_than_two_lines_is_cut(tmp_path):
+    words_ = "The opportunity cost of holding cash while prices rise faster than the interest on it"
+    chinese = "一二三四五六七八九十" * 4
+    word = "Rindfleischetikettierungsueberwachungsaufgabenuebertragungsgesetz" * 2
+    chart, labels = labelled_chart(tmp_path, "u1", [words_, chinese, word])
+    _, _, _, english, cjk, long = labels
+    for lines, name in ((english, words_), (cjk, chinese), (long, word)):
+        assert len(lines) == 2 and lines[1].endswith("…") and "…" not in lines[0]
+        assert row_titles(chart)[next(r[1] for r in chart_rows(chart) if r[1].startswith(lines[0]))] == name
+    shown = " ".join(english)[:-1]
+    assert words_.startswith(shown + " ") and len(shown) > 45  # whole words, and as many as fit
+    assert chinese.startswith("".join(cjk)[:-1]) and len("".join(cjk)) > 28
+    assert word.startswith("".join(long)[:-1])
+    # a word that alone is longer than two lines is cut inside, and not left out for the short one before it
+    _, labels = labelled_chart(tmp_path / "b", "u1", [f"Das {word}"])
+    assert labels[3][0] == "Das" and word.startswith(labels[3][1][:-1]) and len(labels[3][1]) > 25
+
+
+def test_a_row_grows_with_its_label(tmp_path):
+    chart, _ = labelled_chart(tmp_path, "u1", ["One", "A very long concept name that runs past it ok", "Two"])
+    root = svg_root(chart)
+    rows = root.findall(f"{SVG}g[@class='row']")[1:]
+    assert [row.find(f"{SVG}circle").get("cy") for row in rows] == ["162", "198", "234"]
+    assert [line.get("y") for line in rows[1].iter(f"{SVG}tspan")] == ["195", "211"]
+    assert [rows[n].find(f"{SVG}text").get("y") for n in (0, 2)] == ["167", "239"]
+    assert root.get("height") == root.find(f"{SVG}rect").get("height") == str(64 + 5 * 28 + 44 + 16)
+    assert root.find(f"{SVG}g[@class='axis']/{SVG}line").get("y2") == str(64 + 5 * 28 + 44)
 
 
 # ---- C1, D1: the command and the documents --------------------------------------
