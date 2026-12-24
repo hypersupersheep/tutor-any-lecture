@@ -100,13 +100,25 @@ def test_sample_numbers_are_computed():
     computed = [
         f"{simple(2):.0f}", f"{compound(2):.2f}", f"{simple(10):.0f}", f"{compound(10):.2f}",
         f"{compound(10) - simple(10):.2f}", *(f"{effective(m):.2f}" for m in (1, 4, 12, 365)),
-        f"{effective(365) - effective(12):.3f}",
+        f"{effective(365) - effective(12):.3f}", f"{compound(20):.2f}", f"{simple(20):.0f}",
     ]
-    assert computed == ["110", "110.25", "150", "162.89", "12.89", "12.00", "12.55", "12.68", "12.75", "0.065"]
+    assert computed == ["110", "110.25", "150", "162.89", "12.89", "12.00", "12.55", "12.68", "12.75", "0.065", "265.33", "200"]
     for sample in SAMPLES:
         # whole numbers only: the 110 of 110.25 does not count
         written = re.findall(r"\d+(?:\.\d+)?", sample_text(sample))
         assert [number for number in computed if number not in written] == []
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_samples_ask_before_they_answer(sample):
+    """As the writing contract says: nothing beside a question gives its answer, and the pen has something to do."""
+    doc, _ = read_handout(sample_text(sample))
+    examples = [block for block in doc.blocks() if block.kind == "example"]
+    assert len(examples) == 3
+    for block in examples:
+        assert [part.kind for part in block.parts[:2]] == ["paragraph", "solution"]
+    assert re.search("^> (Try it: |试一试：)", sample_text(sample), re.MULTILINE)
+    assert re.fullmatch("!! note (Answer: |答案：).*", sample_text(sample).rstrip().splitlines()[-1])
 
 
 @pytest.mark.parametrize("sample", SAMPLES)

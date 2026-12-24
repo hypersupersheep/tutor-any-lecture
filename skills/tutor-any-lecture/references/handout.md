@@ -18,28 +18,28 @@ A handout needs map.json. When plan.outputs leaves out `map`, write map.json for
 
 1. The note passes the gate first.
 2. Take the content from explanation.md and map.json. Check every formula and number again against the slides, and write terms and symbols as the note does; in a handout that is in another language than the note, use the lecturer's own terms.
-3. Sort the content by topic and give each idea a page. Then write handout.md.
+3. Sort the content by topic and give each idea a page. Then write handout.md. At the end go through the headings and practice questions of explanation.md: the handout covers each heading and answers each question on its own, or you left it out on purpose.
 4. Run `handout validate` until nothing is left to correct, then `handout render`, then look at every page (the last section).
 5. Deliver handout.pdf after the pretest, when the unit has one, because the handout shows the answers. When the note is corrected later, correct handout.md too and render it again. If the learner has the PDF already, ask first: `--force` replaces the one they may have written on, so they keep theirs under another name.
 
 ## The pages
 
-- A two-hour lecture takes 6 to 10 pages, one hour 3 to 5, the map page counted. A handout holds at most 12 pages.
-- One page holds one idea with its proof or evidence and its example. Its title says the idea in one line.
-- The pages follow the topics, not the order of the talk. What the lecturer said about one idea at two places stands on one page. The source in the page title keeps the way back to the slides and the recording.
-- A page holds at most 190 words outside formulas, side notes not counted; two Chinese characters count as one word.
-- When a page is too tall, split it or cut text: the type never shrinks to fit. Do not fill a page for its own sake.
+- An hour of lecture takes 3 to 5 idea pages, two hours 5 to 9; the map pages come on top. A handout holds at most 12 pages.
+- One page holds one idea with its proof or evidence and its example. Its title says the idea in one line. A title that makes two statements holds two ideas: make two pages.
+- The pages follow the topics, not the order of the talk. What the lecturer said about one idea at two places stands on one page, and the source in its title names both, each range with its word `slides`: `(slides 22-26, slides 31-32, 49:07-54:58)`. When the sources of your pages run on without a gap, look again for a finding or a question that two parts of the talk share.
+- A page holds about 190 words outside formulas, side notes not counted; two Chinese characters count as one word. `handout validate` warns above 200, and prints the count of every page once no limit is passed.
+- When a page is too tall or holds too many words, look first whether it holds two ideas, and split it. Cut words only after that, and read each sentence again that you cut: it must still say who, and under which condition. The type never shrinks to fit. Do not fill a page for its own sake.
 
 ## The map page
 
-Write one `@map` section, or one `@map VIEW` for each view when map.json has views. It holds a grid: a row of the grid is a line of node ids, with `.` for an empty cell.
+Write one `@map` section, or one `@map VIEW | TITLE` for each view when map.json has views; TITLE says what that part shows. It holds a grid: a row of the grid is a line of node ids, with `.` for an empty cell.
 
 - The limits are 5 columns, 6 rows and 12 nodes on one map page.
-- Put the main line left to right, its first node in the top left corner. Put each other node next to the one it joins, so that every edge joins neighbours. An edge that would run through a node, or cross another edge, stops the render: the tool never moves a node, and its message names the ids to move.
-- Below the grid a node takes at most two detail lines (`ID: TEXT`) and one small figure (`ID: ![](figures/x.svg)`). A detail is a few words or a short formula. A label or a detail takes at most two lines.
+- Put the main line left to right, its first node in the top left corner. At the end of a row it turns down and runs on, in either direction; three columns fit labels of 45 characters, four fit 40. Put each other node next to the one it joins, so that every edge joins neighbours. An edge that would run through a node, or cross another edge, stops the render: the tool never moves a node, and its message names the ids to move.
+- Below the grid a node takes at most two detail lines (`ID: TEXT`) and one small figure (`ID: ![](figures/x.svg)`). A detail is a few words or a short formula, without symbols of your own. A label, a verb or a detail takes at most two lines: shorten a longer label or verb in map.json, as under **The map's language**.
 - Every node needs a block that carries its `{#id}`, and the map prints the page of that block. One block may carry several ids: `{#one #two}`.
-- A pitfall has no block of its own: its id goes on the block or the example that shows the mistake.
-- Put the id of a node of the type theorem on a `::: theorem` block, also when it is a claim (`::: theorem Claim 1 | TITLE`). The map then prints that name above the label. On any other block it prints the word Theorem. The key node shows neither its type nor a name above its label.
+- A pitfall has no block of its own: its id goes on the block or the example that shows the mistake. The id of an experiment that stands in the evidence goes on its claim.
+- The id of a theorem, a claim or a finding goes on its `::: theorem` block, that of the lecture's question on the block that says what is asked. Above a label the map prints the number of the main line and what the reader finds on that page: Claim 1, Definition, Example of Claim 1; for a method or a pitfall that word. The key node shows its number alone.
 
 ## What stands on a page
 
@@ -50,38 +50,38 @@ Write one `@map` section, or one `@map VIEW` for each view when map.json has vie
 | proof | why the theorem above it holds: the steps, or only the idea as `::: proof Idea`. No theorem stands without one |
 | example | a question, then `---`, then the solution |
 | algorithm | a procedure someone carries out, in numbered steps |
-| `!! key` | the one sentence to keep from the page |
+| `!! key` | the one sentence to keep from the page, never its title or its claim again |
 | `!! note` | a common mistake, or where a statement stops being true |
 | `!! exam` | only what the lecturer said about the exam, with its time |
-| table | cases, positions or values side by side |
+| table | cases, positions or values side by side; every row, read aloud with the column heads, is one true sentence |
 | figure | a small drawing that the text speaks of |
 | code | a few lines that were run as printed |
 
-Not every page needs every block. A page may hold at most one highlight, on the words that matter most.
+Not every page needs every block. A page may hold at most one highlight, on the words that matter most. Every symbol is put into words where it first stands after the map.
 
 ## Lectures without formulas
 
 A lecture in history, biology, law or literature uses the same blocks. The word before the bar is yours, so no page says theorem.
 
 - **A definition** carries a term, a structure, a period or a position: what it is and what sets it apart.
-- **A claim, a finding or a thesis** stands in `::: theorem Claim 1 | TITLE`. The NAME is the word the lecture uses: Claim, Finding, Law. Never put the words theorem or lemma on a claim that the lecture did not prove.
-- **What supports it** stands below in `::: proof Evidence` or `::: proof Argument`: the sources, the experiments or the reasons, and how each one leads to the claim.
-- **A case**, a source read closely or an experiment is an example, and it names the claim it shows: `::: example Claim 1 | TITLE`. Ask a question first, then answer it below `---`.
-- **A procedure** that someone carries out, for example a lab protocol, is an algorithm.
-- **A process or a period** goes into a table, one row for each stage, because the algorithm block prints the word Algorithm.
-- **Two positions** side by side go into a table too: what each says, and what each rests on.
+- **A claim, a finding or a thesis** stands in `::: theorem Claim 1 | TITLE`. The NAME is the word the lecture uses: Claim, Finding, Law. It keeps the lecturer's caution (*seems*, *if anything*) and says for whom it was shown. The answer that the lecture gives to its own question is such a claim, with its reason below it, never only a key remark. Never put the words theorem or lemma on a claim that the lecture did not prove.
+- **What supports it** stands below in `::: proof Evidence` or `::: proof Argument`: the sources, the experiments or the reasons, and how each one leads to the claim. Of a study it says who ran it, where, on whom, what was drawn by lot and for whom, and the number that gives its results a scale, such as the full price, with the names the lecture gives.
+- **A case** or a source read closely is an example, and it names the claim it shows: `::: example Claim 1 | TITLE`. Ask a question first, then answer it below `---`. What an experiment found is a claim of its own, and every experiment that shows it stands in its evidence. An experiment is an example only when it illustrates a claim that stands without it.
+- **A procedure** that someone carries out, for example a lab protocol, is an algorithm. **A process or a period** goes into a table, one row for each stage, because the algorithm block prints the word Algorithm.
+- **Two positions** side by side go into a table too: what each says, and what each rests on. The page with the evidence says what it did to each of them.
 
 ## Examples, derivations and answers
 
 - Every example names the principle it uses: `::: example PRINCIPLE | TITLE`. PRINCIPLE is the name of a theorem or a claim, or a defined term. The solution shows where the principle is used.
-- No answer stands without the step that gives it.
+- The question holds every number that its answer needs, and says what to find. No answer stands without the step that gives it. A figure or a table beside the question shows what is given, never the result; `{right}` sets it there also when it is written below `---`.
+- Give the pen something to do: on a page with numbers or steps, one side note asks for something that is printed nowhere on it (`> Try it: …`). The last remark of the handout (`!! note Answer: …`) gives the answers, each with a link to its page.
 - Every step of a derivation gives its reason above the relation sign: `\why{reason}{=}`. A reason is one to four words, or, in a `$$...$$` line, a short formula between dollar signs. A longer one, or one with a stacked fraction, goes into the sentence before.
 
 ## Side notes and corrections
 
-**Side notes** (`> `) are for understanding: what a statement means, why a condition is there, a check, a contrast, or the lecturer's own words with their time. They repeat nothing from the block. A note is at most 34 words long. A block takes one to three, and together they are never taller than the block. The rest of the column stays free for the learner's hand.
+**Side notes** (`> `) are for understanding: what a statement means, why a condition is there, a check, a contrast, or the lecturer's own words with their time. They repeat nothing from the block, and each is understood with its block alone: a quotation comes with what it answers. A term, a position or an objection that the lecture explains goes into a block. What is yours and not the lecture's, such as a formula, a made-up number or your reading of a chart, says so. A note is at most 34 words long. A block takes at most three, many need none, and together they are never taller than the block. The rest of the column stays free for the learner's hand.
 
-**Corrections** are made in the open. The slips are those of the lecturer and the slides in the note's errata section; words that the transcript only misheard are not slips.
+**Corrections** are made in the open. The slips are those of the lecturer and the slides in the note's errata section; words that the transcript only misheard are not slips. Correct here a slip that changes what the learner would write down; one that the lecturer put right at once stays in the errata. A slip that you find while you check the numbers goes into the errata first; then run `verify` again.
 - Write `~~wrong~~{{right}}` in text, `\fix{wrong}{right}` in a formula, and a `>>` note that says where the slip stands, such as `>> 8:12 162.98 is a slip: 162.89`.
 - Use these marks for nothing else. In the theme `ink` red appears only there. In `pens` it is also the colour of theorems and algorithms, and the handwriting marks a correction.
 
@@ -90,7 +90,7 @@ A lecture in history, biology, law or literature uses the same blocks. The word 
 ## Figures and numbers
 
 - A figure stays in only when the text needs it. It is a small SVG file in the unit's `figures/`. Its `<svg>` has a width and a height in mm and a viewBox. Draw plain shapes and text. Scripts, `<style>`, `<image>` and links out of the file are refused. `class="fm"` on a `<text>` or `<tspan>` sets a letter as a formula does, such as `σ`, and `class="fn"` a number or a sign, such as `≤`.
-- Use the page's colours, so that one file fits both themes: `var(--ink)`, `var(--mute)` for labels and axes, and `var(--fig-a)`, `var(--fig-b)`, `var(--fig-c)` for the curves. Tell the curves apart by their stroke too, such as solid and dashed.
+- Use the page's colours, so that one file fits both themes and the dark key node of the map: `var(--ink)`, `var(--mute)` for labels and axes, and `var(--fig-a)`, `var(--fig-b)`, `var(--fig-c)` for the curves. Tell the curves apart by their stroke too, such as solid and dashed.
 - At the right of a block a figure leaves at least 70 mm for the text, so keep it under 90 mm wide.
 - Every computed number and every plotted point comes from code that ran. Printed code was run as printed.
 
@@ -99,7 +99,7 @@ A lecture in history, biology, law or literature uses the same blocks. The word 
 Every line stands for itself: one paragraph, one heading, one table row or one remark; do not break a paragraph over two lines. Before the first page:
 - `@lang zh`: the language of the handout; without it, English. `@label TEXT`: small words above the title, such as `@label Lecture 6`.
 - `# TITLE (SOURCE)`: the title of the handout, once, such as `# Resistance in bacteria (slides 1-9, 00:00-19:40)`.
-- `@map [VIEW]`: the map section: the rows of the grid, then `ID: TEXT` and `ID: ![](figures/x.svg)`.
+- `@map [VIEW] [| TITLE]`: the map section: the rows of the grid, then `ID: TEXT` and `ID: ![](figures/x.svg)`. Without a TITLE the page has the title of the handout.
 
 On the pages:
 - `## PAGE TITLE (SOURCE)`: a new page. Its source is a citation as in the note: slides, times or both.
@@ -111,7 +111,7 @@ On the pages:
 - `$$...$$`: a formula on a line of its own, inside a block.
 - `> side note`, and `>> red pen note` for a correction: after the `:::` of the block it belongs to, or after a remark, table, figure or code.
 - `!! key TEXT`, `!! note TEXT`, `!! exam TEXT`: a remark, one line outside a block.
-- `| a | b |`: a table row. The second line sets the columns: `|:--|:-:|--:|` is left, centred, right.
+- `| a | b |`: a table row. The second line sets the columns: `|:--|:-:|--:|` is left, centred, right. A cell does not wrap: the cells of a row together hold about 90 characters.
 - `![caption](figures/x.svg)`: a figure.
 - A code block opens with three backticks and the language, and closes with three backticks on a line of their own.
 - `{right}` sets one table, figure or code block at the right of its block: on the line below the table, at the end of the figure's line, or after the language of the code.
@@ -140,10 +140,10 @@ resistance: the change is inherited
 before: chance first, the virus after
 fluct: do the counts vary little, or wildly?
 
-## Where resistant bacteria come from (slides 3-6, 04:20-15:10)
+## Resistance comes by chance, not from the virus (slides 3-6, 04:20-15:10)
 
 ::: definition Resistant mutant {#resistance}
-A cell with a changed gene, so that a virus which kills its neighbours leaves it alive. Its offspring are *resistant* too.
+A cell with a changed gene: the virus that kills its neighbours leaves it alive. Its offspring are *resistant*.
 :::
 > A cell does not learn to resist. It is born with the change or without it.
 
@@ -157,7 +157,6 @@ If the virus caused the change, all cultures would give about the same number of
 If chance causes it, a culture where it came early holds many survivors, and most hold few or none.
 In 1943 Luria and Delbrück counted many separate cultures. The counts differed wildly, so the change came first.
 :::
-> Each idea predicts what the counts look like. That is why the test can decide.
 
 ::: example Claim 1 | The fluctuation test {#fluct}
 Five cultures grown apart give 0, 1, 0, 3 and 107 survivors. Which idea do they fit?
@@ -168,9 +167,11 @@ Five cultures grown apart give 0, 1, 0, 3 and 107 survivors. Which idea do they 
 ---
 The mean is 22.2, the variance 2249: about a hundred times more. They fit the second idea.
 :::
-> These five counts are made up. In the fifth culture the change came early.
+> All counts here are made up. In the fifth culture the change came early.
+> Try it: which idea would 17, 28, 20, 26 and 20 survivors fit?
 
 !! note A common mistake: *the bacteria got used to it*. No cell changed; the others died.
+!! note Answer: [the other five](#fluct) fit the first idea: mean 22.2, variance 21.2.
 ~~~
 
 Its map.json has four nodes. The pitfall `adapt` has its id on the claim, which says what is wrong with it:
@@ -179,20 +180,20 @@ Its map.json has four nodes. The pitfall `adapt` has its id on the claim, which 
 {"nodes": [{"id": "resistance", "type": "definition", "order": 1, "label": "Resistant mutant"},
            {"id": "before", "type": "theorem", "order": 2, "key": true, "label": "Mutants come first"},
            {"id": "fluct", "type": "example", "label": "The fluctuation test"}, {"id": "adapt", "type": "pitfall", "label": "Getting used to it"}],
- "edges": [{"from": "resistance", "to": "before", "verb": "arises as in"},
-           {"from": "before", "to": "fluct", "verb": "tested by"}, {"from": "before", "to": "adapt", "verb": "rules out"}]}
+ "edges": [{"from": "resistance", "to": "before", "verb": "is explained by"},
+           {"from": "before", "to": "fluct", "verb": "is shown by"}, {"from": "before", "to": "adapt", "verb": "rules out"}]}
 ```
 
 A whole handout with formulas and figures is in the unit that `tutor-any-lecture selftest --keep DIR` leaves (with `--sample zh`, a Chinese one).
 
 ## Render and look
 
-1. Run `tutor-any-lecture handout validate --unit DIR`. A FAIL names what to change, with its line. Too many words, highlights or pages are a WARN, which does not stop the render: correct them all the same before you render.
+1. Run `tutor-any-lecture handout validate --unit DIR`. A FAIL names what to change, with its line. A WARN does not stop the render: too many words, highlights or pages, a claim without its proof or evidence, an example without its solution, a correction without its red note. Correct these all the same before you render.
 2. Run `tutor-any-lecture handout render --unit DIR`. The theme is the profile's `handout_theme`; `--theme ink|pens` chooses another for one render, as in `tutor-any-lecture handout render --unit DIR --theme pens`. It prints one JSON object with `path`, `pages`, `theme` and `warnings`, their number; the warnings themselves are on stderr.
    - On exit 1, stderr names the line to change, or says what went wrong in the browser. A page that is too tall, or a map edge that crosses a node, shows only here, and it can differ between the themes.
    - On exit 3, handout.pdf exists already, or there is no browser (Chrome, Chromium or Edge), or the fonts are neither on this computer nor reachable over the network. Tell the learner what is missing. The fonts are fetched once. `--force` replaces an existing PDF: never use it once the learner has written on the PDF.
 3. Turn every page of the PDF into a picture with whatever tool there is, and look at it. If you cannot view images, ask the learner to look. Check that:
-   - the map reads from its first node, and no word sits on a line;
+   - the map reads from its first node, says the lecture's question and its answer, and no word sits on a line;
    - the title of every page says its idea, nothing is cut off, and no page is nearly empty;
    - every formula is set and its reasons can be read, and a figure says what the text says;
    - the red handwriting stands only at corrections, and room is left for the learner's hand.

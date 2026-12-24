@@ -189,11 +189,11 @@ GUIDs are stable (derived from course, unit and card id), so a second import fin
 ## Overview map
 
 map.json is `{"nodes": [{"id", "label", "type", "order"?, "key"?, "citation"?}], "edges": [{"from", "to", "verb"}], "views": [{"id", "nodes"}]?}`.
-- Node types: definition, theorem, method, example, pitfall. `theorem` is for a theorem, a law, or a finding that a study has shown; the drawing calls it "theorem or result".
+- Node types: definition, theorem, method, example, pitfall. `theorem` is for a theorem, a law, or a claim or finding that the lecture argues for, also in a lecture that proves nothing; the drawing calls it "theorem or result". The one case or experiment that shows it is an example.
 - A node id uses letters, digits and underscores, starts with a letter, and is not `end`.
-- Every edge names existing nodes and has a verb.
-- `order` numbers the main line in lecture order, each value used once. `key: true` marks the idea the rest of the view depends on, at most one per view.
-- Node labels and edge verbs are written in plan.note_language: in English, verbs such as "defines", "is used in", "fails when"; in Chinese, "定义", "用于", "不适用于". A handout prints these words as they are, so when plan.outputs lists handout they are written in the handout's language instead; when a handout is asked for later, it is written in the language of map.json, or the labels and verbs are rewritten first (see [handout](handout.md), The map's language). Keep a Chinese label to 8 characters: with its order number it then stays on one line of the drawing. A longer one is broken by width and can be cut inside a word.
+- Every edge names existing nodes and has a verb. Node, verb, node reads as one true sentence. Two reasons for the same thing each get an edge to it, and only one of the two has an `order`.
+- `order` numbers the main line in lecture order, each value used once. `key: true` marks the idea the rest of the view depends on, at most one per view. When the lecture asks a question and answers it, both are nodes of the main line: the question, a definition, near its start, and the answer, a theorem, where the lecture gives it, at or near the end.
+- Node labels and edge verbs are written in plan.note_language: in English, verbs such as "defines", "is used in", "fails when"; in Chinese, "定义", "用于", "不适用于". A handout prints these words as they are, so when plan.outputs lists handout they are written in the handout's language instead; when a handout is asked for later, it is written in the language of map.json, or the labels and verbs are rewritten first (see [handout](handout.md), The map's language). Keep a Chinese label to 8 characters: with its order number it then stays on one line of the drawing. A longer one is broken by width and can be cut inside a word. When a handout is made, keep an English label to 45 characters, that of the key node to 28 and a verb to 22: the handout gives each two lines.
 - A handout needs map.json also when plan.outputs leaves out map.
 - At most 12 nodes per view. A map of more than 12 nodes needs views, and then every node belongs to at least one view.
 

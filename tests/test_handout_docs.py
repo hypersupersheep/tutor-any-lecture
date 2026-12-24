@@ -95,11 +95,23 @@ def test_handout_contract_says_when_and_how_much():
     assert missing([
         "The handout is for reading and writing on: the whole lecture by topic, typeset. "
         "The review sheet is for recall: a page or two an hour, as handwriting.",
-        "not the order of the talk", "6 to 10 pages", "explanation.md", "needs map.json", "map validate",
+        "not the order of the talk", "5 to 9", "explanation.md", "needs map.json", "map validate",
         "before map.json is written", "@lang TAG", "after the pretest", "精排", "the lecture's language",
-        f"{handout_checks.PAGE_WORDS} words", f"{handout_checks.MAX_PAGES} pages",
+        f"about {handout_checks.PAGE_WORDS} words", "above 200", f"{handout_checks.MAX_PAGES} pages",
     ], text) == []
-    assert (handout_checks.PAGE_WORDS, handout_checks.MAX_PAGES) == (190, 12)
+    assert (handout_checks.PAGE_WORDS, handout_checks.MAX_PAGE_WORDS, handout_checks.MAX_PAGES) == (190, 200, 12)
+
+
+def test_handout_contract_after_the_first_trial():
+    """One phrase of each point that a fresh agent went wrong on."""
+    for title, phrases in {
+        "The pages": ["two statements holds two ideas", "each range with its word"],
+        "What stands on a page": ["never its title or its claim again", "one true sentence"],
+        "Lectures without formulas": ["the lecturer's caution", "who ran it, where, on whom", "a claim of its own"],
+        "Examples, derivations and answers": ["never the result", "Try it"],
+        "Side notes and corrections": ["many need none", "put right at once"],
+    }.items():
+        assert missing(phrases, contract(title)) == [], title
 
 
 def test_handout_contract_covers_any_subject():
@@ -192,7 +204,7 @@ def test_handout_example_has_its_map():
         ("adapt", "pitfall", "Getting used to it", None, None),
     ]
     assert [(e["from"], e["verb"], e["to"]) for e in m["edges"]] == [
-        ("resistance", "arises as in", "before"), ("before", "tested by", "fluct"), ("before", "rules out", "adapt")]
+        ("resistance", "is explained by", "before"), ("before", "is shown by", "fluct"), ("before", "rules out", "adapt")]
 
 
 def test_handout_example_numbers_are_computed():
@@ -201,6 +213,12 @@ def test_handout_example_numbers_are_computed():
     assert len(counts) == 5
     assert (round(statistics.mean(counts), 1), round(statistics.variance(counts))) == (22.2, 2249)
     assert f"The mean is {statistics.mean(counts):.1f}, the variance {statistics.variance(counts):.0f}:" in text
+
+    asked = [int(n) for n in re.findall(r"\d+", re.search(r"would ([\d, ]+ and \d+) survivors", text)[1])]
+    assert asked == [17, 28, 20, 26, 20]
+    assert (round(statistics.mean(asked), 1), round(statistics.variance(asked), 1)) == (22.2, 21.2)
+    answer = text.rstrip().splitlines()[-1]
+    assert answer.startswith("!! note Answer: ") and "mean 22.2, variance 21.2" in answer
 
 
 def test_handout_contract_names_the_bundled_sample(tmp_path, capsys):

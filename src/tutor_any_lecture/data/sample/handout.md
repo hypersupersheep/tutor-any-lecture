@@ -27,12 +27,11 @@ The rate applies to the *balance*, and the balance ==includes past interest==.
 
 ::: example Compound interest | 100 at 5% for two years
 What does each kind of interest pay in the first year, and in the second?
+---
 | | Year 1 | Year 2 | Balance |
 |:--|--:|--:|--:|
 | simple | $5$ | $5$ | $110$ |
 | compound | $5$ | $5.25$ | $110.25$ |
-{right}
----
 Year 1: there is no past interest yet, so both pay $0.05\times100=5$.
 Year 2: simple interest pays $5$ again. Compound interest pays $0.05\times105=5.25$.
 :::
@@ -57,14 +56,15 @@ Every year multiplies the balance by $1+r$ once more, so $n$ years give $P(1+r)^
 
 ::: example Formula 1 | 100 at 5% for 10 years {#add_nr}
 How much more than simple interest does compounding give?
-![Balance over 10 years: compound (solid) and simple interest (dashed).](figures/growth.svg) {right}
 ---
+![Balance over 10 years: compound (solid) and simple interest (dashed).](figures/growth.svg)
 Compound interest: $100\times1.05^{10}\approx162.89$.
 Simple interest: $100\,(1+10\times0.05)=150$.
 Compounding gives $12.89$ more. Adding $n$ times $r$, as in $P(1+nr)$, leaves this part out.
 :::
 >> 8:12 162.98 is a slip: 162.89
 > The factor $1+nr$ belongs to simple interest. “It forgets that the interest earns interest.” (7:12)
+> Try it: what does each kind of interest give after 20 years?
 
 ## Compounding frequency (slide 3, 9:35-14:00)
 
@@ -84,14 +84,13 @@ $$(1+r/m)^m-1.$$
 
 ::: example Effective annual rate | Two accounts {#quoted}
 Account A quotes 12% and pays monthly. Account B quotes 12.5% and pays once a year. Which one pays more?
+---
 | Paid | $m$ | Effective rate at 12% |
 |:--|--:|--:|
 | yearly | $1$ | $12.00\%$ |
 | quarterly | $4$ | $12.55\%$ |
 | monthly | $12$ | $12.68\%$ |
 | daily | $365$ | $12.75\%$ |
-{right}
----
 A: $1.01^{12}-1\approx12.68\%$.
 B: one payment a year, so $12.5\%$.
 A pays more, although it quotes less.
@@ -99,3 +98,4 @@ A pays more, although it quotes less.
 > From monthly to daily adds only about $0.065$ points: the gains get smaller.
 
 !! exam Compare accounts by “their effective annual rates, not the quoted ones.” (12:48)
+!! note Answer: [after 20 years](#add_nr) compound interest gives $265.33$, simple interest $200$.

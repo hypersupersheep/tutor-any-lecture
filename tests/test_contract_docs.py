@@ -171,6 +171,22 @@ def test_writing_allows_note_language_strings():
     assert '"用于"' in overview
 
 
+def test_the_map_holds_the_question_and_the_answer():
+    overview = section(read("references/teaching.md"), "## Overview map")
+    for start, phrases in {
+        "- Node types: ": ("a claim or finding that the lecture argues for", 'the drawing calls it "theorem or result"',
+                           "The one case or experiment that shows it is an example."),
+        "- Every edge ": ("Node, verb, node reads as one true sentence.", "only one of the two has an `order`"),
+        "- `order` ": ("the question, a definition, near its start, and the answer, a theorem",),
+        "- Node labels ": ("can be cut inside a word. When a handout is made, keep an English label to 45 characters, "
+                           "that of the key node to 28 and a verb to 22",),
+    }.items():
+        (bullet,) = [line for line in overview.split("\n") if line.startswith(start)]
+        for phrase in phrases:
+            assert phrase in bullet, phrase
+    assert "a finding that a study has shown" not in overview
+
+
 def test_writing_settles_quotes_measures_and_targets():
     writing = read("references/writing.md")
     for s in (
