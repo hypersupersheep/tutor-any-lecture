@@ -609,9 +609,7 @@ def photo_order(paths) -> list[Path]:
 
 
 def _check_photo_names(photos: list[Path]) -> None:
-    """The checks that need no image read: count, suffix, existence, a photo given twice."""
-    if len(photos) < 3:
-        raise ValueError(f"slides --photos needs at least 3 photos, got {len(photos)}")
+    """The checks that need no image read: suffix, existence, a photo given twice."""
     for photo in photos:
         suffix = photo.suffix.lower()
         if suffix == ".heic":
@@ -672,7 +670,7 @@ def _photo_copy(photo: Path, data: bytes) -> tuple[bytes, str]:
 
 
 def extract_photos(photos, unit: Path, force: bool = False) -> list[Page]:
-    """Copy three or more photos of slides into the unit's sources/slides/ and write pages.json.
+    """Copy one or more photos of slides into the unit's sources/slides/ and write pages.json.
 
     Page k is the k-th photo in natural file-name order (``photo_order``), copied to
     ``photo-<k:03d>.jpg`` or ``.png``; its text stays empty until ``set_page_text`` gives it.

@@ -73,7 +73,7 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-# ---- P2. three or more photos become the unit's pages ----
+# ---- P2. photos become the unit's pages ----
 
 def test_photos_become_pages_in_name_order(tmp_path, capsys):
     given = photos(tmp_path, "IMG_10.jpg", "img_2.JPG", "IMG_1.png")
@@ -89,6 +89,14 @@ def test_photos_become_pages_in_name_order(tmp_path, capsys):
     originals = {"photo-001.png": "IMG_1.png", "photo-002.jpg": "img_2.JPG", "photo-003.jpg": "IMG_10.jpg"}
     for copy, original in originals.items():
         assert (slides_dir(unit) / copy).read_bytes() == (folder_of(tmp_path) / original).read_bytes()
+
+
+def test_one_photo_is_a_page(tmp_path, capsys):
+    unit = unit_of(tmp_path)
+    code, out, err = run_photos(photos(tmp_path, "board.jpg"), unit, capsys)
+    assert code == 0 and err == ""
+    assert json.loads(out) == {"status": "ok", "pages": 1, "path": str(UnitPaths(unit).pages)}
+    assert [page["image"] for page in stored_pages(unit)] == ["photo-001.jpg"]
 
 
 def test_photo_order_is_natural(tmp_path):
@@ -168,10 +176,6 @@ def test_a_multi_image_jpeg_is_copied_as_a_jpeg(tmp_path, capsys):
 
 # ---- P4. what --photos refuses, before it writes anything ----
 
-def case_two_photos(tmp_path):
-    return photos(tmp_path, "1.jpg", "2.jpg"), "slides --photos needs at least 3 photos, got 2"
-
-
 def case_missing_photo(tmp_path):
     missing = folder_of(tmp_path) / "3.jpg"
     return [*photos(tmp_path, "1.jpg", "2.jpg"), missing], f"photo not found: {missing}"
@@ -207,8 +211,7 @@ def case_given_twice(tmp_path):
 
 
 @pytest.mark.parametrize("case", [
-    case_two_photos, case_missing_photo, case_heic, case_gif, case_not_an_image, case_gif_named_png,
-    case_given_twice,
+    case_missing_photo, case_heic, case_gif, case_not_an_image, case_gif_named_png, case_given_twice,
 ], ids=lambda c: c.__name__[len("case_"):])
 def test_photo_errors_name_the_file_and_write_nothing(tmp_path, capsys, case):
     given, message = case(tmp_path)

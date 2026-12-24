@@ -377,7 +377,7 @@ def _cmd_slides(args) -> int:
         # Before anything is read: a deck given to the other flag, or a format slides does not read.
         _print_json({"status": "error", "message": (
             f"{deck.name} cannot be read with {flag}: slides reads a .pdf file with --pdf, a .pptx file "
-            "with --pptx and three or more .jpg, .jpeg or .png photos with --photos "
+            "with --pptx and .jpg, .jpeg or .png photos with --photos "
             "(save .ppt, .key and .odp decks as PDF first)"
         )})
         return EXIT_FAIL
@@ -988,7 +988,7 @@ def build_parser() -> argparse.ArgumentParser:
     tr.set_defaults(func=_cmd_transcribe)
     slides = sub.add_parser(
         "slides",
-        help="read a slide PDF (--pdf), a PowerPoint deck (--pptx) or three or more photos of slides (--photos) "
+        help="read a slide PDF (--pdf), a PowerPoint deck (--pptx) or photos of slides (--photos) "
         "into the unit, or flag ASR suspects",
     )
     slides.add_argument("--pdf", type=_path, default=None,
@@ -997,7 +997,7 @@ def build_parser() -> argparse.ArgumentParser:
     slides.add_argument("--pptx", type=_path, default=None,
                         help="the slide deck as a .pptx file: text and speaker notes, no images")
     slides.add_argument("--photos", type=_path, nargs="+", default=None, metavar="PHOTO",
-                        help="three or more photos of slides (.jpg, .jpeg, .png), one page each in file-name order")
+                        help="photos of slides (.jpg, .jpeg, .png), one page each in file-name order")
     slides.add_argument("--unit", type=_path, default=None, help="the unit folder")
     slides.add_argument("--force", action="store_true",
                         help="with --pdf or --photos: replace pages even when text given to them is lost")

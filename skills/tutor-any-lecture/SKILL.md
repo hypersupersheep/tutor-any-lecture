@@ -43,7 +43,7 @@ Infer what the user wants (which lecture, which outputs, how deep) and the setti
    - a public video link: [url](references/adapters/url.md), `tutor-any-lecture acquire url --url U --unit DIR [--budget-minutes N]`;
    - a transcript or caption file: [import](references/adapters/import.md), `tutor-any-lecture acquire import --file F --unit DIR`;
    - a Panopto recording: [panopto](references/adapters/panopto.md), `tutor-any-lecture acquire panopto --extract JSON --unit DIR`;
-   - photos of slides (three or more JPEG or PNG files), only when Step 0's `vision` check is ok: [photos](references/adapters/photos.md), `tutor-any-lecture slides --photos <photo files> --unit DIR`;
+   - photos of slides (JPEG or PNG files), only when Step 0's `vision` check is ok: [photos](references/adapters/photos.md), `tutor-any-lecture slides --photos <photo files> --unit DIR`;
    - slides on a Moodle course page: [moodle](references/adapters/moodle.md);
    - a page on Canvas, Blackboard, Brightspace, Echo360, Kaltura, YuJa, Zoom, Teams, Coursera, edX or a Chinese course platform (icourse163, xuetangx, yuketang, chaoxing): its experimental adapter `references/adapters/<platform>.md`, `<platform>` being its key in the profile's `platforms` ([profile](references/profile.md)).
    Pages read in a browser (Panopto, Moodle and the platforms above) need an agent with browser tools; see the agent notes under References.

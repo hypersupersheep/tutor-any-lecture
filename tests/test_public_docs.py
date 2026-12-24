@@ -533,9 +533,9 @@ def test_companion_skills_name_the_current_skill():
 # ---- photos of slides ----
 
 PHOTOS_SENTENCE = {
-    README: "Photos of slides (three or more, JPEG or PNG) work when your agent can read images; "
+    README: "Photos of slides (JPEG or PNG) work when your agent can read images; "
             "the skill checks this first.",
-    README_ZH: "课件照片(三张以上,JPEG 或 PNG)在 agent 能看图时也能用;skill 会先检查这一点。",
+    README_ZH: "课件照片(JPEG 或 PNG)在 agent 能看图时也能用;skill 会先检查这一点。",
 }
 SENTENCE_END = {README: re.compile(r"(?<=[.!?])\s+"), README_ZH: re.compile(r"(?<=[。!?])")}
 PHOTO_AND_EXPORT = {README: ("photo", "export"), README_ZH: ("照片", "导出")}
