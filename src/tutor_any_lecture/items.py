@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .checks import CheckResult
 from .notecheck import marker_sections, strip_marker_sections
-from .plan import Plan, load_plan, read_json, read_text
+from .plan import Plan, PlanError, load_plan, read_json, read_text
 from .textstats import containment
 from .unit import UnitPaths
 
@@ -320,16 +320,25 @@ def assign_variants(items: dict, seed: str) -> dict:
     return {"seed": seed, "concepts": concepts}
 
 
-def next_items(items: dict, assignment, phase: str) -> list[Item]:
-    """The items to ask in ``phase``: the assigned variant (pre, post, d7) or D (d1) / E (d21)."""
+def _lecture_order(cids, items: dict, tracked: list[str]) -> list[str]:
+    """``cids`` in the order of ``tracked``, then of items.json; the ones that neither names come last."""
+    return [cid for cid in dict.fromkeys([*tracked, *items["tracked"], *cids]) if cid in cids]
+
+
+def next_items(items: dict, assignment, phase: str, tracked: list[str] = ()) -> list[Item]:
+    """The items to ask in ``phase``: the assigned variant (pre, post, d7) or D (d1) / E (d21).
+
+    They come in the order of ``tracked``, plan.json's, which is the lecture's (``_lecture_order``).
+    """
     if phase in OPTIONAL_PHASES:
         letter = OPTIONAL_PHASES[phase]
-        return [items["tracked"][cid][letter] for cid in sorted(items["tracked"]) if letter in items["tracked"][cid]]
+        return [items["tracked"][cid][letter] for cid in _lecture_order(items["tracked"], items, tracked)
+                if letter in items["tracked"][cid]]
     if phase not in ASSIGNED_PHASES:
         raise ValueError(f"unknown phase: {phase!r}")
     _check_assignment(assignment, (phase,))
     out = []
-    for cid in sorted(assignment["concepts"]):
+    for cid in _lecture_order(assignment["concepts"], items, tracked):
         letter = assignment["concepts"][cid][phase]
         if cid not in items["tracked"]:
             raise ValueError(f"items.json: assignment.json names concept {cid}, which has no tracked variants")
@@ -369,6 +378,14 @@ def assign_unit(unit: Path, force: bool = False) -> dict:
     return obj
 
 
+def _tracked(path: Path) -> list[str]:
+    """The tracked concepts of plan.json; [] without a plan that can be read, which is no reason to refuse a quiz."""
+    try:
+        return load_plan(path).tracked
+    except (PlanError, ValueError, OSError, RecursionError):
+        return []
+
+
 def next_for_unit(unit: Path, phase: str) -> dict:
     """``items next``: the phase's questions, and (d1, d21) the tracked concepts lacking that variant.
 
@@ -381,14 +398,15 @@ def next_for_unit(unit: Path, phase: str) -> dict:
     if phase in OPTIONAL_PHASES:
         items = load_items(paths.items)
         letter = OPTIONAL_PHASES[phase]
-        chosen = next_items(items, None, phase)
+        chosen = next_items(items, None, phase, _tracked(paths.plan))
         missing = sorted(cid for cid, variants in items["tracked"].items() if letter not in variants)
     elif phase in ASSIGNED_PHASES:
         if not paths.assignment.exists():
             raise FileNotFoundError(
                 f"{paths.assignment} not found: run `tutor-any-lecture items assign --unit DIR` first"
             )
-        chosen = next_items(load_items(paths.items), _read_assignment(paths.assignment), phase)
+        chosen = next_items(
+            load_items(paths.items), _read_assignment(paths.assignment), phase, _tracked(paths.plan))
         missing = []
     elif phase == "practice":
         chosen = load_items(paths.items)["practice"]

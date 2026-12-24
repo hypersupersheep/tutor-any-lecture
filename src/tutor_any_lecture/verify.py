@@ -1304,9 +1304,11 @@ def _is_compared(key: NumberKey, lang: str) -> bool:
     return _knows_units(lang) or key[0] in _UNITS_OF_EVERY_LANGUAGE
 
 
-def _check_numbers(note: CutNote, transcript_text: str, pages: list[Page], lang: str) -> tuple[dict, list[str]]:
+def _check_numbers(
+    note: CutNote, transcript_text: str, pages: list[Page], lang: str, goal: str
+) -> tuple[dict, list[str]]:
     """WARN: numbers with a unit or a currency sign on one side only, compared by key and
-    shown as written.
+    shown as written. At the goal quick the note is asked for none: a short version leaves numbers out.
 
     A number that stands only on slides with a picture is mostly the mark of an axis: the note
     is not asked for it. Nor is a number called missing that the note reads off such a picture:
@@ -1323,7 +1325,7 @@ def _check_numbers(note: CutNote, transcript_text: str, pages: list[Page], lang:
     asked_for = _numbers(words_of([page for page in pages if not page.has_picture]), lang)
     off_pictures = _read_off_pictures(note, pages, lang)
     details = [f"in the sources, not in the note: {shown}" for key, shown in in_sources.items()
-               if key in asked_for and key not in in_note and _is_compared(key, lang)]
+               if goal != "quick" and key in asked_for and key not in in_note and _is_compared(key, lang)]
     unknown = {key: shown for key, shown in from_the_lecture.items() if key not in in_sources}
     details += [f"in the note, not in the sources: {shown}" for key, shown in unknown.items()
                 if key not in off_pictures and _is_compared(key, lang)]
@@ -1520,7 +1522,7 @@ def run_verify(unit: Path) -> dict:
     transcript_text = transcript.text() if transcript is not None else ""
     sources = "\n".join([transcript_text] + [page_words(pg) for pg in pages])
 
-    numbers, read_off_pictures = _check_numbers(note, transcript_text, pages, lang)
+    numbers, read_off_pictures = _check_numbers(note, transcript_text, pages, lang, plan.goal)
     checks = [
         _check_citations(cits, pages, duration, transcript, facts.slides_only, md, source, lang),
         _check_coverage(cits, pages, md, note, plan.output_target, transcript),
@@ -1536,6 +1538,7 @@ def run_verify(unit: Path) -> dict:
                 plan.output_target,
                 lecture_lang=plan.lecture_language,
                 quote_density=plan.quote_density,
+                slides_only=facts.slides_only and plan.duration_s is None and source.duration is None,
             )
             + _length_line(facts)
             + check_pictures(md, plan.output_target, unit),

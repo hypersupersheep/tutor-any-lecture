@@ -206,8 +206,8 @@ Words or CJK characters of prose for each minute of the lecture; code, formulas,
 
 | | deep | exam | quick |
 |---|---|---|---|
-| words | 26–53 | 18–42 | 6–15 |
-| CJK characters | 44–89 | 30–70 | 10–25 |
+| words | 26–53 | 18–42 | 8–20 |
+| CJK characters | 44–89 | 30–70 | 13–33 |
 
 The top is never below 400 words (800 CJK characters) in all. For a lecture of unknown length take the end of the transcript; slides alone have no window. Above the top, cut second explanations and what the reader does not need; below the bottom, look for what was skipped. Never add a sentence or a quotation to reach a number.
 

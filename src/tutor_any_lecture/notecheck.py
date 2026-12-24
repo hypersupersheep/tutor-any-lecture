@@ -63,7 +63,7 @@ from .transcript import primary_subtag
 THRESHOLDS = {
     "length_per_min": {"deep": {"cjk": (44, 89), "words": (26, 53)},
                        "exam": {"cjk": (30, 70), "words": (18, 42)},
-                       "quick": {"cjk": (10, 25), "words": (6, 15)}},
+                       "quick": {"cjk": (13, 33), "words": (8, 20)}},
     # The upper length bound, in total units, is never below this: a short lecture may have real paragraphs.
     "length_ceiling_min": {"cjk": 800, "words": 400},
     # At most one topic (H2) for every five minutes, and never fewer than 16 allowed.
@@ -815,6 +815,25 @@ def _length_window(goal: str, unit_key: str, duration_min: float) -> tuple[float
     return lo, max(hi, THRESHOLDS["length_ceiling_min"][unit_key] / duration_min)
 
 
+def _length_problem(count: int, unit_name: str, goal: str, window: tuple[float, float], duration_min: float) -> str | None:
+    """The detail for a note of ``count`` units outside ``window``, or None for one inside it.
+
+    It counts in whole units, for the writer. The rate behind them is shown with one decimal, moved by one
+    where the rounding would put it inside the window; the top of a window is cut, not rounded, to one decimal.
+    """
+    lo, hi = window
+    # The small term keeps a product such as 8.2 * 50 = 409.99999999999994 from moving the border by one.
+    least, most = math.ceil(lo * duration_min - 1e-6), math.floor(hi * duration_min + 1e-6)
+    if least <= count <= most:
+        return None
+    top = math.floor(hi * 10 + 1e-6) / 10
+    if count > most:
+        off, limit, rate = f"{count - most:,} too many", f"at most {most:,}", max(count / duration_min, top + 0.1)
+    else:
+        off, limit, rate = f"{least - count:,} too few", f"at least {least:,}", min(count / duration_min, lo - 0.1)
+    return f"{count:,} {unit_name}, {off}: {limit} for {goal} ({rate:.1f} a minute, {_num(lo)}–{_num(top)})"
+
+
 def _topics_cap(duration_min: float) -> int:
     return max(THRESHOLDS["topics_max"], math.ceil(duration_min / THRESHOLDS["minutes_per_topic"]))
 
@@ -890,8 +909,11 @@ def check_note(
     target: str,
     lecture_lang: str | None = None,
     quote_density: str = "standard",
+    slides_only: bool = False,
 ) -> list[CheckResult]:
     """One CheckResult per rule, in a fixed order; `duration` is appended when unknown.
+
+    An unknown duration is a WARN, but not of a unit made from slides alone, which has none to find.
 
     When the lecture prose is ``unsegmented``, the word rules (length, thin_section,
     long_paragraph) are WARN with the one detail NOT_APPLIED; length stays skipped when
@@ -964,20 +986,12 @@ def check_note(
     topics = _topics(note, lang)
 
     if known:
-        lo, hi = _length_window(goal, unit_key, duration_min)
-        rate = p_units / duration_min
         if not words_apply:
             results.append(_not_applied("length"))
         else:
-            results.append(
-                _result(
-                    "length",
-                    "WARN",
-                    []
-                    if lo <= rate <= hi
-                    else [f"{rate:.1f} {unit_name} per minute, expected {lo}–{_num(hi)} for {goal}"],
-                )
-            )
+            window = _length_window(goal, unit_key, duration_min)
+            problem = _length_problem(p_units, unit_name, goal, window, duration_min)
+            results.append(_result("length", "WARN", [problem] if problem else []))
         cap = _topics_cap(duration_min)
         too_many_topics = [f"{len(topics)} topics (H2), at most {cap}"] if len(topics) > cap else []
         results.append(_result("h2_count", "WARN", too_many_topics))
@@ -1061,5 +1075,6 @@ def check_note(
         results.append(_result("quote_share", "WARN", share_problems))
 
     if not known:
-        results.append(CheckResult("duration", "WARN", ["duration unknown: per-minute checks skipped"]))
+        results.append(_skipped("duration", "slides alone have no duration") if slides_only
+                       else CheckResult("duration", "WARN", ["duration unknown: per-minute checks skipped"]))
     return results

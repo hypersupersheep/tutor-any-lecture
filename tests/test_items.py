@@ -581,3 +581,40 @@ def test_ok_fixture_variants_do_not_overlap(tmp_path):
     from tutor_any_lecture.items import validate_unit
 
     assert status_of(validate_unit(fx("units", "ok")), "variants") == "PASS"
+
+
+# ---- Task 20n: the questions come in the lecture's order -----------------------------------------
+
+@pytest.mark.parametrize("phase", ["pre", "post", "d1", "d7", "d21"])
+def test_items_next_follows_the_plan(tmp_path, capsys, phase):
+    """plan.tracked first, then what plan.json does not name in the order of items.json."""
+    letters = dict(zip("ABCDE", "ABCAB"))
+    tracked = {cid: {new: dataclasses.replace(ITEMS["tracked"][cid][old], id=f"{cid}-{new}", variant=new)
+                     for new, old in letters.items()} for cid in ("c5", "c3", "c1", "c4", "c2")}
+    u = unit_with_items(tmp_path, items={"tracked": tracked, "practice": []})
+    paths = UnitPaths(u)
+    assert main(["items", "assign", "--unit", str(u)]) == 0
+
+    def order():
+        capsys.readouterr()
+        assert main(["items", "next", "--unit", str(u), "--phase", phase]) == 0
+        return [i["concept"] for i in json.loads(capsys.readouterr().out)["items"]]
+
+    stored = json.loads(paths.plan.read_text(encoding="utf-8"))
+    write_json(paths.plan, {**stored, "tracked": ["c4", "c2", "c5", "c1", "c3"]})
+    assert order() == ["c4", "c2", "c5", "c1", "c3"]
+    # a concept that the plan no longer tracks is still asked
+    others = [{**c, "id": {"c1": "c8", "c3": "c9"}.get(c["id"], c["id"])} for c in stored["concepts"]]
+    write_json(paths.plan, {**stored, "concepts": others, "tracked": ["c9", "c2", "c5", "c4", "c8"]})
+    assert order() == ["c2", "c5", "c4", "c3", "c1"]
+    paths.plan.write_text("{", encoding="utf-8", newline="\n")
+    assert order() == ["c5", "c3", "c1", "c4", "c2"]
+    paths.plan.unlink()
+    assert order() == ["c5", "c3", "c1", "c4", "c2"]
+
+
+def test_a_concept_without_variants_still_stops_the_quiz(tmp_path, capsys):
+    u = unit_with_items(tmp_path, items={"tracked": {"c1": ITEMS["tracked"]["c1"]}, "practice": []})
+    write_json(UnitPaths(u).assignment, assign_variants(ITEMS, "s"))
+    assert main(["items", "next", "--unit", str(u), "--phase", "post"]) == 1
+    assert "names concept c2, which has no tracked variants" in capsys.readouterr().err

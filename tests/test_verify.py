@@ -2397,3 +2397,40 @@ def test_a_quotation_goes_on_over_the_end_of_a_line(tmp_path, text, details):
     u = copy_fixture("ok", tmp_path)
     append_to_note(u, f"\n\n{text}\n")
     assert quote_source_details(run_verify(u)) == details
+
+
+# ---- Task 20n: warnings that nobody could cure ----------------------------------------------
+
+def test_a_slides_only_unit_is_not_warned_about_its_length(tmp_path):
+    u = copy_fixture("slides_only", tmp_path)
+    paths = UnitPaths(u)
+    drop_duration(u)
+    r = run_verify(u)
+    assert not any(d.startswith("duration") for d in entry(r, "structure")["details"])
+    assert not any("duration" in d for c in r["checks"] for d in c["details"])
+    # a recording that came to nothing is another matter
+    source = _read_json(paths.source)
+    _write_json(paths.source, {**source, "kind": "local"})
+    assert "duration: duration unknown: per-minute checks skipped" in entry(run_verify(u), "structure")["details"]
+
+
+def test_a_quick_note_is_not_asked_for_every_number(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    add_segment(u, 170, 178, "We waited 17 weeks for it.")
+    append_to_note(u, "\n\nIn practice it took 3 days (slide 1).\n")
+    missing, invented = "in the sources, not in the note: 17 weeks", "in the note, not in the sources: 3 days"
+    details = entry(run_verify(u), "numbers")["details"]
+    assert missing in details and invented in details
+    plan = _read_json(UnitPaths(u).plan)
+    _write_json(UnitPaths(u).plan, {**plan, "goal": "quick"})
+    assert entry(run_verify(u), "numbers") == {"name": "numbers", "status": "WARN", "details": [invented]}
+
+
+def test_the_gate_says_what_quick_and_slides_alone_leave_out():
+    from pathlib import Path
+
+    gate = Path("skills/tutor-any-lecture/references/gate.md").read_text(encoding="utf-8")
+    row = next(line for line in gate.splitlines() if line.startswith("| `numbers` |"))
+    assert "at `quick`" in row
+    paragraph = next(line for line in gate.splitlines() if line.startswith("**Unknown duration.**"))
+    assert "slides alone" in paragraph and len(paragraph) <= 829

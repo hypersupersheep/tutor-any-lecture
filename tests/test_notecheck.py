@@ -1,4 +1,6 @@
+import re
 from importlib import resources
+from pathlib import Path
 
 import pytest
 from conftest import fx, names_by_status, status_of
@@ -1004,3 +1006,71 @@ def test_equation_numbers_need_their_tag():
     # The words of a slip are the lecture's, not the note's.
     errata = "<!-- tal:errata -->\n| Place | As given | Should be |\n|---|---|---|\n| 5:22 | equation (3) | (1) |\n<!-- /tal:errata -->"
     assert found(errata) == []
+
+
+# ---- Task 20n: the length counts for the writer ------------------------------------------
+
+def words_note(count, unit="word"):
+    """A note of ``count`` words with its heading, or of ``count`` CJK characters."""
+    if unit == "word":
+        return "## Part\n\n" + " ".join(["word"] * (count - 1)) + "\n"
+    return "## 利\n\n" + "利" * (count - 1) + "\n"
+
+
+@pytest.mark.parametrize("count, goal, minutes, message", [
+    (1051, "quick", 47.86, "1,051 words, 94 too many: at most 957 for quick (22.0 a minute, 8–20)"),
+    (300, "quick", 47.86, "300 words, 83 too few: at least 383 for quick (6.3 a minute, 8–20)"),
+    (957, "quick", 47.86, None),
+    (383, "quick", 47.86, None),
+    # one word outside: 20.02 and 7.98 a minute are not shown as 20.0 and 8.0
+    (958, "quick", 47.86, "958 words, 1 too many: at most 957 for quick (20.1 a minute, 8–20)"),
+    (382, "quick", 47.86, "382 words, 1 too few: at least 383 for quick (7.9 a minute, 8–20)"),
+    (2000, "quick", 100, None),
+    (800, "quick", 100, None),
+    (401, "deep", 3, "401 words, 1 too many: at most 400 for deep (133.7 a minute, 26–133.3)"),
+    (400, "deep", 3, None),
+])
+def test_the_length_names_the_total_and_the_way_to_go(count, goal, minutes, message):
+    note = words_note(count)
+    assert units(note, "en") == count
+    results = check_note(note, "en", goal, minutes, "markdown")
+    assert details_of(results, "length") == ([message] if message else [])
+    assert status_of(results, "length") == ("WARN" if message else "PASS")
+
+
+def test_the_length_of_a_chinese_note_counts_characters():
+    results = check_note(words_note(3400, "利"), "zh", "quick", 100, "markdown")
+    assert details_of(results, "length") == [
+        "3,400 CJK characters, 100 too many: at most 3,300 for quick (34.0 a minute, 13–33)"]
+
+
+def test_a_length_message_never_contradicts_itself():
+    """Every total next to a border, for lectures of many lengths."""
+    for tenths in range(20, 1300, 7):
+        minutes = tenths / 10
+        for goal, (lo, hi) in {"quick": (8, 20), "exam": (18, 42), "deep": (26, 53)}.items():
+            top = max(hi, 400 / minutes)
+            for count in {round(lo * minutes) + d for d in (-1, 0, 1)} | {round(top * minutes) + d for d in (-1, 0, 1)}:
+                found = details_of(check_note(words_note(count), "en", goal, minutes, "markdown"), "length")
+                rate = count / minutes
+                assert bool(found) == (rate < lo - 1e-9 or rate > top + 1e-9), (count, goal, minutes)
+                if found:
+                    total, off, limit, shown, low, high = (float(x.replace(",", "")) for x in re.fullmatch(
+                        r"([\d,]+) words, (\d+) too (?:many|few): at (?:most|least) ([\d,]+) for \w+ "
+                        r"\(([\d.]+) a minute, ([\d.]+)–([\d.]+)\)", found[0]).groups())
+                    assert total == count and off == abs(total - limit) >= 1
+                    assert shown < low if count < limit else shown > high
+
+
+def test_the_documents_print_the_quick_window():
+    refs = Path("skills/tutor-any-lecture/references")
+    writing = (refs / "writing.md").read_text(encoding="utf-8")
+    assert "| words | 26–53 | 18–42 | 8–20 |" in writing
+    assert "| CJK characters | 44–89 | 30–70 | 13–33 |" in writing
+    assert "13–33 / 8–20 per minute" in (refs / "profile.md").read_text(encoding="utf-8")
+
+
+def test_slides_alone_have_no_length_to_miss():
+    results = check_note(words_note(300), "en", "deep", None, "markdown", slides_only=True)
+    assert status_of(results, "duration") == "PASS"
+    assert details_of(results, "duration") == ["skipped: slides alone have no duration"]
