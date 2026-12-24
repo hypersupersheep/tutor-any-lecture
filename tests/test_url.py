@@ -956,6 +956,36 @@ def test_several_tracks_and_no_language_names_them(tmp_cfg, monkeypatch, tmp_pat
     assert fake.caption_requests == [("cc", "de")]
 
 
+@pytest.mark.parametrize("other", ["zh-CN", "ai-zh"])
+def test_a_machine_made_english_track_is_no_guess(tmp_cfg, monkeypatch, tmp_path, capsys, other):
+    # Nothing names the language: "ai-en" may be a machine translation, so it is not taken for it.
+    subs = {other: [orig()], "ai-en": [orig()]}
+    captions = {("cc", other): GOOD_VTT, ("cc", "ai-en"): GOOD_VTT}
+    command = ["acquire", "url", "--url", "https://y/x", "--unit", str(tmp_path / "unit")]
+    fake = _install(monkeypatch, info(subs=subs), captions)
+    assert main(command) == 3
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert result["status"] == "needs_user_file"
+    assert f"captions in several: ai-en, {other}." in result["message"] and captured.err == ""
+    assert fake.caption_requests == [] and not (tmp_path / "unit" / "sources" / "transcript.json").exists()
+    # The command that the message names leads to the track in the spoken language.
+    assert main(["profile", "set", "lecture_language", "zh"]) == 0
+    capsys.readouterr()
+    fake = _install(monkeypatch, info(subs=subs), captions)
+    assert main(command) == 0
+    assert fake.caption_requests == [("cc", other)]
+
+
+def test_a_machine_made_english_track_is_taken_when_english_is_named_or_it_is_alone():
+    both = {"zh-CN": [orig()], "ai-en": [orig()]}
+    assert pick_caption(info(subs=both), "en")[:2] == ("cc", "ai-en")
+    assert pick_caption(info(subs=both, lang="en"), "auto")[:2] == ("cc", "ai-en")
+    assert pick_caption(info(subs={"ai-en": [orig()]}), "auto")[:2] == ("cc", "ai-en")
+    # The owner's English track is still the guess, whatever stands beside it.
+    assert pick_caption(info(subs={**both, "en-GB": [orig()]}), "auto")[:2] == ("cc", "en-GB")
+
+
 def test_a_machine_made_track_comes_after_the_owners():
     subs = {"ai-zh": [orig()], "zh-CN": [orig()]}
     assert pick_caption(info(subs=subs), "zh")[:2] == ("cc", "zh-CN")

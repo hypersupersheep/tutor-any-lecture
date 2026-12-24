@@ -128,10 +128,15 @@ _FILE_WAYS = "Ways forward: provide the video or audio file, or provide a transc
 # --- caption choice ----------------------------------------------------------
 
 
+def _is_site_made(key: str) -> bool:
+    """True for a track the site made itself although yt-dlp lists it as manual (Bilibili's "ai-zh")."""
+    return key.lower().startswith("ai-")
+
+
 def _match(wanted: str, keys) -> str | None:
     """The key equal to ``wanted``, else the first key (sorted) with the same primary subtag.
 
-    A track the site made itself ("ai-zh") comes after the others.
+    A track the site made itself comes after the others.
     """
     keys = list(keys)
     if wanted in keys:
@@ -139,7 +144,7 @@ def _match(wanted: str, keys) -> str | None:
     tag = primary_subtag(wanted)
     if tag is None:
         return None
-    for key in sorted(keys, key=lambda k: (k.lower().startswith("ai-"), k)):
+    for key in sorted(keys, key=lambda k: (_is_site_made(k), k)):
         if primary_subtag(key) == tag:
             return key
     return None
@@ -180,8 +185,9 @@ def _named_language(info: dict, lecture_language: str) -> str | None:
 def pick_caption(info: dict, lecture_language: str) -> tuple[str, str, str] | None:
     """Choose a caption track as ``(kind, lang, url)``; ``None`` when nothing fits.
 
-    A manual track ("cc") must match the target language (English when nothing names one,
-    see ``_named_language``); when none matches, the video
+    A manual track ("cc") must match the target language. When nothing names one (see
+    ``_named_language``) that is English, a guess, and a track the site made itself does
+    not count for it: it may be a machine translation. When none matches, the video
     declares no language and there is exactly one manual track, that track is used
     whatever its language. An automatic track ("auto") must not be
     a translation; the original-language track wins even when it differs from
@@ -190,9 +196,10 @@ def pick_caption(info: dict, lecture_language: str) -> tuple[str, str, str] | No
     subs = _manual_tracks(info)
     auto = info.get("automatic_captions") or {}
     info_lang = info.get("language")
-    target = _named_language(info, lecture_language) or "en"
+    named = _named_language(info, lecture_language)
+    target = named or "en"
 
-    key = _match(target, subs.keys())
+    key = _match(target, subs if named else [k for k in subs if not _is_site_made(k)])
     if key is None and not info_lang and len(subs) == 1:
         key = next(iter(subs))
     if key is not None:
