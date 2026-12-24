@@ -479,6 +479,11 @@ def runs(job: dict) -> list[str]:
     return [step["run"] for step in job.get("steps", []) if "run" in step]
 
 
+def action(step: dict) -> str:
+    """The action of a step without its version, so that an update changes the workflows only."""
+    return step.get("uses", "").partition("@")[0]
+
+
 def test_release_workflow_runs_only_on_version_tags():
     assert trigger(load_workflow("release.yml")) == {"push": {"tags": ["v*"]}}
 
@@ -503,9 +508,9 @@ def test_release_workflow_checks_identity_and_main_first():
     check_job = load_workflow("release.yml")["jobs"]["check"]
     assert "needs" not in check_job
     assert check_job["runs-on"] == "ubuntu-latest"
-    checkout = next(s for s in check_job["steps"] if s.get("uses") == "actions/checkout@v4")
+    checkout = next(s for s in check_job["steps"] if action(s) == "actions/checkout")
     assert checkout["with"]["fetch-depth"] == 0
-    setup = next(s for s in check_job["steps"] if s.get("uses") == "actions/setup-python@v5")
+    setup = next(s for s in check_job["steps"] if action(s) == "actions/setup-python")
     assert str(setup["with"]["python-version"]) == "3.12"
     commands = "\n".join(runs(check_job))
     assert "git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main" in commands

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import needs_to_draw
 from tutor_any_lecture import handout_page, handout_render, headless, render_assets, sheet
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.conceptmap import load_map
@@ -508,8 +509,7 @@ KATEX_STUB = r"""window.katex = {render: (tex, el) => {
 @pytest.fixture
 def real_browser(tmp_path, tmp_cfg, monkeypatch):
     """The installed browser, a stub KaTeX and one system font for every face, all of them "cached"."""
-    if headless.find_browser() is None:
-        pytest.skip("no Chromium-family browser")
+    needs_to_draw()
     font = next((path for path in SYSTEM_FONTS if Path(path).is_file()), None)
     if font is None:
         pytest.skip("none of the system fonts this test knows is installed")
@@ -788,9 +788,6 @@ def test_the_source_line_message_names_its_line(unit, real_browser):
 
 # ---- a real browser with the pinned fonts, where this machine has them cached (B2) ------
 
-NOT_CACHED = "the handout's fonts are not in this machine's cache"
-
-
 def assets_for(unit, theme):
     """The pinned assets that the handout of ``unit`` needs in ``theme``."""
     paths = UnitPaths(unit)
@@ -805,15 +802,14 @@ def assets_for(unit, theme):
 def pinned(monkeypatch, capsys):
     """Renders a unit in a theme with the pinned fonts of the configuration folder; returns what it printed.
 
-    The folder is only read, and nothing is fetched. Without a browser or one of the files the test is skipped."""
+    The folder is only read, and nothing is fetched."""
     def no_download(url):
         raise AssertionError(f"nothing is fetched here: {url}")
 
     monkeypatch.setattr(render_assets, "download", no_download)
 
     def rendered(unit, theme):
-        if headless.find_browser() is None or not all(map(render_assets.is_cached, assets_for(unit, theme))):
-            pytest.skip(NOT_CACHED)
+        needs_to_draw(assets_for(unit, theme))
         capsys.readouterr()
         started = time.monotonic()
         assert render(unit, "--theme", theme, "--force") == 0

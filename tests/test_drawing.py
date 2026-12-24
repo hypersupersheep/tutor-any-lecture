@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from conftest import fx
+from conftest import fx, needs_to_draw
 from tutor_any_lecture import drawing, headless, render_assets
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.drawing import build_scene
@@ -824,11 +824,9 @@ def test_a_target_that_cannot_be_written_is_one_line(tmp_path, capsys):
 
 def test_real_browser_draws_a_map(tmp_path, monkeypatch, capsys):
     """The learner's own configuration folder and browser; runs wherever both the browser and the library exist."""
-    if headless.find_browser() is None:
-        pytest.skip("no Chromium-family browser")
     library = [a for a in render_assets.load_manifest() if a.name in ("react", "react-dom", "excalidraw")]
-    if len(library) != 3 or not all(render_assets.is_cached(a) for a in library):
-        pytest.skip(f"render assets not cached in {render_assets.cache_dir()}")
+    assert len(library) == 3
+    needs_to_draw(library)
     monkeypatch.setattr(render_assets, "download", must_not_run)
     unit = unit_at(tmp_path)
     write_map(unit, {

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import fx
+from conftest import fx, needs_to_draw
 from tutor_any_lecture import citations, headless, markup, render_assets, sheet
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.palette import load_palette
@@ -816,8 +816,7 @@ KATEX_STUB = r"""window.katex = {render: (tex, el) => {
 @pytest.fixture
 def real_browser(tmp_path, monkeypatch):
     """The installed browser with a stub KaTeX and one system font for all; returns the asset map."""
-    if headless.find_browser() is None:
-        pytest.skip("no Chromium-family browser")
+    needs_to_draw()
     font = next((path for path in SYSTEM_FONTS if Path(path).is_file()), None)
     if font is None:
         pytest.skip("none of the system fonts this test knows is installed")
@@ -1084,14 +1083,9 @@ def test_a_blank_longer_than_a_line_stays_in_the_column(tmp_path, real_browser):
 @pytest.fixture
 def pinned():
     """Gives the pinned assets a test names, where this machine has them cached; nothing is fetched."""
-    if headless.find_browser() is None:
-        pytest.skip("no Chromium-family browser")
-
     def files(names):
         manifest = {asset.name: asset for asset in render_assets.load_manifest()}
-        missing = [name for name in names if not render_assets.is_cached(manifest[name])]
-        if missing:
-            pytest.skip(f"not cached on this machine: {', '.join(missing)}")
+        needs_to_draw([manifest[name] for name in names])
         return {name: render_assets.cache_dir() / manifest[name].file for name in names}
 
     return files

@@ -13,6 +13,7 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -20,17 +21,30 @@ jobs:
         # The lowest Python of pyproject.toml and the newest there is.
         python: ["3.11", "3.15"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install
         run: uv pip install --system -e .[dev]
+      # Every pinned file at its recorded address, with a second try when one of them fails.
+      - name: Fonts and drawing scripts
+        shell: bash
+        run: |
+          fetch() {
+            python -c "from tutor_any_lecture import render_assets as r; r.ensure([a.name for a in r.load_manifest()])"
+          }
+          fetch || { sleep 20; fetch; }
+      # With the variable a drawing test fails where it would skip for want of a browser or a file.
       - name: Tests
+        env:
+          TUTOR_TESTS_NEED_FONTS: "1"
         run: python -m pytest -q -rs --durations=10 -m "not slow"
       - name: Selftest
         run: tutor-any-lecture selftest
+      - name: Selftest (Chinese)
+        run: tutor-any-lecture selftest --sample zh
       - name: Doctor (POSIX)
         if: runner.os != 'Windows'
         shell: bash
@@ -44,13 +58,14 @@ jobs:
 
   install:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Dry run (POSIX)
         if: runner.os != 'Windows'
         shell: bash
@@ -137,13 +152,14 @@ jobs:
   # first step fails if uv is on PATH anyway.
   install-no-uv:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: No uv on PATH (POSIX)
@@ -225,16 +241,17 @@ jobs:
   # by tools/doc_commands.py and run in a fresh clone.
   readme-install:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: An agent folder and a clone (POSIX)
         if: runner.os != 'Windows'
         shell: bash

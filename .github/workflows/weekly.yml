@@ -19,6 +19,7 @@ on:
       - pyproject.toml
       - src/tutor_any_lecture/asr.py
       - src/tutor_any_lecture/ffmpeg.py
+      - tests/test_asr.py
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
@@ -37,11 +38,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Speech synthesiser (Linux)
         if: runner.os == 'Linux'
         shell: bash
@@ -98,19 +99,28 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: python tools/synthetic_lecture.py check --unit "$RUNNER_TEMP/unit"
+      # CI has no speech libraries, so the tests that need them skip there. The import fails here
+      # when one of them is missing.
+      - name: Speech tests with the libraries themselves
+        shell: bash
+        run: |
+          uv pip install --system -e ".[dev,asr]"
+          python -c "import numpy, huggingface_hub.errors"
+          python -m pytest -q -rs tests/test_asr.py tests/test_ffmpeg.py tests/test_local.py -m "not slow"
 
   skill-only-install:
     # On a push the installer in the lone folder takes the command from GitHub's default branch,
     # not from the pushed commit, so the job would say nothing about it.
     if: github.event_name != 'push'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       # No uv: the installer takes its private-venv branch with pip.
