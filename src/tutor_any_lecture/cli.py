@@ -405,8 +405,8 @@ def _cmd_slides(args) -> int:
 
         notes = sum(1 for p in pages if p.notes)
         _print_json({
-            "status": "ok", "pages": len(pages), "labelled": 0, "notes": notes, "unread": unread_totals(pages),
-            "path": path,
+            "status": "ok", "pages": len(pages), "labelled": 0, "notes": notes,
+            "hidden": [p.n for p in pages if p.hidden], "unread": unread_totals(pages), "path": path,
         })
         return EXIT_OK
     # Text given to a page that is blank or a picture (FileExistsError) propagates to main: exit 3, one stderr line.

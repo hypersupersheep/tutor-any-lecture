@@ -114,6 +114,7 @@ def make_pptx(
     absolute: bool = False,
     strict: bool = False,
     related: dict[int, list[tuple]] | None = None,
+    show: dict[int, str] | None = None,
 ) -> Path:
     """A .pptx with one slide file per entry of ``slides`` (slide1.xml, slide2.xml, ...).
 
@@ -124,10 +125,12 @@ def make_pptx(
     ``absolute`` writes relationship targets from the package root; ``strict`` uses the
     Strict OOXML namespaces. ``related`` maps a slide's file number to further relationships
     ``(id, type name, part name, data)``: ``data`` (str or bytes) is written as that part,
-    once when several slides name it; ``None`` writes the relationship and no part.
+    once when several slides name it; ``None`` writes the relationship and no part. ``show``
+    maps a slide's file number to the value of its ``show`` attribute (default: no attribute).
     """
     notes = notes or {}
     related = related or {}
+    show = show or {}
     order = list(range(1, len(slides) + 1)) if order is None else order
     parts: dict[str, str | bytes] = {
         "[Content_Types].xml": (
@@ -149,9 +152,10 @@ def make_pptx(
         target = f"/ppt/slides/slide{number}.xml" if absolute else f"slides/slide{number}.xml"
         presentation_rels.append((f"rId{number}", _rel_type(strict, "slide"), target))
         shapes = slide if slide.startswith("<") else _text_shape(slide)
+        shown = f' show="{show[number]}"' if number in show else ""
         parts[f"ppt/slides/slide{number}.xml"] = (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            f"<p:sld {_root_attributes(strict)}>{_sp_tree(shapes)}</p:sld>"
+            f"<p:sld {_root_attributes(strict)}{shown}>{_sp_tree(shapes)}</p:sld>"
         )
         slide_rels = []
         if number in notes:

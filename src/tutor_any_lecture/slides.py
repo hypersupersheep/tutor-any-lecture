@@ -43,6 +43,7 @@ class Page:
     # True: a PDF page whose words stand only in a picture, or in a font that does not tell its letters, and to
     # which nobody has given its text yet.
     words_in_picture: bool | None = None
+    hidden: bool | None = None  # True: a .pptx slide that the slide show leaves out; None: any other page
 
 
 def _last_nonempty_line(text: str) -> str | None:
@@ -200,7 +201,7 @@ def extract_pdf(pdf: Path, unit: Path, force: bool = False) -> list[Page]:
 
 
 # Keys left out of a pages.json entry when they are None, so a plain page's entry keeps its four keys.
-_OMITTED_WHEN_NONE = ("notes", "time", "formulas", "unread", "has_picture", "words_in_picture")
+_OMITTED_WHEN_NONE = ("notes", "time", "formulas", "unread", "has_picture", "words_in_picture", "hidden")
 
 
 def write_pages(path: Path, pages: list[Page]) -> None:
@@ -606,7 +607,8 @@ def _read_deck(pkg: OfficePackage) -> list[Page]:
                 if notes_slide is not None:
                     notes, _ = _shape_text(_sp_tree(notes_slide), lambda kind: kind == "body", {})
                 break
-        pages.append(Page(n, None, text, None, notes, formulas=formulas or None))
+        hidden = slide.get("show") in ("0", "false") or None
+        pages.append(Page(n, None, text, None, notes, formulas=formulas or None, hidden=hidden))
         left_out.append(_left_out(tree, slide_rels, smartart))
     repeated = _repeated_images(left_out)
     for page, slide_left_out in zip(pages, left_out):
@@ -619,7 +621,8 @@ def extract_pptx(pptx: Path, unit: Path) -> list[Page]:
 
     Equations stand in the text as LaTeX between ``$`` signs; ``formulas`` counts a slide's. A
     power typed as raised text is ``^{…}``, which counts as no equation.
-    ``unread`` counts the pictures, charts and objects that a slide's text leaves out.
+    ``unread`` counts the pictures, charts and objects that a slide's text leaves out. A slide that
+    the slide show leaves out is read as any other, and ``hidden`` marks it.
 
     The whole deck is read before anything is created in the unit, so a broken file
     (not a zip, password-protected, a missing or damaged part) raises ``AcquireError``
@@ -898,12 +901,13 @@ def _page(d, k: int) -> Page:
         and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in unread.values())
     ):
         raise ValueError(f"{where}: unread must be an object of counts or null, got {unread!r}")
-    for key in ("has_picture", "words_in_picture"):
+    for key in ("has_picture", "words_in_picture", "hidden"):
         if not isinstance(d.get(key), (bool, type(None))):
             raise ValueError(f"{where}: {key} must be true, false or null, got {d[key]!r}")
     return Page(
         d["n"], d["label"], d["text"], d.get("image"), d.get("notes"), time=time, formulas=formulas, unread=unread,
         has_picture=d.get("has_picture") or None, words_in_picture=d.get("words_in_picture") or None,
+        hidden=d.get("hidden") or None,
     )
 
 

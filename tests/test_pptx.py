@@ -591,6 +591,41 @@ def test_slides_only_source_from_a_deck(tmp_path):
     assert src["inputs_sha256"] == {"Week Deck.pptx": sha256_file(deck)}
 
 
+# ---- hidden slides --------------------------------------------------------------
+
+
+def test_hidden_slides_are_named(tmp_path, capsys):
+    texts = ["Compound interest", "Discounting", "Annuities", "Perpetuities", "Summary"]
+    deck = make_pptx(tmp_path, texts, show={2: "0", 3: "1", 4: "false"})
+    unit = tmp_path / "unit"
+    assert main(["slides", "--pptx", str(deck), "--unit", str(unit)]) == 0
+    captured = capsys.readouterr()
+    printed = json.loads(captured.out)
+    assert list(printed) == ["status", "pages", "labelled", "notes", "hidden", "unread", "path"]
+    assert printed["hidden"] == [2, 4] and captured.err == ""
+    stored = json.loads(UnitPaths(unit).pages.read_text(encoding="utf-8"))
+    assert [entry.get("hidden", "absent") for entry in stored] == ["absent", True, "absent", True, "absent"]
+    assert [entry["n"] for entry in stored] == [1, 2, 3, 4, 5]
+    assert [entry["text"] for entry in stored] == texts
+    assert load_pages(unit) == extract_pptx(deck, unit)
+
+
+def test_pages_json_hidden_is_true_false_or_null(tmp_path):
+    path = UnitPaths(tmp_path).pages
+    path.parent.mkdir(parents=True)
+
+    def load(value):
+        entry = {"n": 1, "label": None, "text": "Summary", "hidden": value}
+        path.write_text(json.dumps([entry]) + "\n", encoding="utf-8", newline="\n")
+        [page] = load_pages(tmp_path)
+        return page.hidden
+
+    assert [load(value) for value in (True, False, None)] == [True, None, None]
+    with pytest.raises(ValueError) as caught:
+        load("yes")
+    assert str(caught.value) == "pages.json: entry 0: hidden must be true, false or null, got 'yes'"
+
+
 # ---- slides --pptx on the command line ------------------------------------------
 
 
@@ -602,7 +637,7 @@ def test_cli_slides_pptx(tmp_path, capsys):
     assert main(["slides", "--pptx", str(deck), "--unit", str(unit)]) == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out) == {
-        "status": "ok", "pages": 3, "labelled": 0, "notes": 1,
+        "status": "ok", "pages": 3, "labelled": 0, "notes": 1, "hidden": [],
         "unread": {kind: {"count": 0, "pages": []} for kind in ("pictures", "charts", "objects")},
         "path": str(UnitPaths(unit).pages),
     }
@@ -763,5 +798,15 @@ def test_documents_say_what_a_deck_leaves_out():
     assert "ask the learner for a PDF export" in skill
     for words in ("SmartArt", "is not counted", "Keep pages.json as the deck gave it"):
         assert words in local, words
+    for words in (
+        '`"hidden": […]`',
+        "`hidden` lists the slides, by `n`, that a slide show leaves out: they were probably not shown, so list "
+        "them as not covered unless the recording speaks of them.",
+        "look at the page there if you can view images; find it by its title, because an export can leave hidden "
+        "slides out.",
+    ):
+        assert words in local, words
+    [printed] = [line for line in commands.splitlines() if line.startswith("**Commands that write a file**")]
+    assert "`slides --pptx` also with `hidden`" in printed
     markdown = (references / "output-targets" / "markdown.md").read_text(encoding="utf-8")
     assert "the text leaves out" in markdown
