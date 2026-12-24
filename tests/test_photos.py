@@ -13,7 +13,7 @@ from fixtures.make_pdf import make_pdf
 from tutor_any_lecture import doctor
 from tutor_any_lecture.acquire.importer import import_transcript
 from tutor_any_lecture.cli import main
-from tutor_any_lecture.slides import extract_pdf, photo_order
+from tutor_any_lecture.slides import Page, extract_pdf, photo_order, write_pages
 from tutor_any_lecture.unit import UnitPaths
 
 ORIENTATION = 0x0112
@@ -313,6 +313,33 @@ def test_a_rerun_keeps_page_text_unless_forced(tmp_path, capsys):
     code, out, err = run_photos(given, unit, capsys, "--force")
     assert code == 0 and err == ""
     assert stored_pages(unit)[0]["text"] == ""
+
+
+@pytest.mark.parametrize("image", ["photo-003.jpg", "../keyframes/frame-003.jpg"])
+def test_a_pdf_does_not_replace_text_read_from_photos(tmp_path, capsys, image):
+    unit = unit_of(tmp_path)
+    pages_json = UnitPaths(unit).pages
+    pdf = make_pdf(tmp_path / "deck", ["Annuities", "Discounting"])
+
+    def write_entries(text):
+        write_pages(pages_json, [
+            Page(n, None, text if n == 3 else "", image.replace("003", f"{n:03d}")) for n in (1, 2, 3)
+        ])
+        return pages_json.read_bytes()
+
+    before = write_entries("Compound interest")
+    code, out, err = run(["slides", "--pdf", pdf, "--unit", unit], capsys)
+    assert code == 3 and out == ""
+    assert err == f"{pages_json} already holds page text; rerun with --force to replace it\n"
+    assert pages_json.read_bytes() == before
+    assert not (slides_dir(unit) / "page-001.png").exists() and not UnitPaths(unit).source.exists()
+
+    assert run(["slides", "--pdf", pdf, "--unit", unit, "--force"], capsys)[0] == 0
+    assert [entry["text"] for entry in stored_pages(unit)] == ["Annuities", "Discounting"]
+
+    write_entries("")
+    assert run(["slides", "--pdf", pdf, "--unit", unit], capsys)[0] == 0
+    assert [entry["text"] for entry in stored_pages(unit)] == ["Annuities", "Discounting"]
 
 
 def test_a_rerun_removes_old_copies_only(tmp_path, capsys):

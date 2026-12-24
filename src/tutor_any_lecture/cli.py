@@ -409,7 +409,7 @@ def _cmd_slides(args) -> int:
             "hidden": [p.n for p in pages if p.hidden], "unread": unread_totals(pages), "path": path,
         })
         return EXIT_OK
-    # Text given to a page that is blank or a picture (FileExistsError) propagates to main: exit 3, one stderr line.
+    # Text that the PDF cannot give back (FileExistsError) propagates to main: exit 3, one stderr line.
     pages, failed = _input_error(lambda: extract_pdf(deck, Path(args.unit), args.force), needs_force=True)
     if failed is not None:
         return failed

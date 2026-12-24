@@ -115,14 +115,17 @@ def _draw_page(page) -> bytes | None:
 
 
 def _is_text_lost(unit: Path, read: list[PageText], wordless: set[int]) -> bool:
-    """Whether the unit's pages hold text that was given to a page which ``read`` finds blank or in ``wordless``.
+    """Whether the unit's pages hold text that the PDF cannot give back.
 
-    The PDF cannot give such text back. A pages.json that cannot be read holds none.
+    That is the text of a photo or a key frame, and the text given to a page which ``read`` finds
+    blank or in ``wordless``. A pages.json that cannot be read holds none.
     """
     try:
         old = load_pages(unit)
     except ValueError:
         return False
+    if any(_is_own_image(p) and p.text.strip() for p in old):
+        return True
     given = {p.n: p.text for p in old if p.text.strip() and not p.words_in_picture}
     return any(
         n in given and given[n] != found.text and (n in wordless or not found.text.strip())
@@ -144,8 +147,8 @@ def extract_pdf(pdf: Path, unit: Path, force: bool = False) -> list[Page]:
 
     The PDF is opened and its text read before anything is created in the unit, so an
     unreadable file (not a PDF, damaged, encrypted) raises ``AcquireError`` and writes nothing.
-    Text given to a page that is blank or a picture stops a rerun (``FileExistsError``) unless
-    ``force``.
+    Text given to a photo, to a key frame or to a page that is blank or a picture stops the run
+    (``FileExistsError``) unless ``force``.
 
     The PDF's sha256 goes into source.json's ``inputs_sha256``: a new slides-only
     source.json when the unit has none, else an entry added to the existing one (a
@@ -853,9 +856,14 @@ def is_key_frame(page: Page) -> bool:
     return page.image is not None and page.image.startswith("../keyframes/")
 
 
+def _is_own_image(page: Page) -> bool:
+    """Whether the page is an image of its own, a photo or a key frame, not the picture of a PDF page."""
+    return page.image is not None and not PAGE_PICTURE_RE.fullmatch(page.image)
+
+
 def _is_unread_image(page: Page) -> bool:
-    """Whether the page is an image of its own, not the picture of a PDF page, that has no text yet."""
-    return page.image is not None and not PAGE_PICTURE_RE.fullmatch(page.image) and not page.text.strip()
+    """Whether the page is an image of its own that has no text yet."""
+    return _is_own_image(page) and not page.text.strip()
 
 
 def load_pages(unit: Path) -> list[Page]:

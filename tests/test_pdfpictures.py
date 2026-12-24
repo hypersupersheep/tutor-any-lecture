@@ -647,6 +647,13 @@ def test_documents_say_how_picture_pages_are_read():
     assert (
         "whose words stand only in a picture, or in a font that does not say which letters it prints"
         in bullets["words_in_picture"])
+    (pictures,) = [line for line in local.splitlines() if line.startswith("   - **A picture of every page**")]
+    assert pictures.endswith(
+        " In the text of a PDF a raised digit is an ordinary one: 10^6 reads `106`, 2^10 reads `210`. Where a power, "
+        "a unit or a formula matters, read it in the page's picture.")
+    assert (
+        "until `--force` when it would lose text given to a photo, to a key frame or to a page that is blank or a "
+        "picture;") in local
     photos = read(references / "adapters" / "photos.md")
     for s in ("Look first at the last page of each build", "--page 12-17", "cannot view images"):
         assert s in photos, s
