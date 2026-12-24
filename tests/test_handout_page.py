@@ -733,8 +733,9 @@ def measured(request, tmp_path, real_browser):
 
 
 def probe(found, tmp_path, expression):
-    """The value of a JavaScript expression on the page that is printed."""
-    script = f"<script>document.body.dataset.probe = JSON.stringify({expression});</script></body>"
+    """The value of a JavaScript expression on the page that is printed, once its fonts are there."""
+    script = ("<script>Promise.all([...document.fonts].map((face) => face.load())).then(() => { "
+              f"document.body.dataset.probe = JSON.stringify({expression}); }});</script></body>")
     file = tmp_path / "probe.html"
     file.write_text(headless.static_page(found.dom).replace("</body>", script), encoding="utf-8", newline="\n")
     dom = headless.load_page(headless.find_browser(), file.as_uri(), ["--dump-dom"], 60)
@@ -908,7 +909,7 @@ def test_a_top_line_that_is_too_wide(measured):
                for _, detail in found.problems)
 
 
-@pytest.mark.parametrize("label", ["Set", "A label that is long enough to take two lines"])
+@pytest.mark.parametrize("label", ["Set", "A label that takes two lines"])
 def test_the_number_of_the_key_node_stands_clear_of_its_label(measured, tmp_path, label):
     """It costs the node 1.5 mm, and a key node without a number keeps its height."""
     def boxes(**order):
@@ -958,10 +959,10 @@ def test_the_empty_top_left_corner_is_not_said_twice(measured):
     assert not any("top left" in text for _, text in found.warnings)
 
 
-def test_another_empty_corner_is_a_warning(measured):
+def test_another_empty_corner_is_fine(measured):
     m = map_of({name: name.upper() for name in "abcde"}, [("a", "b", "x"), ("c", "d", "x"), ("d", "e", "x")])
     found = measured(*with_map("c d e\n. . b\n. . a", m))
-    assert found.warnings == [(3, "the bottom left corner of the map is empty")]
+    assert found.warnings == []
 
 
 def test_a_formula_that_cannot_be_set(measured):

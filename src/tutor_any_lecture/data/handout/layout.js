@@ -205,10 +205,6 @@
         n.x = X.pos[n.ci]; n.y = Y.pos[n.ri];              // left edge of the column, top edge of the row
         n.el.style.left = n.x + "px"; n.el.style.top = n.y + "px";
       });
-      const has = (c, r) => list.some((n) => n.ci === c && n.ri === r);
-      [[ncol - 1, 0, -1, 1, "top right"], [0, nrow - 1, 1, -1, "bottom left"], [ncol - 1, nrow - 1, -1, -1, "bottom right"]].forEach(([c, r, dc, dr, name]) => {
-        if (ncol > 1 && nrow > 1 && !has(c, r) && !has(c + dc, r) && !has(c, r + dr)) problem(line, `the ${name} corner of the map is empty`, out.warnings);
-      });
 
       // --- edges: every edge has a short list of routes; the one with the least trouble wins ---
       const axisY = (r) => Y.pos[r] + rowMin[r] / 2;       // one y for the straight edges of a row

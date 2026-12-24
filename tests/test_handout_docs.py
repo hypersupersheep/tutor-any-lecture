@@ -173,8 +173,9 @@ def test_handout_example_validates(example_unit, capsys):
     text = fenced(contract("Example"), "~~~text")
     assert validate(example_unit, text) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == 6
-    assert [line for line in lines if not line.startswith("PASS")] == []
+    assert len(lines) == 7
+    assert [line for line in lines[:6] if not line.startswith("PASS")] == []
+    assert re.fullmatch(r"  words outside formulas: page 2 \d+", lines[6])
 
     assert text.count(QUOTATION) == 1
     assert validate(example_unit, text.replace(QUOTATION, QUOTATION.replace("exam", "test"))) == 1

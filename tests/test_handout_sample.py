@@ -60,7 +60,9 @@ def test_samples_validate_clean(tmp_path, capsys, sample):
     capsys.readouterr()
     assert main(["handout", "validate", "--unit", str(unit)]) == 0
     printed = capsys.readouterr()
-    assert printed.out.splitlines() == [f"PASS {name}" for name in CHECKS]
+    *checks, words = printed.out.splitlines()
+    assert checks == [f"PASS {name}" for name in CHECKS]
+    assert re.fullmatch(r"  words outside formulas: page 2 \d+, page 3 \d+, page 4 \d+", words)
     assert (len(CHECKS), printed.err) == (6, "")
 
 

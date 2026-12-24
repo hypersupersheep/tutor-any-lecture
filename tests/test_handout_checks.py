@@ -77,10 +77,12 @@ def validate(unit):
 
 
 def test_a_clean_handout_passes(unit, capsys):
-    assert [(r.name, r.status, r.details) for r in validate_unit(unit)] == [(name, "PASS", []) for name in NAMES]
+    words = "words outside formulas: page 2 17, page 3 12"  # page 1 is the map
+    assert [(r.name, r.status, r.details) for r in validate_unit(unit)] == [
+        *((name, "PASS", []) for name in NAMES[:-1]), ("limits", "PASS", [words])]
     before = UnitPaths(unit).map.read_bytes()
     assert validate(unit) == 0
-    assert capsys.readouterr().out.splitlines() == [f"PASS {name}" for name in NAMES]
+    assert capsys.readouterr().out.splitlines() == [*(f"PASS {name}" for name in NAMES), f"  {words}"]
     assert UnitPaths(unit).map.read_bytes() == before
 
 
@@ -128,7 +130,13 @@ def two_views(m):
                   {"id": "right", "nodes": ["simple", "compound", "frequency", "ear", "quoted"]}]
 
 
-START = "start from this one, a row to a line, and move the nodes: simple  compound  frequency  ear / quoted"
+def main_line_of_four(m):
+    """The last node, ``quoted``, stands beside the main line."""
+    del m["nodes"][-1]["order"]
+
+
+START = "start from this one, a row to a line, and move the nodes: simple  compound  frequency / .  .  ear / quoted"
+TURNED = START.replace(".  .  ear / quoted", ".  quoted  ear")  # with all five nodes on the main line
 NO_BLOCK = "has no block in the handout; add {#ear} to the block that explains it"
 SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="9mm" height="9mm" viewBox="0 0 9 9"/>'
 
@@ -142,8 +150,10 @@ SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="9mm" height="9mm" viewBox=
                                {"id": "rest", "nodes": ["quoted"]}]),
      ["line 1: no grid for @map rest; start from this one, a row to a line, and move the nodes: quoted",
       "line 6: node quoted is not in view left"]),
-    (GRID, "", None, [f"line 4: no grid for @map; {START}"]),
-    ("@map\n" + GRID + "compound: interest on *interest*\n", "", None, [f"line 1: no grid for @map; {START}"]),
+    (GRID, "", main_line_of_four, [f"line 4: no grid for @map; {START}"]),
+    ("@map\n" + GRID + "compound: interest on *interest*\n", "", main_line_of_four,
+     [f"line 1: no grid for @map; {START}"]),
+    (GRID, "", None, [f"line 4: no grid for @map; {TURNED}"]),
     ("ear\n", "ear  .  .  .\n", None, ["line 4: the grid has 6 columns and 2 rows; 5 and 6 are the limits"]),
     ("ear\n", "ear\n" + ".\n" * 5, None, ["line 4: the grid has 3 columns and 7 rows; 5 and 6 are the limits"]),
     ("*interest*\n", "*interest*\ncompound: two\ncompound: three\n", None,
@@ -171,6 +181,15 @@ def test_map_problems(unit, old, new, change, expected):
     if change:
         edit_json(UnitPaths(unit).map, change)
     assert found(unit, "map") == [("FAIL", expected)]
+
+
+def test_the_grid_to_start_from_turns_at_the_end_of_a_row():
+    """Each node of the main line stands beside the one before it; the others follow from the left."""
+    main, rest = [{"id": f"m{n}", "order": n} for n in range(8, 0, -1)], [{"id": f"r{n}"} for n in range(1, 5)]
+    assert handout_checks._starter_grid([*rest, *main]) == (
+        "m1  m2  m3 / m6  m5  m4 / m7  m8 / r1  r2  r3 / r4")
+    assert handout_checks._starter_grid(main[-5:]) == "m1  m2  m3 / .  m5  m4"
+    assert handout_checks._starter_grid(rest) == "r1  r2  r3 / r4"
 
 
 def test_two_sections_place_a_node_without_a_block(unit):
@@ -228,6 +247,65 @@ def test_a_handout_without_a_map(unit):
     UnitPaths(unit).map.unlink()
     write_handout(unit, replaced("@map\n" + GRID + "compound: interest on *interest*\n", ""))
     assert found(unit, "map") == [("PASS", [])]
+
+
+# ---- what a block of a page lacks ---------------------------------------------------------
+
+NO_PROOF = "has no proof below it; add ::: proof, or what supports it as ::: proof Evidence"
+NO_SOLUTION = "this example has no solution; write --- and the answer below the question"
+NO_RED_NOTE = "this page corrects a slip and no red note (>>) says where the slip stands"
+
+
+def marked_up(unit, blocks):
+    """The entries of the check ``markup`` for a page whose blocks stand from line 3 on."""
+    UnitPaths(unit).map.unlink(missing_ok=True)
+    write_handout(unit, f"# T\n## P (slide 1)\n{blocks}")
+    return found(unit, "markup")
+
+
+def claim(n):
+    return f"::: theorem Claim {n} | It grows\nText.\n:::\n"
+
+
+EVIDENCE = "::: proof Evidence\nText.\n:::\n"
+
+
+def test_a_claim_without_support_is_a_warning(unit, capsys):
+    assert marked_up(unit, claim(1) + "> a note\n!! key One.\n" + EVIDENCE) == [("PASS", [])]
+    assert marked_up(unit, claim(1) + EVIDENCE + claim(2) + claim(3) + EVIDENCE) == [
+        ("WARN", [f"line 9: Claim 2 {NO_PROOF}"])]
+    assert marked_up(unit, EVIDENCE + claim(1) + "## Q (slide 2)\n" + EVIDENCE) == [
+        ("WARN", [f"line 6: Claim 1 {NO_PROOF}"])]
+    assert validate(unit) == 0
+    capsys.readouterr()
+
+
+def test_an_example_without_an_answer_is_a_warning(unit):
+    example = "::: example Claim 1 | Ten years\nHow much?\n"
+    assert marked_up(unit, example + "---\n$$x$$\n:::\n") == [("PASS", [])]
+    assert marked_up(unit, "!! key One.\n" + example + ":::\n") == [("WARN", [f"line 4: {NO_SOLUTION}"])]
+    assert marked_up(unit, example + "---\n:::\n") == [("WARN", [f"line 3: {NO_SOLUTION}"])]
+
+
+@pytest.mark.parametrize("line", [
+    "so ~~3~~{{4}}", r"so $x=\fix{3}{4}$", r"$$x=\fix{3}{4}$$", r"$$a\why{by $\fix{3}{4}$}{=}b$$", "**so ~~3~~{{4}}**"])
+def test_a_correction_without_a_red_note_is_a_warning(unit, line):
+    block = f"::: definition A\nText.\n{line}\n{line}\n:::\n> plain\n"
+    assert marked_up(unit, block) == [("WARN", [f"line 5: {NO_RED_NOTE}"])]
+    assert marked_up(unit, block + ">> 8:12 a slip\n") == [("PASS", [])]
+    assert marked_up(unit, block + "## Q (slide 2)\n!! key One.\n>> 8:12 a slip\n") == [
+        ("WARN", [f"line 5: {NO_RED_NOTE}"])]
+
+
+def test_what_only_looks_like_a_correction_needs_no_red_note(unit):
+    block = "::: definition A\n" + r"$\fixed$ and $\\fix$" + "\n```\n~~3~~{{4}}\n```\n:::\n"
+    assert marked_up(unit, block) == [("PASS", [])]
+
+
+def test_problems_and_warnings_of_the_markup_stand_apart(unit):
+    assert marked_up(unit, claim(1) + "stray\n") == [
+        ("FAIL", ["line 6: text stands in a block (::: ... :::), in a !! line or in a side note (> )"]),
+        ("WARN", [f"line 3: Claim 1 {NO_PROOF}"])]
 
 
 # ---- citations and quotations (M6) ------------------------------------------------------
@@ -567,43 +645,58 @@ def limits(unit, text):
 
 
 def page_words(n, line=2, page=1):
-    return [("WARN", [f"line {line}: page {page} has {n} words outside formulas; 190 is the limit"])]
+    return [("WARN", [f"line {line}: page {page} has {n} words outside formulas; write about 190, 200 at most"])]
 
 
-PASS = [("PASS", [])]
+def within(*words):
+    """The entry of a handout whose pages, from page 1 on, hold these numbers of words."""
+    shown = ", ".join(f"page {number} {n}" for number, n in enumerate(words, 1))
+    return [("PASS", [f"words outside formulas: {shown}"])]
 
 
 @pytest.mark.parametrize("lines, expected", [
-    ("word " * 190, PASS),
-    ("word " * 191, page_words(191)),
-    ("word " * 100 + "\n" + "word " * 91, page_words(191)),
-    ("字" * 380, PASS),
-    ("字" * 381, page_words(191)),
-    ("word " * 190 + "$a b c$\n$$x y z$$\n```python\na b c\n```", PASS),
-    ("word " * 187 + "(0:36-2:48)", page_words(191)),
-    ("word " * 189 + "([2:36](https://v.example.org/?t=156))", page_words(191)),
-    ("word " * 189 + "caf\u0065\u0301", PASS),
+    ("word " * 200, within(200)),
+    ("word " * 201, page_words(201)),
+    ("word " * 100 + "\n" + "word " * 101, page_words(201)),
+    ("字" * 400, within(200)),
+    ("字" * 401, page_words(201)),
+    ("word " * 200 + "$a b c$\n$$x y z$$\n```python\na b c\n```", within(200)),
+    ("word " * 197 + "(0:36-2:48)", page_words(201)),
+    ("word " * 199 + "([2:36](https://v.example.org/?t=156))", page_words(201)),
+    ("word " * 199 + "caf\u0065\u0301", within(200)),
 ])
 def test_limits_warn(unit, lines, expected, capsys):
     assert limits(unit, one_page(lines)) == expected
 
 
+def test_the_words_of_every_page_are_shown(unit, capsys):
+    """The pages as they are printed; the map page has none."""
+    text = replaced("Interest is paid on the deposit only.", "word " * 190, replaced(
+        "1. Take the higher one.\n", "$x$ (1:00)\n"))
+    write_handout(unit, text)
+    assert validate(unit) == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        "PASS limits", "  words outside formulas: page 2 200, page 3 10"]
+    UnitPaths(unit).map.unlink()
+    assert limits(unit, "# T\n") == [("PASS", [])]
+
+
 def test_words_of_every_item_count_and_those_of_titles_and_notes(unit, capsys):
-    text = ("# T\n## Not counted here (slide 1)\n::: theorem Lemma 4 | Two words\n" + "word " * 180 + "\n:::\n"
+    text = ("# T\n## Not counted here (slide 1)\n::: theorem Lemma 4 | Two words\n" + "word " * 190 + "\n:::\n"
             "> not counted\n| a | b |\n|--|--|\n| c | d |\n![one caption](f.svg)\n!! key One\n")
     (unit / "f.svg").write_text(SVG, encoding="utf-8", newline="\n")
-    assert limits(unit, text) == page_words(4 + 180 + 4 + 2 + 1)
+    assert limits(unit, text) == page_words(4 + 190 + 4 + 2 + 1)
 
 
 def test_the_words_of_a_side_note(unit, capsys):
     note = "::: proof\nText.\n:::\n> "
-    assert limits(unit, "# T\n## P (slide 1)\n" + note + "word " * 34 + "\n") == PASS
+    assert limits(unit, "# T\n## P (slide 1)\n" + note + "word " * 34 + "\n") == within(1)
     assert limits(unit, "# T\n## P (slide 1)\n" + note + "word " * 35 + "$x$\n") == [
         ("WARN", ["line 6: this side note has 35 words; 34 is the limit"])]
 
 
 def test_highlights_of_a_page(unit, capsys):
-    assert limits(unit, one_page("==a==")) == PASS
+    assert limits(unit, one_page("==a==")) == within(1)
     assert limits(unit, one_page("==a==\n==b== and ==c==")) == [
         ("WARN", ["line 5: this page has 3 highlights; one is the limit"])]
 
@@ -614,6 +707,7 @@ def test_the_number_of_pages(unit, capsys):
     write_handout(unit, CLEAN + pages)
     assert found(unit, "limits") == [("WARN", [f"line {25 + 20}: the handout has 13 pages; 12 is the limit"])]
     write_handout(unit, CLEAN + pages.replace("## Page 12 (slide 1)\n", ""))
-    assert found(unit, "limits") == PASS
+    ((status, (shown,)),) = found(unit, "limits")
+    assert status == "PASS" and shown.endswith(", page 11 0, page 12 0")
     write_handout(unit, replaced("Take the higher one.", "word " * 200))
     assert found(unit, "limits")[0][1][0].startswith("line 20: page 3 has ")

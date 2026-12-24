@@ -135,6 +135,8 @@ def test_a_bar_in_a_cell():
 
 
 SOURCE = "a page title ends with its source, such as (slides 12-18, 14:20-31:05)"
+SLIDES = ("write slides before every range and slide before a single number: "
+          "(slide 3, slides 22-26, slides 31-32, 49:07-54:58)")
 OPEN = "the ::: block opened here is not closed"
 RIGHT = "{right} works inside a block only"
 LANG = "write @lang TAG, such as @lang en or @lang zh"
@@ -154,7 +156,14 @@ TABLE = "| a | b |\n|--|--|\n| 1 | 2 |\n"
     (HEAD + "::: theorem Uniqueness\nText.\n:::\n",
      "line 4: write ::: theorem NAME | TITLE (such as Proposition 1 | Characteristic equation)"),
     ("# T\n## A page\n", f"line 2: {SOURCE}"),
-    ("# T\n## A page (slide 14-16)\n", f"line 2: {SOURCE}"),
+    ("# T\n## A page (slide 14-16)\n", f"line 2: {SLIDES}"),
+    ("# T\n## A page (slides 22-26, 31-32, 49:07-54:58)\n", f"line 2: {SLIDES}"),
+    ("# T\n## A page (Slides 4)\n", f"line 2: {SLIDES}"),
+    ("# T\n## 一页（课件 3-9）\n", f"line 2: {SLIDES}"),
+    ("# T\n## A page (slides 1-3) and (slide 5-6)\n", f"line 2: {SLIDES}"),
+    ("# T\n## A page (slide 5-6) and (slides 1-3) here\n", f"line 2: {SOURCE}"),
+    ("# T\n## The (slider crank)\n", f"line 2: {SOURCE}"),
+    ("# T\n## The slide 14-16\n", f"line 2: {SOURCE}"),
     (HEAD + "| a | b |\n| 1 | 2 |\n",
      "line 4: a table needs a second line that sets each column: |:--|:-:|--:|"),
     (HEAD + "| a | b |\n|--|--|\n| 1 |\n", "line 6: this table row has 1 cells and the head has 2"),

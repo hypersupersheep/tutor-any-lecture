@@ -19,8 +19,8 @@ from typing import NamedTuple
 from . import citations
 from .checks import CheckResult
 from .conceptmap import load_map, validate_map
-from .handout import (Code, Figure, GridRow, Handout, MapSection, Problem, all_parts, item_fields, page_fields,
-                      read_handout, text_fields)
+from .handout import (Block, Code, Figure, GridRow, Handout, MapSection, Page, Problem, all_parts, correction_lines,
+                      item_fields, page_fields, read_handout, text_fields)
 from .handout_page import figure_text
 from .markup import LINK_RE, MASK, code_points, count, mask_formulas, numbered_lines
 from .notecheck import cited_quotes
@@ -35,7 +35,37 @@ HANDOUT = "handout.md"
 MAX_COLUMNS, MAX_ROWS = 5, 6  # of the grid of one map page; conceptmap.MAX_VIEW_NODES limits its nodes
 MAX_PAGES = 12
 NOTE_WORDS = 34
-PAGE_WORDS = 190
+PAGE_WORDS = 190      # what a page is meant to hold
+MAX_PAGE_WORDS = 200  # above it the check warns
+
+# ---- the blocks of a page ---------------------------------------------------------------
+
+
+def _unsupported(page: Page) -> Iterator[Block]:
+    """The theorem blocks that no proof follows before the next one or the end of the page."""
+    waiting = None
+    for item in page.items:
+        if waiting and item.kind == "theorem":
+            yield waiting
+        if item.kind in ("theorem", "proof"):
+            waiting = item if item.kind == "theorem" else None
+    if waiting:
+        yield waiting
+
+
+def _markup_warnings(doc: Handout) -> Iterator[Problem]:
+    """What the writing contract asks of every page and the markup alone does not need."""
+    for page in doc.pages:
+        for block in _unsupported(page):
+            yield Problem(block.line, f"{block.name.raw or 'this theorem'} has no proof below it; add ::: proof, "
+                                      "or what supports it as ::: proof Evidence")
+        for item in page.items:  # the answer stands below ---, so that line is never the last part
+            if item.kind == "example" and "solution" not in [part.kind for part in item.parts[:-1]]:
+                yield Problem(item.line, "this example has no solution; write --- and the answer below the question")
+        corrected = correction_lines(page)
+        if corrected and not any(note.pen for item in page.items for note in item.notes):
+            yield Problem(corrected[0], "this page corrects a slip and no red note (>>) says where the slip stands")
+
 
 # ---- the map ----------------------------------------------------------------------------
 
@@ -54,11 +84,13 @@ def _read_map(path: Path) -> tuple[dict | None, list[Problem]]:
 
 
 def _starter_grid(nodes: list[dict]) -> str:
-    """A grid to start from: the main line in rows of four, then the other nodes."""
+    """A grid to start from: the main line in rows of three, every second one from right to left, so that each node
+    stands beside the one before it; then the other nodes."""
     main = sorted((node for node in nodes if "order" in node), key=lambda node: node["order"])
     rest = [node for node in nodes if "order" not in node]
-    rows = [line[i:i + 4] for line in (main, rest) for i in range(0, len(line), 4)]
-    return " / ".join("  ".join(node["id"] for node in row) for row in rows)
+    line, others = ([[node["id"] for node in part[i:i + 3]] for i in range(0, len(part), 3)] for part in (main, rest))
+    line[1::2] = [["."] * (3 - len(row)) + row[::-1] for row in line[1::2]]
+    return " / ".join("  ".join(row) for row in line + others)
 
 
 def _edge_problems(edges: list[dict]) -> Iterator[Problem]:
@@ -374,13 +406,15 @@ def _words(raw: str) -> int:
     return len(_WORD_RE.findall(rest)) + (chinese + 1) // 2
 
 
-def _check_limits(doc: Handout) -> tuple[list[Problem], list[Problem]]:
-    warnings = []
+def _check_limits(doc: Handout) -> tuple[list[Problem], list[Problem], int, list[str]]:
+    """The warnings, and what is said when there are none: the words of every page."""
+    warnings, counts = [], []
     for number, page in enumerate(doc.pages, len(doc.maps) + 1):  # the map pages come first
         words = sum(_words(text.raw) for item in page.items for texts in item_fields(item) for text in texts)
-        if words > PAGE_WORDS:
+        counts.append(f"page {number} {words}")
+        if words > MAX_PAGE_WORDS:
             warnings.append(Problem(page.line, f"page {number} has {words} words outside formulas; "
-                                               f"{PAGE_WORDS} is the limit"))
+                                               f"write about {PAGE_WORDS}, {MAX_PAGE_WORDS} at most"))
         for item in page.items:
             for note in item.notes:
                 if (words := _words(note.text.raw)) > NOTE_WORDS:
@@ -392,7 +426,7 @@ def _check_limits(doc: Handout) -> tuple[list[Problem], list[Problem]]:
     lines = [page.line for page in [*doc.maps, *doc.pages]]
     if len(lines) > MAX_PAGES:
         warnings.append(Problem(lines[MAX_PAGES], f"the handout has {len(lines)} pages; {MAX_PAGES} is the limit"))
-    return [], warnings
+    return [], warnings, 0, [f"words outside formulas: {', '.join(counts)}"] if counts else []
 
 
 # ---- the checks -------------------------------------------------------------------------
@@ -400,15 +434,16 @@ def _check_limits(doc: Handout) -> tuple[list[Problem], list[Problem]]:
 CHECKS = ("markup", "map", "citations", "figures", "characters", "limits")
 
 
-def _results(name: str, problems: list[Problem], warnings: list[Problem], more: int = 0) -> list[CheckResult]:
+def _results(name: str, problems: list[Problem], warnings: list[Problem], more: int = 0,
+             passed: list[str] | None = None) -> list[CheckResult]:
     """The entries of one check: FAIL with its problems, then WARN with its warnings, or one PASS.
 
-    ``more`` is the number of warnings that are counted and not shown."""
+    ``more`` is the number of warnings that are counted and not shown, ``passed`` what a PASS says."""
     entries = [CheckResult(name, status, [str(p) for p in dict.fromkeys(sorted(found, key=lambda p: p.line))])
                for status, found in (("FAIL", problems), ("WARN", warnings)) if found]
     if more:
         entries[-1].details.append(f"and {more} more")
-    return entries or [CheckResult(name, "PASS", [])]
+    return entries or [CheckResult(name, "PASS", passed or [])]
 
 
 def validate_unit(unit: Path) -> list[CheckResult]:
@@ -422,7 +457,7 @@ def validate_unit(unit: Path) -> list[CheckResult]:
     text = read_text(paths.handout, HANDOUT)
     doc, problems = read_handout(text)
     found = {name: ([], []) for name in CHECKS}
-    found["markup"] = (problems, [])
+    found["markup"] = (problems, list(_markup_warnings(doc)))
     if text.strip():  # of an empty file nothing more can be said
         m, unusable = _read_map(paths.map)
         found["map"] = _check_map(doc, m, unusable)

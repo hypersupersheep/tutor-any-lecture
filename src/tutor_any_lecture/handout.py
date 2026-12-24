@@ -299,6 +299,24 @@ def _tex_problems(tex: str) -> set[str]:
     return problems
 
 
+def _has_fix(nodes: list[Node]) -> bool:
+    r"""Whether a text corrects something, with ``~~wrong~~{{right}}`` or with ``\fix`` in a formula."""
+    return any(node.kind == "fix" or node.kind == "formula" and _fixes(node.text) or _has_fix(node.children)
+               for node in nodes)
+
+
+def _fixes(tex: str) -> bool:
+    return any(token[0] == r"\fix" for token in _TEX_TOKEN_RE.finditer(tex))
+
+
+def correction_lines(page: Page) -> list[int]:
+    """The lines of ``page`` that correct something, in their order."""
+    lines = {text.line for texts in page_fields(page) for text in texts if _has_fix(text.nodes)}
+    formulas = (part for item in page.items if isinstance(item, Block) for part in item.parts
+                if isinstance(part, Display))
+    return sorted(lines | {part.line for part in formulas if _fixes(part.tex)})
+
+
 def _atom(s: str, i: int, problems: set[str]) -> tuple[list[Node], int] | None:
     """What starts at ``i`` and is never cut by a mark, with the position after it."""
     if shared := markup.atom(s, i):
@@ -347,12 +365,16 @@ _REMARK_RE = re.compile(r"!!\s+(key|note|exam)\s+(.+)")
 _FIGURE_RE = re.compile(r"!\[(.*)\]\(([^()\s]+)\)\s*(\{right\})?")
 _FENCE_RE = re.compile(r"```\s*([A-Za-z0-9_+-]*)\s*(\{right\})?")
 _DETAIL_RE = re.compile(rf"({_ID}):\s+(.*)")
+_SLIDES_RE = re.compile(r"[(（]\s*(?:slides?|课件)\s*[0-9]", re.IGNORECASE)  # with match, on a group that is no citation
 _CELL_RE = re.compile(rf"{_ID}|\.")
 _ALIGN_RE = re.compile(r":?-+:?")
 _SETTINGS = ("@lang", "@label", "@map")
 
 _OPEN = "the ::: block opened here is not closed"
 _RIGHT = "{right} works inside a block only"
+_SOURCE = "a page title ends with its source, such as (slides 12-18, 14:20-31:05)"
+_SLIDES = ("write slides before every range and slide before a single number: "
+           "(slide 3, slides 22-26, slides 31-32, 49:07-54:58)")
 _FIGURE = "a figure is ![caption](figures/NAME.svg), with {right} to set it at the right of its block"
 _NAMED = {
     "theorem": "write ::: theorem NAME | TITLE (such as Proposition 1 | Characteristic equation)",
@@ -366,6 +388,12 @@ def _split_source(s: str) -> tuple[str, str]:
         if group.end() == len(s) and citations.parse(group[0]):
             return s[:group.start()].rstrip(), group[0]
     return s, ""
+
+
+def _miswrites_slides(s: str) -> bool:
+    """Whether the last parenthesis of a title line names slides and is no citation, such as (slide 14-16)."""
+    last = [group[0] for group in citations.GROUP_RE.finditer(s)][-1:]
+    return any(_SLIDES_RE.match(group) and not citations.parse(group) for group in last)
 
 
 def split_row(line: str) -> list[str]:
@@ -491,7 +519,7 @@ class _Reader:
                 self.doc.title, self.doc.source = self._text(raw, n), source
             return
         if source is None:
-            self._bad(n, "a page title ends with its source, such as (slides 12-18, 14:20-31:05)")
+            self._bad(n, _SLIDES if _miswrites_slides(rest) else _SOURCE)
         self.page, self.last = Page(n, self._text(raw, n), source), None
         self.doc.pages.append(self.page)
 
