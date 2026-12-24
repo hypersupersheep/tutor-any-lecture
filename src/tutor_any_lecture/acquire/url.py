@@ -4,6 +4,9 @@ yt-dlp is used without cookies or credentials of any kind, so only what is reach
 without signing in is reached. Only audio is ever downloaded, into a temp folder that is
 removed when the run ends. Whether to download it is the learner's decision: the
 public_video_audio switch and its recorded consent are the only gate, for every address.
+
+A lecture page of MIT OpenCourseWare (``ocw.py`` reads it) stands for the one video it holds:
+its own caption file comes first, and the rest is as for that video's address on YouTube.
 """
 
 from __future__ import annotations
@@ -41,6 +44,7 @@ from ..transcript import (
 )
 from ..unit import UnitPaths, refuse_overwrite
 from .local import temp_dir
+from .ocw import CoursePage, is_course_page, read_course_page
 
 # Every options dict starts from these (through _opts), so yt-dlp writes nothing on stdout
 # (the CLI prints exactly one JSON object there) and never expands a playlist.
@@ -62,6 +66,12 @@ _BASE_OPTS = {
 # The JavaScript runtimes yt-dlp may use for sites that need one; doctor accepts either.
 # yt-dlp's own default enables deno only.
 _JS_RUNTIMES = ("deno", "node")
+# For what is only nice to have: ten seconds at the most for a YouTube that cannot be reached.
+_HURRY = {"socket_timeout": 5, "extractor_retries": 0}
+
+_YOUTUBE_ADDRESS = "https://www.youtube.com/watch?v={}"
+# How many of a course page's links a message names.
+_LINKS_NAMED = 50
 
 # Extractor keys (compared without letter case, by prefix) of lecture-capture and meeting
 # platforms. They are recognised for one purpose only: such an address may carry an access
@@ -373,6 +383,55 @@ def _try_caption(url: str, kind: str, lang: str, duration: float | None) -> tupl
     return segments, health(segments, duration)
 
 
+# --- a page of MIT OpenCourseWare ---------------------------------------------
+
+
+def _fetch(address: str) -> tuple[bytes, str]:
+    """What ``address`` answers, and the address it came from in the end.
+
+    Through yt-dlp's connection, so that proxies and certificates work as for every other page.
+    """
+    use_system_certificates()
+    with yt_dlp.YoutubeDL(_opts()) as ydl, ydl.urlopen(address) as answer:
+        return answer.read(), answer.url
+
+
+def _course_page(address: str) -> CoursePage:
+    """The course page at ``address``; one that does not hold exactly one video is refused."""
+    try:
+        content, final = _fetch(address)
+    except (yt_dlp.utils.YoutubeDLError, ValueError) as e:
+        raise _unreadable(address, e) from e
+    page = read_course_page(content.decode("utf-8", errors="replace"), final)
+    if len(page.videos) == 1:
+        return page
+    if page.videos:
+        said = f"holds {len(page.videos)} videos; pass the address of one video's own page"
+    else:
+        said = "holds no video; pass the address of a lecture's own page"
+    lines = [" ".join(filter(None, ("-", text, to))) for text, to in page.links[:_LINKS_NAMED]]
+    if len(page.links) > _LINKS_NAMED:
+        lines.append(f"- and {len(page.links) - _LINKS_NAMED} more")
+    raise AcquireError("\n".join([f"this OpenCourseWare page {said}{'. It links to:' if lines else ''}", *lines]))
+
+
+def _own_captions(page: CoursePage) -> tuple[str | None, list[Segment]] | None:
+    """The page's caption file as ``(language, segments)``.
+
+    None when the page has no track or several, and when the file cannot be fetched or holds no cues.
+    """
+    if len(page.captions) != 1:
+        return None
+    ((language, address),) = page.captions
+    try:
+        segments = parse_vtt(_fetch(address)[0].decode("utf-8-sig"))
+    except (yt_dlp.utils.YoutubeDLError, ValueError):
+        return None
+    if is_rolling(segments):
+        segments = unroll(segments)
+    return (language, segments) if segments else None
+
+
 def _is_refusal(error: yt_dlp.utils.DownloadError) -> bool:
     """Whether the server answered 403 (Forbidden)."""
     answer = _reported(error)
@@ -432,10 +491,10 @@ def _asr_from_audio(
 # --- the adapter -------------------------------------------------------------
 
 
-def _metadata(url: str) -> tuple[dict, list[str]]:
+def _metadata(url: str, **options) -> tuple[dict, list[str]]:
     """The video page's metadata, read without downloading anything, and yt-dlp's warnings.
 
-    A playlist and a file are refused.
+    A playlist and a file are refused. ``options`` go to yt-dlp.
     """
     use_system_certificates()
     # yt-dlp refuses a file address too, with advice that this command cannot follow.
@@ -447,7 +506,7 @@ def _metadata(url: str) -> tuple[dict, list[str]]:
         # refusal below costs one request. Only this call; the downloads never list entries.
         # "writesubtitles": many extractors (Bilibili, Panopto, PeerTube) list the owner's
         # caption tracks only when asked to; with download=False nothing is written.
-        with yt_dlp.YoutubeDL(_opts(extract_flat="in_playlist", writesubtitles=True, logger=logger)) as ydl:
+        with yt_dlp.YoutubeDL(_opts(extract_flat="in_playlist", writesubtitles=True, logger=logger, **options)) as ydl:
             info = ydl.extract_info(url, download=False)
     except (yt_dlp.utils.YoutubeDLError, ValueError) as e:
         # Wider than DownloadError: yt-dlp passes on, as they are, an address it has no handler
@@ -457,6 +516,14 @@ def _metadata(url: str) -> tuple[dict, list[str]]:
     if info.get("_type") == "playlist" or "entries" in info:
         raise AcquireError("this URL is a playlist; pass the URL of one video")
     return info, logger.warnings
+
+
+def _metadata_in_a_hurry(url: str) -> tuple[dict, list[str]] | None:
+    """``_metadata`` for a run that can do without it; None when it cannot be read soon."""
+    try:
+        return _metadata(url, **_HURRY)
+    except Exception:  # whatever it is, a fault inside yt-dlp included, the run goes on
+        return None
 
 
 def _captions_need_sign_in(info: dict, warnings: list[str]) -> bool:
@@ -476,8 +543,17 @@ def url_info(url: str) -> dict:
     ``manual_captions`` lists the language codes of the owner's tracks (sorted);
     ``automatic_captions`` says whether the site made any automatic track, and
     ``captions_need_sign_in`` whether it shows its captions to signed-in viewers only.
+    For a course page the title is the page's and its captions count as the owner's; what only
+    YouTube knows is None when YouTube cannot be read.
     """
-    info, warnings = _metadata(plain_address(url))
+    url = plain_address(url)
+    if is_course_page(_with_scheme(url)):
+        page = _course_page(_with_scheme(url))
+        info, warnings = _metadata_in_a_hurry(_YOUTUBE_ADDRESS.format(page.videos[0])) or ({}, [])
+        own = {language: [] for language, _ in page.captions if language}
+        info = {**info, "title": page.title or info.get("title"), "subtitles": {**own, **(info.get("subtitles") or {})}}
+    else:
+        info, warnings = _metadata(url)
     return {
         "title": info.get("title"),
         "duration": info.get("duration"),
@@ -509,14 +585,29 @@ def acquire_url(
     # The guard comes first, before yt-dlp is touched; it keys on transcript.json only.
     refuse_overwrite(unit, force)
 
-    info, warnings = _metadata(url)
+    page = own = read = None
+    if is_course_page(_with_scheme(url)):
+        page = _course_page(_with_scheme(url))
+        url = _YOUTUBE_ADDRESS.format(page.videos[0])
+        own = _own_captions(page)
+        if own is not None:
+            # YouTube is needed for the length only; without one the captions are taken all the same.
+            read = _metadata_in_a_hurry(url)
+            if read is None and health(own[1], None).ok:
+                read = {"extractor_key": "Youtube"}, []
+    info, warnings = read or _metadata(url)
+    if page is not None and page.title:
+        info["title"] = page.title
     duration = info.get("duration")
     stored_url = _stored_url(url, info)
 
-    # Caption rungs: the picked track, then (after a broken manual track) the
-    # original-language automatic track. Each tried track is (kind, lang, segments, health).
-    tried: list[tuple[str, str, list[Segment], Health]] = []
-    pick = pick_caption(info, profile.lecture_language)
+    # Caption rungs: a course page's own file, the picked track, then (after a broken manual
+    # track) the original-language automatic track. Each tried track is (kind, lang, segments, health).
+    tried: list[tuple[str, str | None, list[Segment], Health]] = []
+    if own is not None:
+        tried.append(("cc", *own, health(own[1], duration)))
+    own_is_healthy = bool(tried) and tried[0][3].ok
+    pick = None if own_is_healthy else pick_caption(info, profile.lecture_language)
     # Manual tracks in several languages, and nothing says which one is spoken: the learner is told.
     manual = sorted(_manual_tracks(info))
     named = _named_language(info, profile.lecture_language)
@@ -538,10 +629,11 @@ def acquire_url(
             if result is not None:
                 tried.append((pick[0], pick[1], *result))
 
-    def keep(track: tuple[str, str, list[Segment], Health]) -> Health:
+    def keep(track: tuple[str, str | None, list[Segment], Health]) -> Health:
         kind, lang, segments, h = track
         _write(paths, info, stored_url, duration, Transcript(segments, primary_subtag(lang)), kind, h)
-        if guessing and kind == "cc":
+        # A course page's own file was not chosen among the video's tracks.
+        if guessing and kind == "cc" and not (own is not None and segments is own[1]):
             print(_TOOK_A_GUESS.format(taken=lang, tracks=tracks), file=sys.stderr)
         return h
 

@@ -117,6 +117,8 @@ class _FakeYDL:
     caption_requests = []  # (kind, key) of every caption download
     asked = []             # the address of every call, in order
     folders = []           # every folder a download was asked to write into
+    pages = {}             # {address: text, (address after redirects, text) or an exception}, for urlopen
+    opened = []            # the address of every urlopen, in order
 
     def __init__(self, params=None, *args, **kwargs):
         self.params = dict(params or {})
@@ -146,6 +148,14 @@ class _FakeYDL:
         if type(self).info_error is not None:
             raise type(self).info_error
         return copy.deepcopy(type(self).info)
+
+    def urlopen(self, address):
+        type(self).opened.append(address)
+        found = type(self).pages.get(address, answer(404))
+        if isinstance(found, Exception):
+            raise found
+        final, text = found if isinstance(found, tuple) else (address, found)
+        return Response(io.BytesIO(text.encode("utf-8")), final, {})
 
     def download(self, url_list):
         cls = type(self)
@@ -187,7 +197,7 @@ class _FakeYDL:
 
 
 def _install(monkeypatch, info_dict, captions=None, audio_error=False, info_error=None, caption_errors=(),
-             caption_ext=None, warnings=(), refusals=()):
+             caption_ext=None, warnings=(), refusals=(), pages=None):
     class Fake(_FakeYDL):
         pass
 
@@ -199,6 +209,7 @@ def _install(monkeypatch, info_dict, captions=None, audio_error=False, info_erro
     Fake.caption_errors = set(caption_errors)
     Fake.audio_error = audio_error
     Fake.refusals, Fake.sounds_asked = tuple(refusals), 0
+    Fake.pages, Fake.opened = dict(pages or {}), []
     Fake.all_opts, Fake.downloads, Fake.caption_requests, Fake.folders = [], [], [], []
     Fake.last_opts, Fake.asked = None, []
     monkeypatch.setattr(yt_dlp, "YoutubeDL", Fake)
@@ -1488,3 +1499,231 @@ def test_a_video_without_its_own_sound(monkeypatch, fake_asr, tmp_path, profile_
     with pytest.raises(NeedsUserFile) as exc:
         acquire_url("https://y/x", tmp_path, profile_on, False)
     assert str(exc.value) == FAILED_AUDIO_TEXT
+
+
+# ---- a lecture page of MIT OpenCourseWare (Task 20l) ----
+
+COURSE = "https://ocw.mit.edu/courses/knots-and-maps-fall-2030"
+LECTURE = f"{COURSE}/resources/lecture-3/"
+TRACK = f"{COURSE}/0a1b.vtt"
+WATCH = "https://www.youtube.com/watch?v=abc_DEF-123"
+UNREACHABLE = yt_dlp.utils.DownloadError("ERROR: [youtube] abc_DEF-123: no answer")
+
+
+def course_page(videos=("abc_DEF-123",), tracks=("en",), body=""):
+    """A synthetic page of the site: its players, one track per language, and ``body``."""
+    lines = "".join(f'<track kind="captions" src="{TRACK}" srclang="{language}">' for language in tracks)
+    players = "".join(
+        f"""<video data-setup='{{"src": "https://www.youtube.com/embed/{video}"}}'>{lines}</video>""" for video in videos
+    )
+    title = "Lecture 3: Tying a Knot | Knots and Maps | Topology | MIT OpenCourseWare"
+    return f"<html><head><title>{title}</title></head><body>{players}{body}</body></html>"
+
+
+def youtube(**kwargs):
+    """What YouTube says of the video: another title than the page's."""
+    return {**info(**kwargs), "title": "3. Tying a Knot", "uploader": "Synthetic Channel", "webpage_url": WATCH}
+
+
+def test_course_page_captions_without_youtube(tmp_cfg, monkeypatch, tmp_path, capsys):
+    unit = tmp_path / "课程 资料" / "第1周"
+    fake = _install(monkeypatch, info(), info_error=UNREACHABLE, pages={LECTURE: course_page(), TRACK: GOOD_VTT})
+    assert main(["acquire", "url", "--url", LECTURE, "--unit", str(unit)]) == 0
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert (result["title"], result["acquisition"]) == ("Lecture 3: Tying a Knot", "cc")
+    assert result["health"]["duration_known"] is False and result["health"]["ok"] is True
+    assert captured.err == ""
+    src = read_source(unit)
+    assert (src["url"], src["platform"], src["duration"]) == (WATCH, "youtube", None)
+    assert (src["title"], src["lecture_language"], src["acquisition"]) == ("Lecture 3: Tying a Knot", "en", "cc")
+    assert len(Transcript.from_json(UnitPaths(unit).transcript).segments) == 60
+    assert fake.opened == [LECTURE, TRACK]
+    # YouTube was asked for the length once, in a hurry, and for nothing else.
+    assert fake.asked == [WATCH] and fake.caption_requests == [] and fake.downloads == []
+    assert (fake.last_opts["socket_timeout"], fake.last_opts["extractor_retries"]) == (5, 0)
+    assert all(not (BANNED & set(o)) and "no-certifi" in o["compat_opts"] for o in fake.all_opts)
+
+
+def test_course_page_goes_on_without_a_length_whatever_happens(monkeypatch, tmp_path, profile_off):
+    _install(monkeypatch, info(), info_error=RuntimeError("a fault of yt-dlp's own"),
+             pages={LECTURE: course_page(), TRACK: GOOD_VTT})
+    assert acquire_url(LECTURE, tmp_path, profile_off, False).ok
+
+
+def test_course_page_takes_the_length_from_youtube(monkeypatch, tmp_path, profile_off, capsys):
+    # Several tracks there and no language named: no choice was made among them, so no line says so.
+    fake = _install(monkeypatch, youtube(subs={"de": [orig()], "en": [orig()]}), {("cc", "en"): GOOD_VTT},
+                    pages={LECTURE: course_page(), TRACK: GOOD_VTT})
+    h = acquire_url(LECTURE, tmp_path, profile_off, False)
+    assert h.ok and h.duration_known and h.length_basis == "lecture"
+    src = read_source(tmp_path)
+    assert (src["duration"], src["title"], src["url"]) == (600.0, "Lecture 3: Tying a Knot", WATCH)
+    assert fake.asked == [WATCH] and fake.caption_requests == []
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("pages, opened", [
+    ({LECTURE: course_page(tracks=())}, [LECTURE]),
+    ({LECTURE: course_page(tracks=("en", "de")), TRACK: GOOD_VTT}, [LECTURE]),      # which one is spoken?
+    ({LECTURE: course_page()}, [LECTURE, TRACK]),                                   # it answers 404
+    ({LECTURE: course_page(), TRACK: "WEBVTT\n\n"}, [LECTURE, TRACK]),
+], ids=["no-track", "two-tracks", "not-found", "no-cues"])
+def test_course_page_goes_on_to_youtubes_captions(monkeypatch, tmp_path, profile_off, pages, opened):
+    fake = _install(monkeypatch, youtube(subs={"en": [orig()]}, lang="en"), {("cc", "en"): GOOD_VTT}, pages=pages)
+    assert acquire_url(LECTURE, tmp_path, profile_off, False).ok
+    assert fake.opened == opened
+    assert fake.asked == [WATCH, WATCH] and fake.caption_requests == [("cc", "en")]
+    # Now YouTube is needed: it is asked with the patience of every other call.
+    assert {o["socket_timeout"] for o in fake.all_opts} == {15}
+    src = read_source(tmp_path)
+    assert (src["title"], src["url"], src["acquisition"]) == ("Lecture 3: Tying a Knot", WATCH, "cc")
+
+
+def test_course_page_with_a_broken_track_goes_on(monkeypatch, tmp_path, profile_off, capsys):
+    pages = {LECTURE: course_page(), TRACK: SHORT_VTT}
+    fake = _install(monkeypatch, youtube(auto={"en-orig": [orig()]}, lang="en"), {("auto", "en-orig"): GOOD_VTT},
+                    pages=pages)
+    assert acquire_url(LECTURE, tmp_path / "auto", profile_off, False).ok
+    assert read_source(tmp_path / "auto")["acquisition"] == "auto"
+    assert fake.asked == [WATCH, WATCH]     # the page once, the track once
+    # Nothing better there: the page's own track is kept, unhealthy, and is no choice among YouTube's.
+    _install(monkeypatch, youtube(subs={"de": [orig()], "en": [orig()]}), caption_errors={("cc", "en")}, pages=pages)
+    assert not acquire_url(LECTURE, tmp_path / "kept", profile_off, False).ok
+    src = read_source(tmp_path / "kept")
+    assert (src["acquisition"], src["lecture_language"], src["health"]["duration_known"]) == ("cc", "en", True)
+    assert capsys.readouterr().err == ""
+
+
+def test_course_page_with_a_looping_track_needs_youtube(monkeypatch, tmp_path, profile_off):
+    # Unhealthy without any length: YouTube is asked again, now with patience.
+    pages = {LECTURE: course_page(), TRACK: "WEBVTT\n\n" + "\n".join(
+        f"{_ts(i * 10)} --> {_ts(i * 10 + 9)}\nthe same words\n" for i in range(60))}
+    fake = _install(monkeypatch, info(), info_error=UNREACHABLE, pages=pages)
+    with pytest.raises(AcquireError, match="could not read the video page"):
+        acquire_url(LECTURE, tmp_path, profile_off, False)
+    assert [o["socket_timeout"] for o in fake.all_opts if "extract_flat" in o] == [5, 15]
+    assert not UnitPaths(tmp_path).transcript.exists()
+
+
+def test_course_page_sound(monkeypatch, fake_asr, tmp_path, profile_on):
+    fake = _install(monkeypatch, youtube(lang="en", duration=2400.0), pages={LECTURE: course_page(tracks=())})
+    assert acquire_url(LECTURE, tmp_path, profile_on, False).ok
+    assert fake.asked == [WATCH, WATCH] and fake.sounds_asked == 1
+    src = read_source(tmp_path)
+    assert (src["title"], src["url"], src["acquisition"]) == ("Lecture 3: Tying a Knot", WATCH, "asr")
+
+
+def refusal(capsys, address, unit):
+    """What both forms of the command say of a page that they refuse."""
+    said = []
+    for flags in (["--info"], ["--unit", str(unit)]):
+        assert main(["acquire", "url", "--url", address, *flags]) == 1
+        captured = capsys.readouterr()
+        (line,) = captured.out.splitlines()
+        result = json.loads(line)
+        assert result["status"] == "error" and captured.err == ""
+        said.append(result["message"])
+    assert not unit.exists() and said[0] == said[1]
+    return said[0]
+
+
+def link(n):
+    return f'<a href="/courses/knots-and-maps-fall-2030/resources/lecture-{n}/"><h5>Lecture {n}: Knots</h5></a>'
+
+
+def test_course_page_without_a_video(tmp_cfg, monkeypatch, tmp_path, capsys):
+    none = "this OpenCourseWare page holds no video; pass the address of a lecture's own page"
+    listing = f"{COURSE}/video_galleries/video-lectures/"
+
+    def said(body):
+        fake = _install(monkeypatch, info(), pages={listing: course_page(videos=(), body=body)})
+        message = refusal(capsys, listing, tmp_path / "unit")
+        assert fake.asked == []     # yt-dlp's own reader of the site is not tried
+        return message
+
+    assert said("") == none
+    assert said(link(1) + link(2)) == (
+        f"{none}. It links to:\n"
+        f"- Lecture 1: Knots {COURSE}/resources/lecture-1/\n"
+        f"- Lecture 2: Knots {COURSE}/resources/lecture-2/"
+    )
+    lines = said("".join(link(n) for n in range(1, 56))).splitlines()
+    assert len(lines) == 52
+    assert lines[50] == f"- Lecture 50: Knots {COURSE}/resources/lecture-50/" and lines[51] == "- and 5 more"
+    lines = said("".join(link(n) for n in range(1, 51))).splitlines()
+    assert len(lines) == 51 and lines[50].startswith("- Lecture 50")
+
+
+def test_course_page_with_several_videos(tmp_cfg, monkeypatch, tmp_path, capsys):
+    several = "this OpenCourseWare page holds 2 videos; pass the address of one video's own page"
+    videos = ("abc_DEF-123", "bcd_DEF-123")
+    _install(monkeypatch, info(), pages={LECTURE: course_page(videos=videos)})
+    assert refusal(capsys, LECTURE, tmp_path / "unit") == several
+    _install(monkeypatch, info(), pages={LECTURE: course_page(videos=videos, body=link(7))})
+    assert refusal(capsys, LECTURE, tmp_path / "unit") == (
+        f"{several}. It links to:\n- Lecture 7: Knots {COURSE}/resources/lecture-7/")
+
+
+def test_course_page_reached_by_a_redirect(tmp_cfg, monkeypatch, tmp_path, profile_off, capsys):
+    old = "https://ocw.mit.edu/courses/topology/knots/video-lectures/lecture-3/index.htm"
+    page = course_page().replace(TRACK, "../../0a1b.vtt")
+    fake = _install(monkeypatch, info(), info_error=UNREACHABLE, pages={old: (LECTURE, page), TRACK: GOOD_VTT})
+    assert acquire_url(old, tmp_path / "a", profile_off, False).ok
+    assert fake.opened == [old, TRACK]
+    page = course_page(videos=(), body='<a href="../lecture-4/">Lecture 4</a>')
+    _install(monkeypatch, info(), pages={old: (LECTURE, page)})
+    assert refusal(capsys, old, tmp_path / "b").endswith(f"- Lecture 4 {COURSE}/resources/lecture-4/")
+
+
+@pytest.mark.parametrize("error, reason", [
+    (TransportError("HTTPSConnection(host='ocw.mit.edu', port=443): no route"),
+     "ocw.mit.edu cannot be reached from this network"),
+    (CertificateVerifyError("certificate verify failed"), "certificate verify failed"),
+    (answer(404), "HTTP Error 404: Not Found"),
+], ids=["out-of-reach", "certificate", "not-found"])
+def test_course_page_that_cannot_be_read(tmp_cfg, monkeypatch, tmp_path, capsys, error, reason):
+    _install(monkeypatch, info(), pages={LECTURE: error})
+    assert refusal(capsys, LECTURE, tmp_path / "unit") == f"could not read the video page: {reason}"
+
+
+def test_course_page_info(tmp_cfg, monkeypatch, tmp_path, capsys):
+    def told(**kwargs):
+        fake = _install(monkeypatch, pages={LECTURE: course_page()}, **kwargs)
+        assert main(["acquire", "url", "--url", LECTURE, "--info"]) == 0
+        assert fake.opened == [LECTURE] and fake.asked == [WATCH] and fake.folders == []
+        return json.loads(capsys.readouterr().out)
+
+    assert told(info_dict=youtube(subs={"de": [orig()], "en": [orig()]}, auto={"en-orig": [orig()]})) == {
+        "status": "ok", "title": "Lecture 3: Tying a Knot", "duration": 600.0, "uploader": "Synthetic Channel",
+        "manual_captions": ["de", "en"], "automatic_captions": True, "captions_need_sign_in": False,
+    }
+    assert told(info_dict=info(), info_error=UNREACHABLE) == {
+        "status": "ok", "title": "Lecture 3: Tying a Knot", "duration": None, "uploader": None,
+        "manual_captions": ["en"], "automatic_captions": False, "captions_need_sign_in": False,
+    }
+
+
+@pytest.mark.parametrize("given", [
+    LECTURE.removeprefix("https://"), LECTURE.removeprefix("https:"), f" {LECTURE} ",
+], ids=["no-scheme", "two-slashes", "spaces"])
+def test_course_page_address_as_a_learner_writes_it(monkeypatch, tmp_path, profile_off, given):
+    fake = _install(monkeypatch, info(), info_error=UNREACHABLE, pages={LECTURE: course_page(), TRACK: GOOD_VTT})
+    assert acquire_url(given, tmp_path, profile_off, False).ok
+    assert fake.opened == [LECTURE, TRACK] and read_source(tmp_path)["url"] == WATCH
+
+
+def test_a_file_of_the_course_site_is_ytdlps_matter(monkeypatch, tmp_path, profile_off):
+    film = f"{COURSE}/lecture-3.mp4"
+    fake = _install(monkeypatch, info(subs={"en": [orig()]}, lang="en"), {("cc", "en"): GOOD_VTT})
+    assert acquire_url(film, tmp_path, profile_off, False).ok
+    assert fake.opened == [] and fake.asked == [film, film]
+
+
+def test_course_page_refuses_to_overwrite_first(monkeypatch, tmp_path, profile_off):
+    fake = _install(monkeypatch, info(), info_error=UNREACHABLE, pages={LECTURE: course_page(), TRACK: GOOD_VTT})
+    acquire_url(LECTURE, tmp_path, profile_off, False)
+    fake.opened.clear()
+    with pytest.raises(FileExistsError):
+        acquire_url(LECTURE, tmp_path, profile_off, False)
+    assert fake.opened == []
