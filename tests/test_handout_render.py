@@ -667,6 +667,18 @@ def test_a_missing_character_is_one_warning(unit, pinned, theme):
 
 
 @pytest.mark.parametrize("theme", ["ink", "pens"])
+def test_a_sign_inside_a_letter_of_a_figure_is_printed_by_katex(unit, pinned, theme):
+    (unit / "f.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="9mm" viewBox="0 0 20 9" font-size="4">'
+        '<text class="fm" x="1" y="5">x <tspan class="fn">≥</tspan> y</text></svg>', encoding="utf-8", newline="\n")
+    write_handout(unit, CLEAN + "![](f.svg)\n")
+    printed, err = pinned(unit, theme)
+    assert (err, printed["warnings"]) == ("", 0)
+    fonts = {char: font for char, font in handout_render._printed_characters(unit / "handout.pdf") if char in "≥"}
+    assert list(fonts) == ["≥"] and "KaTeX_Main" in fonts["≥"]
+
+
+@pytest.mark.parametrize("theme", ["ink", "pens"])
 def test_accented_names_keep_their_font(unit, pinned, theme):
     write_handout(unit, CLEAN.replace("## Interest", "## Interest after Erdős") + "!! note *Erdős* said **Erdős**.\n")
     printed, err = pinned(unit, theme)

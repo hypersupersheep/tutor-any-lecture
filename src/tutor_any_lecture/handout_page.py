@@ -533,17 +533,19 @@ class _Writer:
         figure = "".join(f'<span class="nfig" data-line="{figure.line}">{self.svg(figure.path)}</span>'
                          for figure in section.figures.get(name, []))
         place = f'data-id="{name}" data-col="{cell[0]}" data-row="{cell[1]}" href="#p{number}"'
+        order = f'<span class="no">{node["order"]}</span>' if "order" in node else ""
         if node.get("key"):
             below = f'<span class="sub">{"".join(details[1:])}{page}</span>'
-            return f'<a class="node focus" {place}>{label}{"".join(details[:1])}{below}{figure}</a>'
-        # The top line says what the node is: a theorem has the name of its block, an example says of what it is one.
-        kind, shown, of = node["type"], self.words[node["type"]], ""
-        if kind == block.kind == "theorem":
-            shown = self.inline(block.name.nodes, linked=False)
-        elif kind == block.kind == "example":
+            return f'<a class="node focus" {place}>{order}{label}{"".join(details[:1])}{below}{figure}</a>'
+        # The top line says what the reader finds on that page: a method or a pitfall, and for any other node its block,
+        # a theorem by its name, an example with what it is one of. The shape of the card is the type's.
+        kind, of = node["type"], ""
+        found = kind if kind in ("method", "pitfall") else block.kind
+        shown = self.inline(block.name.nodes, linked=False) if found == "theorem" else self.words[found]
+        if found == "example":
             of = f'<span class="of">{self.words["of"].format(self._pieces(block.name.nodes, linked=False))}</span>'
         return (f'<a class="node k-{kind}{" main" if main else ""}" {place}><span class="kick"><span class="kd">'
-                f'<span>{shown}</span>{of}</span>{page}</span>{label}{"".join(details)}{figure}</a>')
+                f'{order}<span class="ty">{shown}</span>{of}</span>{page}</span>{label}{"".join(details)}{figure}</a>')
 
 
 class Pages(NamedTuple):

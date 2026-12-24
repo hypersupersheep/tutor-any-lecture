@@ -320,8 +320,8 @@ def test_the_map_page_comes_first():
     assert all('href="#p2"' in node and '<span class="pg">p.\u00a02</span>' in node for node in nodes.values())
     assert re.findall(r'class="(node [^"]*)"', first) == [
         "node k-definition main", "node k-theorem main", "node k-definition", "node k-example"]
-    assert "<span>Lemma <em>4</em></span>" in nodes["b"]
-    assert "<span>Example</span>" in nodes["c"] and "of Lemma 4" in nodes["c"]
+    assert '<span class="no">2</span><span class="ty">Lemma <em>4</em></span>' in nodes["b"]
+    assert '<span class="ty">Example</span>' in nodes["c"] and "of Lemma 4" in nodes["c"]
     assert '<span class="lab">Ten &lt;years&gt;</span>' in nodes["c"]
     data = json.loads(re.search(r'<script type="application/json" class="map-data">(.*?)</script>', first)[1])
     assert data == {"edges": [{"from": "a", "to": "b", "kind": "main"}, {"from": "b", "to": "c", "kind": "eg"},
@@ -340,9 +340,65 @@ def test_a_node_is_one_link():
 def test_the_key_node_is_the_focus():
     m = {"nodes": [{**node, "key": node["id"] == "a"} for node in MAP["nodes"]], "edges": MAP["edges"]}
     first = pages_of(MAPPED.replace("a: a", "a: one\na: a"), m).html.split("</section>")[0]
-    assert re.search(r'<a class="node focus" data-id="a" data-col="0" data-row="0" href="#p2"><span class="lab">Set</span>'
+    assert re.search(r'<a class="node focus" data-id="a" data-col="0" data-row="0" href="#p2"><span class="no">1</span><span class="lab">Set</span>'
                      r'<span class="det" data-line="6">one</span><span class="sub"><span class="det" data-line="7">a thing',
                      first)
+
+
+def top_lines(text, m):
+    """What stands above the label of each node, tags left out, by the node's id."""
+    pages = pages_of(text, m).html
+    return {name: re.sub(r"<[^>]*>", "|", above).strip("|") for name, above in
+            re.findall(r'<a class="node [^>]*data-id="(\w+)"[^>]*>(.*?)<span class="lab">', pages)}
+
+
+def test_the_numbers_of_the_main_line():
+    nodes = [{**node, "key": node["id"] == "c", **({"order": 11} if node["id"] == "c" else {})} for node in MAP["nodes"]]
+    m = {"nodes": nodes, "edges": MAP["edges"],
+         "views": [{"id": "left", "nodes": ["a", "d"]}, {"id": "right", "nodes": ["b", "c"]}]}
+    text = MAPPED.replace("@map\n. . . .\n. a . b\n. d . c\n", "@map left\na\nd\n@map right\nb c\n")
+    first, second = pages_of(text, m).html.split("</section>")[:2]
+    assert '<span class="kd"><span class="no">1</span><span class="ty">Definition</span></span>' in first
+    assert first.count('class="no"') == 1  # a node beside the main line has none
+    assert '<span class="kd"><span class="no">2</span><span class="ty">Lemma <em>4</em></span></span>' in second
+    assert re.search(r'<a class="node focus" [^>]*><span class="no">11</span><span class="lab">Ten', second)
+
+
+NAMED = """# Growth (slides 1-3)
+@map
+a b c
+d e f
+g
+## Sets (slide 1)
+::: theorem Claim 1 | It *grows* {#a #d #g}
+x
+:::
+::: definition Set {#b}
+x
+:::
+::: example Claim 1 | Ten years {#c}
+x
+:::
+::: algorithm Count {#e #f}
+1. One
+:::
+"""
+
+
+@pytest.mark.parametrize("lang, words", [
+    ("en", {"a": "Claim 1", "b": "Definition", "c": "Example||of Claim 1", "d": "Pitfall", "e": "Method",
+            "f": "Algorithm", "g": "Claim 1"}),
+    ("zh", {"a": "Claim 1", "b": "定义", "c": "例题||（Claim 1）", "d": "易错", "e": "方法", "f": "算法",
+            "g": "Claim 1"}),
+])
+def test_the_top_line_names_the_block(lang, words):
+    types = {"a": "example", "b": "example", "c": "theorem", "d": "pitfall", "e": "method", "f": "theorem", "g": "definition"}
+    m = {"nodes": [{"id": name, "label": name.upper(), "type": kind} for name, kind in types.items()], "edges": []}
+    text = f"@lang {lang}\n{NAMED}"
+    page = "第 2 页" if lang == "zh" else "p.\u00a02"
+    assert {name: line.removesuffix(page).strip("|") for name, line in top_lines(text, m).items()} == words
+    pages = pages_of(text, m).html
+    assert [f'class="node k-{kind}"' in pages for kind in types.values()] == [True] * 7  # the shape is the type's
 
 
 def test_a_map_with_views_has_a_page_for_each():
@@ -513,6 +569,11 @@ def test_the_language_of_a_code_block_stands_on_its_border():
     assert "top: 0; transform: translateY(-50%);" in body and "background: var(--paper);" in body
 
 
+def test_a_number_inside_a_letter_of_a_figure_is_upright():
+    body = rule(page_of(HEAD), "svg.fig .fn")  # KaTeX_Main has no slanted sign, so the slant of .fm would lose it
+    assert "font-family: KaTeX_Main, var(--serif);" in body and "font-style: normal;" in body
+
+
 @pytest.mark.parametrize("theme", ["ink", "pens"])
 def test_the_extended_face_has_a_range(theme):
     page = page_of(in_block("Erdős 每 ~~3~~{{4}}"), theme=theme)
@@ -671,6 +732,15 @@ def measured(request, tmp_path, real_browser):
     return measured
 
 
+def probe(found, tmp_path, expression):
+    """The value of a JavaScript expression on the page that is printed."""
+    script = f"<script>document.body.dataset.probe = JSON.stringify({expression});</script></body>"
+    file = tmp_path / "probe.html"
+    file.write_text(headless.static_page(found.dom).replace("</body>", script), encoding="utf-8", newline="\n")
+    dom = headless.load_page(headless.find_browser(), file.as_uri(), ["--dump-dom"], 60)
+    return json.loads(html.unescape(re.search(r'data-probe="([^"]*)"', dom)[1]))
+
+
 TOP = "@label Lecture 1\n# Growth (slides 1-9)\n\n## A page (slides 1-9)\n\n"  # the first definition starts on line 6
 
 
@@ -761,6 +831,96 @@ def test_a_title_of_a_map_page_that_is_too_long(measured):
     [(line, detail)] = found.problems
     assert line == 3 and detail.startswith("the page title takes ")
     assert [page["title"] for page in found.pages] == [words(80), "A page"]
+
+
+LABELS = """<text x="1" y="3">plain</text><text x="1" y="6" fill="var(--mute)">grey</text>
+<g fill="var(--mute)"><text x="1" y="9">group</text><g fill="none"><text x="1" y="12">none</text>
+<g><text x="1" y="15">inner</text></g><g fill="var(--fig-c)"><text x="1" y="18">deep</text></g></g></g>
+<g fill="none"><text x="1" y="21">alone</text></g><text x="1" y="24" fill="var(--fig-a)">a</text>
+<text x="1" y="27" fill="var(--fig-b)">b</text><text x="1" y="30" fill="var(--paper)">paper</text>
+<text x="1" y="33" style="fill: var(--fig-b)" fill="var(--mute)">styled</text>"""
+FIGURE_COLOURS = {  # ink, mute, the three curves, paper
+    ("ink", "page"): "#121212 #5F5F5F #121212 #5F5F5F #B8B8B8 #FDFDFC",
+    ("ink", "key"): "#FDFDFC #C9C9C6 #FDFDFC #B8B8B8 #8A8A8A #121212",
+    ("ink", "main"): "#121212 #5F5F5F #121212 #5F5F5F #B8B8B8 #FDFDFC",
+    ("pens", "page"): "#1F2430 #6B7280 #1F2430 #6B7280 #AEB4BE #FFFFFF",
+    ("pens", "key"): "#FFFFFF #C3C7CF #FFFFFF #AEB4BE #7F8794 #1F2430",
+    ("pens", "main"): "#FFFFFF #F6DAD6 #FFFFFF #F6DAD6 #E3A69F #B5382A",
+}
+
+
+def hex_of(rgb):
+    return "#" + "".join(f"{int(n):02X}" for n in re.findall(r"\d+", rgb))
+
+
+@pytest.mark.parametrize("root", ["", ' fill="none"'], ids=["plain", "none"])
+def test_the_colours_of_a_figure(measured, tmp_path, root):
+    """On a page, in the key node and in a theorem of the main line, the red card of the theme pens."""
+    (tmp_path / "f.svg").write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="36mm" viewBox="0 0 20 36" font-size="2"{root}>'
+        f"{LABELS}</svg>", encoding="utf-8", newline="\n")
+    m = {"nodes": [{"id": "a", "label": "Set", "type": "theorem", "order": 1, "key": True},
+                   {"id": "b", "label": "Map", "type": "theorem", "order": 2}],
+         "edges": [{"from": "a", "to": "b", "verb": "gives"}]}
+    text, m = with_map("a b\na: ![](f.svg)\nb: ![](f.svg)", m)
+    found = measured(text + "![](f.svg)\n", m)
+    assert found.problems == found.warnings == []
+    colours = probe(found, tmp_path, """[document.body.className].concat([".figure", ".node.focus", ".k-theorem.main"].map(
+        (place) => Object.fromEntries([...document.querySelectorAll(place + " svg.fig text")].map(
+            (t) => [t.textContent, getComputedStyle(t).fill]))))""")
+    theme = colours[0].removeprefix("theme-")
+    for place, shown in zip(("page", "key", "main"), colours[1:]):
+        ink, mute, a, b, c, paper = FIGURE_COLOURS[theme, place].split()
+        assert {name: hex_of(colour) for name, colour in shown.items()} == {
+            "plain": ink, "grey": mute, "group": mute, "none": ink, "inner": ink, "deep": c, "alone": ink,
+            "a": a, "b": b, "paper": paper, "styled": b}, (theme, place)
+
+
+@pytest.mark.parametrize("element", ["| a |\n|:--|\n| b |", "![](f.svg)", "```python\nx = 1\n```"])
+@pytest.mark.parametrize("opening", ["::: example Lemma 4 | Ten years\nHow?\n---", "::: proof\nIt holds."])
+def test_what_follows_an_element_keeps_its_distance(measured, tmp_path, opening, element):
+    (tmp_path / "f.svg").write_text(svg('<path d="M0 0"/>'), encoding="utf-8", newline="\n")
+    found = measured(f"{TOP}{opening}\n{element}\nSo it is.\n{element}\n$$x$$\n{element}\n```\ny\n```\n:::\n")
+    assert found.problems == found.warnings == []
+    gaps = probe(found, tmp_path, """[...document.querySelectorAll(".tbl, .figure, .code")].map((el) => {
+        const next = el.nextElementSibling;
+        return next && !next.matches(".qed") ? (next.getBoundingClientRect().top - el.getBoundingClientRect().bottom) * 25.4 / 96 : null;
+    })""")
+    assert len(gaps) == 4 and gaps[-1] is None
+    assert all(1.6 <= gap <= 1.8 for gap in gaps[:3])
+
+
+def test_the_solution_keeps_its_distance_from_a_table_of_the_question(measured, tmp_path):
+    found = measured(f"{TOP}::: example Lemma 4 | Ten years\n| a |\n|:--|\n| b |\n---\nSo.\n:::\n")
+    gap = probe(found, tmp_path, """(document.querySelector(".sol p").getBoundingClientRect().top
+        - document.querySelector(".tbl").getBoundingClientRect().bottom) * 25.4 / 96""")
+    assert 1.6 <= gap <= 1.8
+
+
+def test_a_top_line_that_is_too_wide(measured):
+    m = map_of({name: name.upper() for name in "abcde"}, [])
+    text, m = with_map("a b c d e", m)
+    text = text.replace("::: definition Set 1", f"::: theorem {words(12)} | Set 1")
+    found = measured(text, m)
+    assert len(found.problems) == 5
+    assert all(re.fullmatch(r"node \w: its top line is [\d.]+ mm wider than a node may be with 5 columns; "
+                            r"shorten the NAME or PRINCIPLE of its block, or use fewer columns", detail)
+               for _, detail in found.problems)
+
+
+@pytest.mark.parametrize("label", ["Set", "A label that is long enough to take two lines"])
+def test_the_number_of_the_key_node_stands_clear_of_its_label(measured, tmp_path, label):
+    """It costs the node 1.5 mm, and a key node without a number keeps its height."""
+    def boxes(**order):
+        m = {"nodes": [{"id": "a", "label": label, "type": "theorem", "key": True, **order}], "edges": []}
+        return probe(measured(*with_map("a", m)), tmp_path, """[".node.focus", ".node.focus .no", ".node.focus .lab"].map(
+            (part) => { const r = document.querySelector(part)?.getBoundingClientRect();
+                        return r && [r.top, r.bottom, r.height].map((px) => px * 25.4 / 96); })""")
+
+    plain, _, _ = boxes()
+    numbered, number, lab = boxes(order=12)
+    assert numbered[2] - plain[2] == pytest.approx(1.5, abs=0.05)
+    assert numbered[0] < number[0] and number[1] < lab[0]
 
 
 def test_edges_that_cross(measured):

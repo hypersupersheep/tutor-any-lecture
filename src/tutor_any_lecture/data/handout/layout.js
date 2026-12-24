@@ -159,10 +159,11 @@
         N[n.id] = n; list.push(n);
         const c = content(el);        // what is written in a node must stay inside it
         [["lab", "label"], ["det", "detail"], ["kick", "top line"], ["nfig", "figure"]].forEach(([cls, word]) => {
+          const cure = cls === "kick" ? "shorten the NAME or PRINCIPLE of its block, or use fewer columns" : "shorten it";
           el.querySelectorAll("." + cls).forEach((part) => {
             const k = cls === "nfig" ? part.firstElementChild.getBoundingClientRect() : ink(part);
             if (!k) return;
-            if (k.right - c.right > G.tol) bad(`node ${n.id}: its ${word} is ${mm(k.right - c.right)} mm wider than a node may be with ${ncol} columns; shorten it`);
+            if (k.right - c.right > G.tol) bad(`node ${n.id}: its ${word} is ${mm(k.right - c.right)} mm wider than a node may be with ${ncol} columns; ${cure}`);
             if ((cls === "lab" || cls === "det") && linesOf(part) > 2) bad(`node ${n.id}: its ${word} takes ${linesOf(part)} lines; two is the limit`);
           });
         });

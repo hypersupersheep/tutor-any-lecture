@@ -130,13 +130,18 @@ table.tbl { border-collapse: collapse; font-size: .95em; }
 .tbl td.r { font-variant-numeric: tabular-nums lining-nums; }
 .figure { padding: 0 4.4mm 0 4.6mm; }
 .blk .figure { padding: 0; margin: 1.4mm 0 0; }
+:is(.blk, .proof) :is(.tbl, .figure, .code) + :is(p, .display, .tbl, .figure, .code, ol, .sol) { margin-top: 1.7mm; }
 svg.fig { display: block; word-spacing: 0; }
 .col p > .math > .katex, .col p > .nb > .math > .katex, .col li .math > .katex { margin: 0 var(--mgap); }
 .cap { font: 400 7.5pt/1.35 var(--sans); color: var(--mute); margin-top: 1.2mm; word-spacing: 0; }
 .rt .cap { max-width: 52mm; }
-svg.fig text { font-family: var(--sans); fill: var(--ink); }
+/* A text without a fill has that of the nearest group that has one; "none", for the shapes of a group, leaves the text in ink. */
+svg.fig, svg.fig g[fill="none"] { --label: var(--ink); }
+svg.fig g[fill]:not([fill="none"]) { --label: initial; }
+svg.fig text { font-family: var(--sans); }
+svg.fig text:not([fill]) { fill: var(--label, inherit); }
 svg.fig .fm { font-family: KaTeX_Math, var(--serif); font-style: italic; }
-svg.fig .fn { font-family: KaTeX_Main, var(--serif); }
+svg.fig .fn { font-family: KaTeX_Main, var(--serif); font-style: normal; }
 .code { position: relative; border: .2mm solid var(--faint); padding: 2.1mm 3.2mm 2.2mm; background: var(--paper); }
 .col > .m > .code { margin: 0 4.4mm 0 4.6mm; }
 .code pre { margin: 0; font: 400 var(--code)/1.42 var(--mono); white-space: pre; color: var(--ink); word-spacing: 0; }
@@ -191,7 +196,8 @@ ol.steps li.in2 > span { padding-left: 12mm; }
 .node { position: absolute; display: flex; flex-direction: column; width: max-content; max-width: var(--node-max, 56mm);
   padding: 2.2mm 3.2mm 2.5mm; color: var(--ink); text-decoration: none; }
 .node .kick { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm; margin-bottom: 1.4mm; color: var(--mute); white-space: nowrap; }
-.node .kd > span:first-child { font: 600 7.2pt/1 var(--sans); }
+.node .kd > .ty { font: 600 7.2pt/1 var(--sans); }
+.node .kd > .no { font: 600 8.4pt/1 var(--sans); color: var(--ink); margin-right: 1.6mm; }
 .node .kd .of { font: 400 7.1pt/1 var(--sans); margin-left: 1.1mm; }
 .node .kd .of .katex { font-size: 1em; }
 .node .pg { font: 400 7.1pt/1 var(--sans); color: var(--mute); white-space: nowrap; }
@@ -209,6 +215,8 @@ ol.steps li.in2 > span { padding-left: 12mm; }
 .node.focus .sub { display: flex; justify-content: space-between; align-items: baseline; gap: 5mm; margin-top: 1.7mm; }
 .node.focus .sub .det { font: 400 9pt/1.3 var(--sans); margin-top: 0; opacity: .85; }
 .node.focus .pg { color: inherit; opacity: .85; margin-left: auto; }
+.node.focus > .no { position: absolute; left: 5.4mm; top: 2.4mm; font: 600 8.4pt/1 var(--sans); }
+.node.focus > .no + .lab { margin-top: 1.5mm; }
 .rel { position: absolute; width: max-content; max-width: var(--rel-max, 31mm); font: 400 8pt/1.15 var(--sans); color: var(--mute); background: var(--paper);
   padding: .5mm 1.5mm .6mm; text-align: center; text-wrap: balance; }
 .rel.main { color: var(--ink); font-weight: 600; }
@@ -225,6 +233,7 @@ ol.steps li.in2 > span { padding-left: 12mm; }
 .theme-ink .node.k-example .lab { font-weight: 400; }
 .theme-ink .k-pitfall::before { border: .25mm dashed var(--ink); }
 .theme-ink .node.focus::before { border: 0; }
+.theme-ink .node.focus .nfig { --ink: #FDFDFC; --mute: #C9C9C6; --paper: #121212; --fig-a: #FDFDFC; --fig-b: #B8B8B8; --fig-c: #8A8A8A; }
 
 .theme-pens .node, .theme-pens .node::before { border-radius: 1.2mm; }
 .theme-pens .node.focus { border-radius: 2mm; }
@@ -232,7 +241,8 @@ ol.steps li.in2 > span { padding-left: 12mm; }
 .theme-pens .k-theorem::before { border: .3mm solid var(--red); }
 .theme-pens .node.k-theorem .lab, .theme-pens .node.k-method .lab, .theme-pens .node.k-pitfall .lab { color: var(--red); }
 .theme-pens .k-theorem.main { background: var(--red); }
-.theme-pens .node.k-theorem.main, .theme-pens .node.k-theorem.main .lab, .theme-pens .node.k-theorem.main .kick, .theme-pens .node.k-theorem.main .pg { color: #fff; }
+.theme-pens .node.k-theorem.main, .theme-pens .node.k-theorem.main .lab, .theme-pens .node.k-theorem.main .kick, .theme-pens .node.k-theorem.main .pg, .theme-pens .node.k-theorem.main .no { color: #fff; }
+.theme-pens .node.k-theorem.main .nfig { --ink: #FFFFFF; --mute: #F6DAD6; --paper: #B5382A; --fig-a: #FFFFFF; --fig-b: #F6DAD6; --fig-c: #E3A69F; }
 .theme-pens .k-method, .theme-pens .k-method::before, .theme-pens .k-example, .theme-pens .k-example::before { border-radius: 0; }
 .theme-pens .k-method::before { border-color: var(--red); border-top-width: .62mm; border-bottom-width: .3mm; }
 .theme-pens .k-example::before { border-color: var(--blue); border-left-width: .3mm; }
@@ -242,3 +252,4 @@ ol.steps li.in2 > span { padding-left: 12mm; }
 .theme-pens .wire.eg { stroke: var(--blue); } .theme-pens .head-a.eg { fill: var(--blue); }
 .theme-pens .node.focus, .theme-pens .node.focus .lab { color: #fff; }
 .theme-pens .node.focus::before { border: 0; }
+.theme-pens .node.focus .nfig { --ink: #FFFFFF; --mute: #C3C7CF; --paper: #1F2430; --fig-a: #FFFFFF; --fig-b: #AEB4BE; --fig-c: #7F8794; }
