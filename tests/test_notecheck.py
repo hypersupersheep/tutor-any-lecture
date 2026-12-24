@@ -685,3 +685,142 @@ def test_quote_densities_have_one_source():
 
     assert notecheck.QUOTE_DENSITIES is plan.QUOTE_DENSITIES
     assert tuple(notecheck.THRESHOLDS["cross_language_quote_ratio"]) == plan.QUOTE_DENSITIES
+
+
+# ---- every paragraph has a citation or the tutor's mark ----
+
+W15 = words_and(15)
+C25 = "利" * 25
+LIST = "- one\n- two{}"
+TABLE = "| a | b |\n|---|---|\n| 1 | 2{} |"
+BLOCK = "> A definition of it.{}"
+FENCE = f"{F}python\nx = 1\n{F}"
+
+
+def uncited(text, lang="en", head=""):
+    md = f"{head}## Part\n\n{text}\n"
+    results = check_note(md, lang, "deep", 90, "markdown", lang)
+    details = details_of(results, "uncited_paragraphs")
+    assert status_of(results, "uncited_paragraphs") == ("WARN" if details else "PASS")
+    return details
+
+
+@pytest.mark.parametrize("text", [
+    words_and(14, "."),
+    f"Why does {words_and(13)}?",
+    f"*Why does {words_and(13)}?*",
+    f"{words_and(14)}. Why does {words_and(13)}?",
+    f"{W15} (tutor).",
+    f"{W15} (0:42).",
+    f"**{W15} ( TUTOR )**.",
+    f"{W15}\n\n$$x = 1$$\n\n(0:42)",
+    f"{W15}\n\n$$x = 1$$ (0:42)",
+    f"{W15}\n$$\nx = 1\n$$\n(0:42)",
+    f"{W15}\n\n$$x = 1$$\n\n{W15} (0:42).",
+    f"{W15}\n\n{LIST.format(' (0:42)')}",
+    f"{W15}\n{LIST.format('')}\n\n(0:42)",
+    f"{W15}\n\n{TABLE.format(' (0:42)')}",
+    f"{W15}\n\n{TABLE.format('')}\n\n*(slide 1)*",
+    f"{W15}\n\n{BLOCK.format(' (0:42)')}",
+    f"{W15}\n\n{BLOCK.format('')}\n\nThis is why (tutor).",
+    f"{W15}\n\n{FENCE}\n\n(slide 1)",
+    f"{W15}\n{FENCE}\nIt runs (slide 1).",
+    f"Interest grows (0:42). {words_and(14)}.",
+    f"Interest grows (0:42). $a b c$ {words_and(14)}.",
+    f"Interest grows (0:42). {words_and(14)}.\n\n- {W15}",
+    f"<details><summary>Answer</summary>\n\n{W15}\n\n> [!NOTE]\n> No mark.\n\n</details>",
+    f"<!-- tal:check -->\n{W15}\n<!-- /tal:check -->",
+    f"- {W15}\n- {W15}",
+    f"> [!NOTE]\n> {W15} (tutor).",
+    "> [!WARNING]\n> Too short (0:42).",
+    "> [!IMPORTANT]\n> Mine (tutor).",
+    f"### {W15}",
+])
+def test_paragraphs_that_cite_nothing(text):
+    assert uncited(text) == []
+
+
+@pytest.mark.parametrize("text, detail", [
+    (W15, "paragraph '{}' has neither a citation nor (tutor)"),
+    (f"{W15} (see slide 4)", "paragraph '{}' has neither a citation nor (tutor)"),
+    (f"{W15} (slide 1, tutor)", "paragraph '{}' has neither a citation nor (tutor)"),
+    (f"Why? {W15}.", "paragraph '{}' has neither a citation nor (tutor)"),
+    (f"{W15}\n\n{LIST.format('')}", "paragraph '{}' has neither a citation nor (tutor)"),
+    (f"{W15}\n\nInterest grows (0:42).", "paragraph '{}' has neither a citation nor (tutor)"),
+    (f"{W15}\n\n![A chart](figures/a.png)\n\n*It grows (slide 1).*",
+     "paragraph '{}' has neither a citation nor (tutor)"),
+    (f"Interest grows (0:42). {W15}.", "paragraph '{}' goes on for 15 words after its last citation"),
+    (f"Interest grows (tutor).\n\n$$x$$\n\n{W15}.", "paragraph '{}' goes on for 15 words after its last citation"),
+    ("> [!NOTE]\n> No mark.", "NOTE box '{}' has no (tutor)"),
+    ("> [!note]\n> With a source (0:42).", "NOTE box '{}' has no (tutor)"),
+    ("> [!WARNING]\n> Watch out.", "WARNING box '{}' has neither a citation nor (tutor)"),
+    (f"> [!CAUTION]\n> See (0:42). {W15}.", "CAUTION box '{}' goes on for 15 words after its last citation"),
+])
+def test_paragraphs_that_cite_nothing_are_named(text, detail):
+    first = text.split("\n\n")[0].replace("> [!NOTE]\n> ", "").replace("> [!note]\n> ", "")
+    first = first.replace("> [!WARNING]\n> ", "").replace("> [!CAUTION]\n> ", "")
+    start = first if len(first) <= 60 else first[:59] + "…"
+    assert uncited(text) == [detail.format(start)]
+
+
+MODEL = (
+    "Why does an account that pays 10% on its balance grow by more than the same £10 every year? Put in £100. After one "
+    "year it holds £110. The second year pays 10% on all of that, £11 and not £10, so it holds £121: the extra pound is "
+    "interest on last year's interest. Every year multiplies the balance by 1.10, so after $n$ years it is "
+    "$100\\times1.10^n$. In general, a deposit $P$ at the yearly rate $r$ becomes $P(1+r)^n$ (slide 15, 44:38–45:19). "
+    "After 30 years that is £1,745, against £400 if only the deposit earned interest (tutor)."
+)
+
+
+@pytest.mark.parametrize("text", [
+    MODEL,
+    MODEL.replace(" (slide 15, 44:38–45:19)", "").replace("$P(1+r)^n$.", "\n\n$$P(1+r)^n \\tag{1}$$\n\n(slide 15, 44:38–45:19)"),
+    f"{W15}:\n\n$$\nx = 1\n$$\n\nwhere {W15} (slide 15).",
+    f"{W15}:\n\n{TABLE.format('')}\n\n(slide 15, 44:38–45:19)\n\n{W15} (tutor).",
+])
+def test_what_the_contract_allows_warns_nothing(text):
+    results = check_note(f"## Growth\n\n{text}\n\n{words_and(60)} (tutor).\n", "en", "deep", 3, "markdown", "en")
+    assert {r.name: r.details for r in results if r.status != "PASS"} == {}
+
+
+def test_characters_count_in_a_cjk_note():
+    assert uncited("利" * 24 + "。", "zh") == []
+    assert uncited("利" * 24 + "？", "zh") == [] and uncited(C25 + "？", "zh") == []
+    assert uncited(f"为什么{C25}？因为利息（0:42）。", "zh") == []
+    assert uncited(f"{C25}（助教）。", "zh") == [] and uncited(f"{C25}(助教)。", "zh") == []
+    assert uncited(C25, "zh") == [f"paragraph '{C25}' has neither a citation nor (tutor)"]
+    (detail,) = uncited(f"利息（0:42）。{C25}", "zh")
+    assert detail.endswith("goes on for 25 CJK characters after its last citation")
+
+
+def test_the_head_and_unsplit_scripts_are_not_read():
+    assert uncited("Yes (0:42).", head=f"# Title\n\n{W15}\n\n> [!NOTE]\n> No mark.\n\n") == []
+    assert check_note(W15, "en", "deep", 90, "markdown", "en")  # a note without an H2 is all body
+    assert details_of(check_note(W15, "en", "deep", 90, "markdown", "en"), "uncited_paragraphs") != []
+    results = check_note(THAI_NOTE.replace("(0:30)", ""), "th", "deep", 3.0, "markdown", "th")
+    assert status_of(results, "uncited_paragraphs") == "PASS"
+
+
+def test_equation_numbers_need_their_tag():
+    def found(text, tag="$$x = 1 \\tag{1}$$"):
+        results = check_note(f"## A\n\n{tag}\n\n{text}\n", "en", "deep", 90, "markdown", "en")
+        details = details_of(results, "equation_number")
+        assert status_of(results, "equation_number") == ("WARN" if details else "PASS")
+        return details
+
+    for fine in (
+        "By equation (1) it grows.", "由式（1）得", "这种方式 (2)", "formula (1930)", "The formula of 2 (3) parts",
+        '"Put the rate into equation (3)" (slide 1)', "> Put the rate into equation (3) (slide 1)", "`equation (3)`",
+        "$\\text{equation (3)}$",
+    ):
+        assert found(fine) == [], fine
+    for text, n in (
+        ("Equations (3) say so.", 3), ("See eq. (3).", 3), ("See Eqs. (3).", 3), ("公式 (2)", 2), ("代入式（2）", 2),
+        ("formulae (12)", 12), ("方程(2)和公式（2）", 2), ("> [!NOTE]\n> By equation (3) (tutor).", 3),
+        ("<!-- tal:check -->\n1. Use equation (3).\n<!-- /tal:check -->", 3),
+    ):
+        assert found(text) == [f"equation ({n}) has no \\tag{{{n}}}"], text
+    assert found("equation (3), formula (2)") == ["equation (3) has no \\tag{3}", "equation (2) has no \\tag{2}"]
+    # The words of a slip are the lecture's, not the note's.
+    errata = "<!-- tal:errata -->\n| Place | As given | Should be |\n|---|---|---|\n| 5:22 | equation (3) | (1) |\n<!-- /tal:errata -->"
+    assert found(errata) == []

@@ -623,7 +623,8 @@ def test_cli_verify_broken_sources_files_are_one_line(tmp_path, capsys, name, br
 # ---- what the gate measured; the reader's guide (Task 29, L7, L9) ---------------
 
 
-MEASURE_KEYS = {"minutes", "minutes_basis", "length", "time_citations", "quotes", "quote_share", "quote_ratio", "h2"}
+MEASURE_KEYS = {"minutes", "minutes_basis", "length", "time_citations", "quotes", "quote_share", "quote_ratio", "h2",
+                "read_off_pictures"}
 
 
 def test_measures_are_reported_on_pass(tmp_path, capsys):
@@ -681,6 +682,70 @@ def test_a_panopto_length_was_read_off_the_transcript(tmp_path):
     _write_json(paths.plan, {**_read_json(paths.plan), "duration_s": 200})
     m = run_verify(u)["measures"]
     assert m["minutes_basis"] == "lecture" and "read off" not in format_measures(m)
+
+
+def in_head(u, text):
+    """Local helper: ``text`` stands between the H1 and the first H2 of the unit's note."""
+    path = UnitPaths(u).explanation
+    md = path.read_text(encoding="utf-8")
+    first_h2 = md.index("## ")
+    path.write_text(f"{md[:first_h2]}{text}\n\n{md[first_h2:]}", encoding="utf-8", newline="\n")
+
+
+def test_terms_read_in_short(tmp_path):
+    """In short is the note's own prose; the rest of the head is not. The numbers are read the same way."""
+    u = copy_fixture("ok", tmp_path)
+    in_head(u, "How to read this: the Reading Guide says 7%.\n\n- [Monte Carlo at 8%](#interest-on-interest)")
+    r = run_verify(u)
+    assert entry(r, "terms")["details"] == [] and entry(r, "numbers")["details"] == []
+    in_head(u, "**In short.** With a Monte Carlo run it is 9% (slide 1).")
+    r = run_verify(u)
+    assert entry(r, "terms")["details"] == ["not in the transcript or slides: Monte Carlo"]
+    assert entry(r, "numbers")["details"] == ["in the note, not in the sources: 9%"]
+
+
+RATES = "| Bank | Rate |\n|---|---|\n| first | 7% |"
+
+
+@pytest.mark.parametrize("text, named", [
+    ("Banks pay a rate (slide 1). A rate of 7% is common (tutor).", False),
+    ("A rate of 7% is common (tutor).", False),
+    ("- a rate of 7%\n- another (tutor)", False),
+    (f"Take these rates (tutor):\n\n{RATES}", False),
+    (f"Banks pay a rate (slide 1). Take another one:\n\n{RATES}\n\nThey are high (tutor).", False),
+    (f"{RATES}\n\nThey are high (tutor).", False),
+    ("Take a rate of 7%:\n\n$$x$$\n\n(tutor)", False),
+    ("> [!WARNING]\n> Banks pay a rate (slide 1).\n>\n> A rate of 7% is common (tutor).", False),
+    ("<details><summary>Answer</summary>\n\nIt is 7%.\n\nSo it is (tutor).\n\n</details>", False),
+    (f"Banks pay a rate (slide 1):\n\n{RATES.replace('7%', '7% (tutor)')}", False),
+    ("> [!NOTE]\n> It is 7%.", False),
+    ("A rate of 7% is common (slide 1). Banks pay it (tutor).", True),
+    ("- a rate of 7% (slide 1)\n- another (tutor)", True),
+    ("A helper (tutor) said 7%.", True),
+    (f"Take these rates (slide 1):\n\n{RATES}\n\nThey are high (tutor).", True),
+    (f"Take these rates (tutor):\n\n{RATES}\n\n(slide 1)", True),
+    ("A rate of 7% is common.\n\nBanks pay it (tutor).", True),
+    ("> [!WARNING]\n> A rate of 7% is common (slide 1).\n>\n> Banks pay it (tutor).", True),
+    ("`(tutor)` stands after 7%. It is `7% (tutor)`.", True),
+])
+def test_what_the_mark_covers(tmp_path, text, named):
+    u = copy_fixture("ok", tmp_path)
+    append_to_note(u, f"\n\n{text}\n")
+    assert ("in the note, not in the sources: 7%" in entry(run_verify(u), "numbers")["details"]) is named
+
+
+def test_the_mark_covers_terms_and_answers_for_the_sources(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    add_segment(u, 170, 175, "it was 45% back then")
+    asked = "in the sources, not in the note: 45%"
+    append_to_note(u, "\n\nA Monte Carlo run gives another number (tutor).\n")
+    r = run_verify(u)
+    assert entry(r, "terms")["status"] == "PASS" and entry(r, "numbers")["details"] == [asked]
+    # What the mark covers still holds a number of the lecture; a NOTE box does not.
+    append_to_note(u, "\n\n> [!NOTE]\n> That is 45% (tutor).\n")
+    assert entry(run_verify(u), "numbers")["details"] == [asked]
+    append_to_note(u, "\n\nThat is less than 45% (tutor).\n")
+    assert entry(run_verify(u), "numbers")["details"] == []
 
 
 def test_terms_ignore_the_how_to_read_paragraph(tmp_path):
@@ -1168,7 +1233,7 @@ def test_pictures_stand_under_structure(tmp_path):
         f"picture_file: line {line}: the picture figures/growth.png is not in the unit folder; "
         "cut it with slides figure, or correct the path",
         f"picture_text: line {line}: the picture figures/growth.png has no caption; "
-        "put it on a line of its own and below it a line in italics with a citation",
+        "put it on a line of its own and below it a line in italics that ends with a citation or (tutor)",
     ]
 
 
@@ -1650,8 +1715,22 @@ def test_a_number_read_off_a_chart_is_not_called_invented(tmp_path, text, has_pi
     if has_picture:
         change_page(u, 2, has_picture=True)
     append_to_note(u, f"\n\n{text}\n")
+    r = run_verify(u)
     warns = {"name": "numbers", "status": "WARN", "details": ["in the note, not in the sources: 64%"]}
-    assert entry(run_verify(u), "numbers") == (warns if listed else ALL_NUMBERS_MEET)
+    assert entry(r, "numbers") == (warns if listed else ALL_NUMBERS_MEET)
+    # What is not called invented is named, to be compared with the picture.
+    assert r["measures"]["read_off_pictures"] == ([] if listed else ["64%"])
+    printed = format_measures(r["measures"])
+    assert printed.endswith("(<= 16)" if listed else "(<= 16); read off a picture, compare with it: 64%")
+
+
+def test_numbers_read_off_pictures_stand_in_note_order(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    change_page(u, 2, has_picture=True)
+    append_to_note(u, "\n\nOf the group 64% came, and 41% later (slide 2). Of the rest it is 23% (tutor).\n")
+    r = run_verify(u)
+    assert r["measures"]["read_off_pictures"] == ["64%", "41%"]
+    assert format_measures(r["measures"]).endswith("; read off a picture, compare with it: 64%, 41%")
 
 
 def test_a_formula_that_ends_in_a_row_break_is_a_formula(tmp_path):

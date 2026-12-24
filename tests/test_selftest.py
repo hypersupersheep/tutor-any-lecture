@@ -317,6 +317,7 @@ OLD_SAMPLE_WARNINGS = {
             "at most 1 for standard",
             "quotes_per_paragraph: 2 quotes in paragraph 'Many accounts pay monthly or even daily (9:35). With a quot…', "
             "at most 1 for standard",
+            "uncited_paragraphs: NOTE box 'Equation (2) at a quoted 12%: twice a year gives $1.06^2 - …' has no (tutor)",
         ],
     },
     "zh": {
@@ -327,6 +328,8 @@ OLD_SAMPLE_WARNINGS = {
             "at most 1 for standard",
             "quotes_per_paragraph: 2 quotes in paragraph '最后一个问题是银行多久付一次息，很多账户按月甚至按天付 (9:35)。银行报出的是名义年利率 (quoted rate…', "
             "at most 1 for standard",
+            "uncited_paragraphs: NOTE box '用公式 (2) 算名义年利率 12% 的几种付息频率：一年两次是 $1.06^2-1=12.36\\%$，一年四次是 $…' "
+            "has no (tutor)",
             "quote_ratio: quote characters / CJK characters = 0.69, at most 0.6 for standard",
         ],
     },

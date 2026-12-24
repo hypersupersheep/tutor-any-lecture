@@ -244,7 +244,7 @@ def test_a_link_out_of_the_unit_is_outside(tmp_path):
 
 NO_TEXT = "the picture {} has no description; say in the brackets what it shows"
 NO_CAPTION = ("the picture {} has no caption; put it on a line of its own and below it a line in italics "
-              "with a citation")
+              "that ends with a citation or (tutor)")
 A = "figures/a.png"
 CAPTION = "*It falls (slide 1).*"
 LINKED = "_It falls ([0:42](https://video.example.com/_watch_/?v=a_b&t=42s))._"
@@ -267,7 +267,8 @@ def test_descriptions_and_captions(tmp_path):
     for caption in (
         CAPTION, f"\n{CAPTION}", f"\n \n{CAPTION}", "*It **falls** (slide 1).*", "***It falls** (slide 1)*",
         f"  {CAPTION}  ", LINKED, "_The take_up rate (slide 1)_", "*Where $a*b$ and 2 * 3 meet (slide 1)*",
-        "*`f(x)` (slide 1)*",
+        "*`f(x)` (slide 1)*", "*Two lines part after year ten (tutor).*", "*两条线越分越开（助教）。*",
+        "*It falls (slide 1), redrawn (tutor)*",
     ):
         assert text(f"  ![A curve]({A})  \n{caption}\n") == [], caption
 
@@ -276,7 +277,7 @@ def test_descriptions_and_captions(tmp_path):
         "", "**It falls (slide 1).**", "__It falls (slide 1).__", "*It falls.*", "(see slide 1)",
         "It falls (slide 1).", "*a* b *c (slide 1)*", "**a** b **c (slide 1)**", "_a_ b _c (slide 1)_",
         "* It falls (slide 1)*", "*It falls (slide 1) *", "*It falls (slide 1)", "*It falls `(slide 1)`*",
-        "*(slides 1–2, 0:10–1:00)*", "*(slide 1), (0:10).*", f"{FENCE}\n{CAPTION}\n{FENCE}", f"Then:\n\n{CAPTION}",
+        "*(tutor)*", "*(slide 1) (tutor).*", "*It falls (slide 1) and then it stops.*", "*(slides 1–2, 0:10–1:00)*", "*(slide 1), (0:10).*", f"{FENCE}\n{CAPTION}\n{FENCE}", f"Then:\n\n{CAPTION}",
         f"<!-- tal:check -->\n{CAPTION}",
     ):
         assert text(f"![A curve]({A})\n{caption}\n") == missing, caption

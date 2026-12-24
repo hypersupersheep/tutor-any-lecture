@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from .checks import CheckResult
-from .citations import parse
+from .citations import GROUP_RE, parse
 from .textstats import (
     ANGLE_URL_RE,
     BRACKET_MATH_RE,
@@ -23,6 +23,7 @@ from .textstats import (
     HTML_COMMENT_RE,
     INLINE_CODE_RE,
     INLINE_MATH_RE,
+    MARK_RE,
     MD_LINK_URL_RE,
     PAREN_MATH_RE,
     _short,
@@ -214,17 +215,17 @@ def _is_italic(line: str) -> bool:
 
 
 def _is_caption(masked: str) -> bool:
-    """Whether a line is in italics from end to end and says something with a citation.
+    """Whether a line is in italics from end to end, says something and ends with a citation or the tutor's mark.
 
-    A line that holds nothing but its citation is the anchor line of a section.
+    A line that holds nothing but them is no caption.
     """
-    cited = parse(masked)
-    if not cited or not _is_italic(masked):
+    ends = [m.span() for m in GROUP_RE.finditer(masked) if parse(m.group())]
+    ends = sorted(ends + [m.span() for m in MARK_RE.finditer(masked)])
+    if not ends or not _is_italic(masked):
         return False
-    rest = masked
-    for c in cited:
-        rest = rest.replace(c.raw, "")
-    return any(ch.isalnum() or ch == _MASK for ch in rest)
+    pieces = [masked[a:b] for (_, a), (b, _) in zip([(0, 0), *ends], [*ends, (len(masked), 0)])]
+    says = [any(ch.isalnum() or ch == _MASK for ch in piece) for piece in pieces]
+    return any(says) and not says[-1]
 
 
 @dataclass(frozen=True)
@@ -460,7 +461,7 @@ def check_pictures(md: str, target: str, unit: Path) -> list[CheckResult]:
             texts.append(f"{shown} has no description; say in the brackets what it shows")
         if picture.line not in captioned:
             texts.append(f"{shown} has no caption; put it on a line of its own and below it a line in italics "
-                         "with a citation")
+                         "that ends with a citation or (tutor)")
     problems = [f"line {n}: {problem}" for n, problem in sorted(files, key=lambda file: file[0])]
     return [CheckResult("picture_file", "FAIL" if problems else "PASS", problems),
             CheckResult("picture_text", "WARN" if texts else "PASS", texts)]

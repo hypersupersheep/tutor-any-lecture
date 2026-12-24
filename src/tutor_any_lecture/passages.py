@@ -10,7 +10,7 @@ standard library only; ``notecheck`` and ``verify`` import this module.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 from .citations import GROUP_RE, Citation, parse
@@ -385,6 +385,11 @@ class CutNote:
                 return slides
         return []
 
+    def after_last_citation(self, blocks: Sequence[Block]) -> tuple[bool, bool, list[str]]:
+        """Of a passage or the inside of a box: whether it cites, whether it has a mark, and the texts after the
+        last of these, their formulas masked."""
+        return _Run(list(blocks), self.lines).after_last()
+
     # ---- what the tutor's mark covers
 
     def tutor_spans(self) -> dict[int, list[tuple[int, int]]]:
@@ -399,7 +404,7 @@ class CutNote:
                 wholes.append(passage)
         wholes += [*details.values(), *(list(b.inner) for b in self.blocks if b.kind == "box" and b.inner)]
         for whole in wholes:
-            for line, start, end in _marked_spans(whole, self.lines):
+            for line, start, end in _Run(whole, self.lines).marked_spans():
                 spans.setdefault(line, []).append((start, end))
         return spans
 
@@ -412,65 +417,77 @@ class CutNote:
         return lines
 
 
-def _marked_spans(blocks: list[Block], lines: list[str]) -> list[tuple[int, int, int]]:
-    """(line, start, end) of what the marks in ``blocks`` cover, a passage, a box or a <details>.
+class _Run:
+    """The lines of ``blocks`` as one text, formulas masked so that nothing in them is a citation or a mark."""
 
-    A mark covers everything back to the citation or the mark before it, or to the start, but no introduced block
-    that follows directly on a citation: of such a block a mark in it covers its own list item or table row. An
-    introduced block with neither is covered when the last of them before it is a mark.
-    """
-    # One text with the places where its lines begin; formulas masked, so that nothing in them is a citation.
-    numbers = [i for block in blocks for i in range(block.start, block.end)]
-    starts, size = [], 0
-    for i in numbers:
-        starts.append(size)
-        size += len(lines[i]) + 1
-    text = mask_math("\n".join(lines[i] for i in numbers))
-    bounds, k = [], 0
-    for block in blocks:
-        n = block.end - block.start
-        bounds.append((starts[k], starts[k + n] if k + n < len(starts) else size))
-        k += n
-    events = [(a, b, False) for a, b, _ in groups_in(text)] + [(m.start(), m.end(), True) for m in MARK_RE.finditer(text)]
-    events.sort()
+    def __init__(self, blocks: list[Block], lines: list[str]) -> None:
+        self.blocks, self.lines = blocks, lines
+        self.numbers = [i for block in blocks for i in range(block.start, block.end)]
+        self.starts: list[int] = []  # where each of the lines begins in the text
+        size = 0
+        for i in self.numbers:
+            self.starts.append(size)
+            size += len(lines[i]) + 1
+        self.text = mask_math("\n".join(lines[i] for i in self.numbers))
+        self.bounds: list[tuple[int, int]] = []  # of each block
+        k = 0
+        for block in blocks:
+            n = block.end - block.start
+            self.bounds.append((self.starts[k], self.starts[k + n] if k + n < len(self.starts) else size))
+            k += n
+        # Each citation and each mark: (start, end, whether it is a mark).
+        self.events = sorted([(a, b, False) for a, b, _ in groups_in(self.text)]
+                             + [(m.start(), m.end(), True) for m in MARK_RE.finditer(self.text)])
 
-    covered: list[tuple[int, int]] = []
-    before, was_mark = 0, True  # the end of the event before, and whether nothing cited stands there
-    for start, end, is_mark in events:
-        if is_mark:
-            covered += _back_from(start, end, before, not was_mark, blocks, bounds, text, lines, numbers, starts)
-        before, was_mark = end, is_mark
-    for k, (block, (a, b)) in enumerate(zip(blocks, bounds)):
-        if block.kind == "text" or any(a <= start < b for start, _, _ in events):
-            continue
-        has_its_citation = k + 1 < len(blocks) and blocks[k + 1].kind == "text" and _only_cites(text[slice(*bounds[k + 1])])
-        earlier = [is_mark for _, end, is_mark in events if end <= a]
-        if earlier and earlier[-1] and not has_its_citation:
-            covered.append((a, b))
-    return [(i, max(a - s, 0), min(b - s, len(lines[i])))
-            for a, b in covered for i, s in zip(numbers, starts) if a < s + len(lines[i]) and b > s]
+    def marked_spans(self) -> list[tuple[int, int, int]]:
+        """(line, start, end) of what the marks cover.
 
+        A mark covers everything back to the citation or the mark before it, or to the start, but no introduced
+        block that follows directly on a citation: of such a block a mark in it covers its own list item or table
+        row. An introduced block with neither is covered when the last of them before it is a mark.
+        """
+        covered: list[tuple[int, int]] = []
+        before, is_cited = 0, False
+        for start, end, is_mark in self.events:
+            if is_mark:
+                covered += self._back_from(start, end, before, is_cited)
+            before, is_cited = end, not is_mark
+        for k, (block, (a, b)) in enumerate(zip(self.blocks, self.bounds)):
+            if block.kind == "text" or any(a <= start < b for start, _, _ in self.events):
+                continue
+            earlier = [is_mark for _, end, is_mark in self.events if end <= a]
+            if earlier and earlier[-1] and not self._is_citation(k + 1):
+                covered.append((a, b))
+        return [(i, max(a - s, 0), min(b - s, len(self.lines[i])))
+                for a, b in covered for i, s in zip(self.numbers, self.starts) if a < s + len(self.lines[i]) and b > s]
 
-def _back_from(start: int, end: int, before: int, is_cited: bool, blocks, bounds, text, lines, numbers, starts
-               ) -> list[tuple[int, int]]:
-    """What the mark at ``start`` covers, back to ``before``, where a citation ends when ``is_cited``."""
-    spans = []
-    is_direct = is_cited
-    for block, (a, b) in zip(blocks, bounds):
-        low, high = max(a, before), min(b, end)
-        if low >= high:
-            continue
-        if block.kind == "text" or (is_direct and a < before):
-            # A text, or the rest of the block that the citation itself stands in.
-            spans.append((low, high))
-            is_direct = is_direct and not WORD_CHARACTER_RE.search(text[low:min(b, start)])
-        elif not is_direct:
-            spans.append((low, high))
-        elif start < b:
-            own = [s for i, s in zip(numbers, starts)
-                   if low <= s <= start and (block.kind != "list" or LIST_ITEM_RE.match(lines[i]))]
-            spans.append((own[-1] if own else low, high))
-    return spans
+    def _is_citation(self, k: int) -> bool:
+        """Whether block ``k`` is the citation below an introduced block."""
+        return k < len(self.blocks) and self.blocks[k].kind == "text" and _only_cites(self.text[slice(*self.bounds[k])])
+
+    def _back_from(self, start: int, end: int, before: int, is_cited: bool) -> list[tuple[int, int]]:
+        """What the mark at ``start`` covers, back to ``before``, where a citation ends when ``is_cited``."""
+        spans = []
+        is_direct = is_cited  # nothing but the citation stands before the next block
+        for block, (a, b) in zip(self.blocks, self.bounds):
+            low, high = max(a, before), min(b, end)
+            if low >= high:
+                continue
+            if block.kind == "text" or not is_direct:
+                spans.append((low, high))
+                is_direct = is_direct and not WORD_CHARACTER_RE.search(self.text[low : min(b, start)])
+            elif start < b:
+                own = [s for i, s in zip(self.numbers, self.starts)
+                       if low <= s <= start and (block.kind != "list" or LIST_ITEM_RE.match(self.lines[i]))]
+                spans.append((own[-1] if own else low, high))
+        return spans
+
+    def after_last(self) -> tuple[bool, bool, list[str]]:
+        """Whether a citation stands in the text, whether a mark does, and what the paragraphs say after the last one."""
+        last = self.events[-1][1] if self.events else 0
+        rest = [self.text[max(a, last) : b] for block, (a, b) in zip(self.blocks, self.bounds)
+                if block.kind == "text" and b > last]
+        return any(not is_mark for _, _, is_mark in self.events), any(is_mark for _, _, is_mark in self.events), rest
 
 
 def _comment_out(m: re.Match) -> str:

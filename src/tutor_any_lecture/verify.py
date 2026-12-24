@@ -43,12 +43,14 @@ from .notecheck import (
     cited_places,
     cited_quote_contexts,
     cited_quotes,
+    cut_note,
     marker_section_lines,
     marker_sections,
     measure_note,
     strip_marker_sections,
 )
 from .notepictures import check_pictures, find_pictures, without_picture_blocks
+from .passages import CutNote
 from .plan import Plan, load_plan, read_json, read_text
 from .slides import PHOTO_COPY_RE, Page, load_pages, max_label, page_ranges, page_words
 from .source import SourceInfo
@@ -206,21 +208,6 @@ ORDINAL_PREFIX = "第"
 # ---------------------------------------------------------------- text views
 
 
-def _without_note_callouts(text: str) -> str:
-    """``text`` without its NOTE callouts (tutor additions), each from its tag line to the last '>' line."""
-    lines = text.split("\n")
-    kept: list[str] = []
-    i = 0
-    while i < len(lines):
-        if NOTE_CALLOUT_RE.match(lines[i]):
-            while i < len(lines) and lines[i].lstrip().startswith(">"):
-                i += 1
-            continue
-        kept.append(lines[i])
-        i += 1
-    return "\n".join(kept)
-
-
 def _without_math(text: str, put) -> str:
     """``text`` with ``put`` (a text, or a function of the match) for each formula: $$…$$, \\[…\\],
     \\(…\\), then inline $…$ by the pandoc rule."""
@@ -235,15 +222,14 @@ def _lecture_prose(md: str) -> str:
     return strip_marker_sections(strip_code(without_picture_blocks(md)))
 
 
-def _code_and_math_free(md: str) -> tuple[str, str]:
-    """(code_free, note_text): the note without code; then the lecture prose without math.
+def _own_words(note: CutNote, lines: list[str]) -> str:
+    """The note's own prose, which the terms and numbers checks read: without NOTE boxes and formulas.
 
-    Code goes as in check_note: fenced blocks whole, inline spans deleted. note_text, which
-    the terms and numbers checks read, also leaves out the four marker sections, the NOTE
-    callouts and the pictures that stand alone, with their captions. Math goes as units()
-    excludes it: $$…$$, \\[…\\], \\(…\\), then inline $…$ by the pandoc rule.
+    ``lines`` are those of ``note``, whole or without what the tutor's mark covers.
     """
-    return strip_code(md), _without_math(_without_note_callouts(_lecture_prose(md)), " ")
+    boxes = {i for b in note.blocks if b.kind == "box" and NOTE_CALLOUT_RE.match(note.lines[b.start])
+             for i in range(b.start, b.end)}
+    return _without_math("\n".join(lines[i] for i in note.prose_lines() if i not in boxes), " ")
 
 
 def _link_text(m: re.Match) -> str:
@@ -953,17 +939,6 @@ def _terms(text: str) -> list[str]:
     return _dedupe([term for _, term in sorted(found)])
 
 
-def _without_reader_guide(text: str) -> str:
-    """``text`` without the lines between its H1 and its first H2: the table of contents and
-    the paragraph that tells the reader how to read the note. Headings stay; a note with no
-    H2 is left whole."""
-    lines = text.split("\n")
-    first_h2 = next((i for i, line in enumerate(lines) if line.startswith("## ")), None)
-    if first_h2 is None:
-        return text
-    return "\n".join([line for line in lines[:first_h2] if line.startswith("# ")] + lines[first_h2:])
-
-
 # The callout type names (NOTE, WARNING, …) are the note's own vocabulary, not lecture terms.
 _CALLOUT_NAMES = {name.casefold() for name in CALLOUT_TYPES}
 
@@ -971,7 +946,7 @@ _CALLOUT_NAMES = {name.casefold() for name in CALLOUT_TYPES}
 def _check_terms(note_text: str, sources: str, lang: str) -> dict:
     """WARN: capitalised terms of the prose that are in no source; not applied where
     capitals do not mark terms (German, Luxembourgish) or the prose is ``unsegmented``."""
-    text = _terms_text(_without_reader_guide(note_text))
+    text = _terms_text(note_text)
     if _primary_subtag(lang) in NOUN_CAPITAL_LANGS or unsegmented(text):
         return _entry("terms", "WARN", [NOT_APPLIED])
     haystack = _normalise(sources)
@@ -1045,24 +1020,28 @@ def _read_off_pictures(md: str, pages: list[Page]) -> set[NumberKey]:
     return beside_picture - elsewhere
 
 
-def _check_numbers(note_text: str, md: str, transcript_text: str, pages: list[Page]) -> dict:
+def _check_numbers(note: CutNote, md: str, transcript_text: str, pages: list[Page]) -> tuple[dict, list[str]]:
     """WARN: numbers with a unit or a currency sign on one side only, compared by key and
     shown as written.
 
     A number that stands only on slides with a picture is mostly the mark of an axis: the note
-    is not asked for it. Nor is a number called missing that the note reads off such a picture.
+    is not asked for it. Nor is a number called missing that the note reads off such a picture:
+    those are returned beside the entry, in note order. What the tutor's mark covers is not
+    looked for in the sources, but a number of the lecture may stand there.
     """
     def words_of(some: list[Page]) -> str:
         return "\n".join([transcript_text] + [page_words(page) for page in some])
 
-    in_note, in_sources = _numbers(note_text), _numbers(words_of(pages))
+    in_note, in_sources = _numbers(_own_words(note, note.lines)), _numbers(words_of(pages))
+    from_the_lecture = _numbers(_own_words(note, note.without_tutor_words()))
     asked_for = _numbers(words_of([page for page in pages if not page.has_picture]))
     off_pictures = _read_off_pictures(md, pages)
     details = [f"in the sources, not in the note: {shown}" for key, shown in in_sources.items()
                if key in asked_for and key not in in_note]
-    details += [f"in the note, not in the sources: {shown}" for key, shown in in_note.items()
-                if key not in in_sources and key not in off_pictures]
-    return _entry("numbers", "WARN" if details else "PASS", details)
+    unknown = {key: shown for key, shown in from_the_lecture.items() if key not in in_sources}
+    details += [f"in the note, not in the sources: {shown}" for key, shown in unknown.items() if key not in off_pictures]
+    read_off = [shown for key, shown in unknown.items() if key in off_pictures]
+    return _entry("numbers", "WARN" if details else "PASS", details), read_off
 
 
 def _check_items(p: UnitPaths, plan, md: str, lang: str) -> dict:
@@ -1228,6 +1207,8 @@ def format_measures(m: dict) -> str:
     parts.append(f"H2 {h2['count']}" + (f" (<= {h2['max']})" if h2["max"] is not None else ""))
     if m.get("minutes_basis") == "transcript":  # measure_note does not know where the minutes come from
         parts.append(f"lecture {m['minutes']} min, read off the transcript")
+    if m.get("read_off_pictures"):  # nor what stands on the pictures
+        parts.append(f"read off a picture, compare with it: {', '.join(m['read_off_pictures'])}")
     return "measures: " + "; ".join(parts)
 
 
@@ -1245,16 +1226,17 @@ def run_verify(unit: Path) -> dict:
     source, transcript, pages, duration = facts.source, facts.transcript, facts.pages, facts.duration
     minutes = duration / 60 if duration is not None else None
     lang = plan.note_language
-    code_free, note_text = _code_and_math_free(md)
-    cits = parse(code_free)
+    note = cut_note(md)
+    cits = parse(strip_code(md))
     transcript_text = transcript.text() if transcript is not None else ""
     sources = "\n".join([transcript_text] + [page_words(pg) for pg in pages])
 
+    numbers, read_off_pictures = _check_numbers(note, md, transcript_text, pages)
     checks = [
         _check_citations(cits, pages, duration, transcript, facts.slides_only, md, source, lang),
         _check_coverage(cits, pages, md, plan.output_target, transcript),
-        _check_terms(note_text, sources, lang),
-        _check_numbers(note_text, md, transcript_text, pages),
+        _check_terms(_own_words(note, note.without_tutor_words()), sources, lang),
+        numbers,
         _fold(
             "structure",
             check_note(
@@ -1283,7 +1265,8 @@ def run_verify(unit: Path) -> dict:
         "overall": overall,
         "warnings": sum(1 for c in checks if c["status"] == "WARN"),
         # What structure measured, recorded whether it passed or not.
-        "measures": {"minutes": minutes_shown, "minutes_basis": basis, **measured},
+        "measures": {"minutes": minutes_shown, "minutes_basis": basis, **measured,
+                     "read_off_pictures": read_off_pictures},
         "report": REPORT_PASS if overall == "PASS" else REPORT_FAIL,
     }
     p.verify.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")

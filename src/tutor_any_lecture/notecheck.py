@@ -64,6 +64,8 @@ THRESHOLDS = {
     "long_paragraph": {"cjk": 300, "words": 180},
     # More quotations in a paragraph FAIL; more than one WARN, unless quote_density is dense.
     "quotes_per_paragraph": 3,
+    # This much text without a citation or the tutor's mark after it is named.
+    "uncited_text": {"cjk": 25, "words": 15},
     "quote_min_chars": 15,
     # A quoted span that holds a CJK character is a quote from this many characters.
     "quote_min_cjk_chars": 6,
@@ -490,6 +492,75 @@ def _cited(md: str) -> list[tuple[str, list[Citation], tuple[str, str] | None]]:
         (restore(q), cits, None if context is None else (restore(context[0]), restore(context[1])))
         for q, cits, context in out
     ]
+
+
+_CLOSERS = r"""[*_"'”’»」』）)\]]*"""
+SENTENCE_END_RE = re.compile(rf"[。！？]+{_CLOSERS}|[.!?]+{_CLOSERS}(?=\s|$|{CJK_RE.pattern})")
+QUESTION_END_RE = re.compile(rf"[?？]{_CLOSERS}$")
+
+
+def _without_questions(text: str) -> str:
+    """``text`` without its sentences that end in a question mark."""
+    kept, at = [], 0
+    for end in [*(m.end() for m in SENTENCE_END_RE.finditer(text)), len(text)]:
+        if not QUESTION_END_RE.search(text[at:end]):
+            kept.append(text[at:end])
+        at = end
+    return "".join(kept)
+
+
+def _uncited_paragraphs(note: CutNote, lang: str) -> list[str]:
+    """The passages and boxes of the body that neither cite nor carry the tutor's mark, or go on for long after it."""
+    cjk = is_cjk_language(lang)
+    limit = THRESHOLDS["uncited_text"]["cjk" if cjk else "words"]
+
+    def problem(name: str, blocks, is_box: bool) -> str | None:
+        cites, is_marked, rest = note.after_last_citation(blocks)
+        if name.startswith("NOTE ") and not is_marked:
+            return "has no (tutor)"
+        n = sum(_length(_without_questions(text), lang) for text in rest)
+        if not cites and not is_marked:
+            return "has neither a citation nor (tutor)" if is_box or n >= limit else None
+        unit = "CJK characters" if cjk else "words"
+        return f"goes on for {n} {unit} after its last citation" if n >= limit else None
+
+    found: list[tuple[int, str]] = []
+    for passage in note.passages:
+        text = next((b for b in passage if b.kind == "text"), None)
+        if text is None or passage[0].start < note.body or passage[0].details:
+            continue
+        if message := problem("paragraph", passage, is_box=False):
+            found.append((text.start, f"paragraph '{_short(note.written(text.start, text.end))}' {message}"))
+    for box in note.blocks:
+        if box.kind != "box" or box.start < note.body or box.details:
+            continue
+        kind = CALLOUT_TAG_RE.search(note.raw[box.start])
+        name = f"{kind.group(1).upper()} box" if kind else "box"
+        if message := problem(name, box.inner, is_box=True):
+            found.append((box.start, f"{name} '{_short(note.written(box.start, box.end))}' {message}"))
+    return [message for _, message in sorted(found)]
+
+
+# "equation (3)" and its like. 式 after one of the characters in brackets is another word: 形式, 方式, 模式 and so on.
+EQUATION_RE = re.compile(
+    r"(?:(?<![^\W_])(?ai:equations?|eqs?\.|formulas?|formulae)|公式|等式|方程|(?<![形方模格样款版正])式)"
+    r"\s*[(（]([0-9]{1,3})[)）]")
+
+
+def _equation_numbers(note: CutNote) -> list[str]:
+    """The numbers of formulas that the note names and no ``\\tag`` gives, each once.
+
+    Quotations and blockquotes are the lecture's words, and so is the errata section.
+    """
+    left_out = {i for name, a, b in _sections(note.raw) if name == "errata" for i in range(a, b)}
+    for a, b in _blockquotes(note.lines):
+        if not CALLOUT_START_RE.match(note.lines[a]):
+            left_out |= set(range(a, b))
+    text = "\n".join("" if i in left_out else line for i, line in enumerate(note.lines))
+    own = "\n".join(INLINE_QUOTE_RE.sub(" ", line) for line in mask_math(text).split("\n"))
+    named = dict.fromkeys(str(int(n)) for n in EQUATION_RE.findall(own))
+    tags = {n.strip() for n in re.findall(r"\\tag\*?\{([^{}]*)\}", "\n".join(note.lines))}
+    return [f"equation ({n}) has no \\tag{{{n}}}" for n in named if n not in tags]
 
 
 def _nonspace(s: str) -> int:
@@ -924,6 +995,10 @@ def check_note(
             long_paras.append(f"paragraph '{_short(note.written(place.start, place.end))}' has {n} {unit_name}")
     results.append(_result("long_paragraph", "WARN", long_paras) if words_apply else _not_applied("long_paragraph"))
 
+    uncited = _uncited_paragraphs(note, lang)
+    results.append(_result("uncited_paragraphs", "WARN", uncited) if words_apply
+                   else _skipped("uncited_paragraphs", NOT_APPLIED))
+
     # The head has its own bold: "In short." and its like.
     first_h2 = next((i for i, line in enumerate(p_lines) if line.startswith("## ")), 0)
     bold = len(BOLD_RE.findall("\n".join(p_lines[first_h2:])))
@@ -951,6 +1026,7 @@ def check_note(
         )
     )
     results.append(_result("math_form", "WARN", _math_form_problems(outside_code)))
+    results.append(_result("equation_number", "WARN", _equation_numbers(note)))
 
     if _is_cross(lang, lecture_lang):
         top = THRESHOLDS["cross_language_quote_ratio"][quote_density]
