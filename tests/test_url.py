@@ -1290,18 +1290,24 @@ PASSWORD_ADVICE = (
     "to provide account credentials"
 )
 
+PASSCODE_REASON = (
+    "it asks for a passcode, and tutor-any-lecture never takes one: open it in the browser and provide the file, "
+    "or a transcript file"
+)
+
 
 @pytest.mark.parametrize("error, kept", [
     (COOKIE_ADVICE, "[youtube] abc: Sign in to confirm you’re not a bot."),
     (PASSWORD_ADVICE, "This video is only available for registered users."),
     ("Fresh cookies are needed", "DownloadError"),
-], ids=["cookies", "password", "nothing-else"])
+    ("[zoom] abc: This video is protected by a passcode, use the --video-password option", PASSCODE_REASON),
+], ids=["cookies", "password", "nothing-else", "passcode"])
 def test_no_error_text_advises_cookies(tmp_cfg, monkeypatch, fake_asr, tmp_path, capsys, error, kept):
     def said(code, *flags):
         assert main(["acquire", "url", "--url", "https://y/x", *flags]) == code
         captured = capsys.readouterr()
         assert captured.err == ""
-        for word in ("cookies", "--username", "--password", "--netrc"):
+        for word in ("cookies", "--username", "--password", "--netrc", "--video-password"):
             assert word not in captured.out, word
         return json.loads(captured.out)["message"]
 

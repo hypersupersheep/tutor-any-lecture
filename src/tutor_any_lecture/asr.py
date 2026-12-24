@@ -110,7 +110,9 @@ def _faster_backend(
     whisper = WhisperModel(model, device=device, compute_type=compute_type)
     options = dict(kwargs)
     options["initial_prompt"] = options.get("initial_prompt") or None
-    generator, info = whisper.transcribe(audio, **options)
+    # Samples, never a path: given a path, faster_whisper decodes the file with PyAV, whose
+    # newer versions no longer take the arguments it passes.
+    generator, info = whisper.transcribe(_load_audio_array(Path(audio)), **options)
     segments = []
     for s in generator:  # the generator does the work; consume it here, inside the child
         text = (s.text or "").strip()
@@ -292,19 +294,28 @@ def _model_server() -> str:
     return os.environ.get("HF_ENDPOINT", "").strip().rstrip("/") or _MODEL_SERVER
 
 
-def _prepare_model_library() -> None:
-    """Set huggingface_hub's telemetry, messages and server up, before anything imports it.
+# The variables in which a SOCKS proxy may stand; the library's HTTP client reads them.
+_PROXY_VARIABLES = ("ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy")
 
-    The library reads these variables once, at its import, and ctranslate2 and faster_whisper
+
+def _prepare_model_library() -> None:
+    """Set huggingface_hub's telemetry, messages, server and proxy up, before anything imports it.
+
+    The library reads its own variables once, at its import, and ctranslate2 and faster_whisper
     import it too. Its warnings are turned off because one of them asks for an HF_TOKEN, and
     this tool never asks for credentials; the progress bar stays. It takes HF_ENDPOINT as it
     stands: spaces or an empty value would send it to another address than the one
-    ``_model_server`` names.
+    ``_model_server`` names. GNOME writes a SOCKS5 proxy as socks://, a scheme that its HTTP
+    client does not know. All of this changes this process and its child only.
     """
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
     os.environ.setdefault("HF_HUB_VERBOSITY", "error")
     if "HF_ENDPOINT" in os.environ:
         os.environ["HF_ENDPOINT"] = _model_server()
+    for name in _PROXY_VARIABLES:
+        value = os.environ.get(name, "")
+        if value.startswith("socks://"):
+            os.environ[name] = "socks5://" + value.removeprefix("socks://")
 
 
 def _is_unknown_model(error: BaseException) -> bool:

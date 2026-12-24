@@ -21,6 +21,9 @@ dependencies = [
 asr = [
   "mlx-whisper>=0.4; sys_platform == 'darwin' and platform_machine == 'arm64'",
   "faster-whisper>=1.1; sys_platform != 'darwin' or platform_machine != 'arm64'",
+  # The speech model's download goes through a SOCKS proxy only with this package. Proxy programs
+  # set all_proxy=socks5://127.0.0.1:7890 in the terminal, and without it the download fails at once.
+  "socksio>=1.0",
 ]
 dev = ["pytest>=8"]
 

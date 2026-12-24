@@ -1042,6 +1042,7 @@ def test_documents_say_where_the_speech_model_comes_from():
         "\n\n   The model comes from https://huggingface.co, which cannot be reached from mainland China.",
         "use it, or another, only when they agree",
         '`export HF_ENDPOINT=https://hf-mirror.com`, in PowerShell `$env:HF_ENDPOINT = "https://hf-mirror.com"`.',
+        "a proxy set in the terminal (`https_proxy`, `all_proxy`, SOCKS5 too) is used as well",
     ):
         assert part in step, part
     exit_3 = next(line for line in local_doc.splitlines() if line.startswith("   - exit 3, one line on stderr"))

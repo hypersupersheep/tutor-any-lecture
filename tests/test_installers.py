@@ -1079,6 +1079,15 @@ def test_sdist_includes_only_public_files():
     ]
 
 
+def test_the_asr_extra_brings_socks_support_on_every_system():
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    extra = re.search(r"^asr\s*=\s*\[\n(.*?)^\]", text, re.M | re.S)
+    assert extra, "no extra asr"
+    entries = re.findall(r'^\s*"([^"]*)"', extra.group(1), re.M)
+    # The whole entry: a marker after it would leave a system out.
+    assert [e for e in entries if e.startswith("socksio")] == ["socksio>=1.0"]
+
+
 def ci_steps():
     import yaml
 

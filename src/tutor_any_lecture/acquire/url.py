@@ -119,6 +119,12 @@ def is_capture_platform(url: str, info: dict) -> bool:
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # yt-dlp's advice to hand over cookies or a login, which this tool never takes.
 _LOGIN_ADVICE = re.compile(r"--username|--netrc|\bcookies\b", re.IGNORECASE)
+# yt-dlp names this option when a video asks for a passcode or a password of its own.
+_PASSCODE_OPTION = "--video-password"
+_PASSCODE_REASON = (
+    "it asks for a passcode, and tutor-any-lecture never takes one: open it in the browser and provide the file, "
+    "or a transcript file"
+)
 
 
 class NeedsUserFile(Exception):
@@ -257,9 +263,12 @@ def _reason(error: Exception) -> str:
     """yt-dlp's message on one line, without colour codes or a leading "ERROR: ".
 
     It ends before the first sentence that advises cookies or a password; the error's class
-    name when nothing is left.
+    name when nothing is left. A video with a passcode gets a sentence of our own: yt-dlp's
+    advises, in the same sentence, to hand the passcode over.
     """
     text = " ".join(_ANSI.sub("", str(error)).split()).removeprefix("ERROR: ")
+    if _PASSCODE_OPTION in text:
+        return _PASSCODE_REASON
     kept = itertools.takewhile(lambda s: not _LOGIN_ADVICE.search(s), re.split(r"(?<=\.) ", text))
     return " ".join(kept) or type(error).__name__
 

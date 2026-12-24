@@ -198,6 +198,35 @@ def test_load_audio_array_float32_16k(tmp_path):
     assert 0.0 < float(np.abs(arr).max()) <= 1.0
 
 
+@pytest.mark.parametrize("backend", ["mlx", "faster"])
+def test_a_backend_gives_its_library_samples_and_never_a_path(monkeypatch, backend):
+    samples, decoded, handed = object(), [], []
+
+    def load(path):
+        decoded.append(path)
+        return samples
+
+    class WhisperModel:
+        def __init__(self, model, **options):
+            pass
+
+        def transcribe(self, audio, **options):
+            handed.append(audio)
+            return iter([types.SimpleNamespace(start=0, end=1, text=" x ", words=None)]), types.SimpleNamespace(language="en")
+
+    def mlx_transcribe(audio, **options):
+        handed.append(audio)
+        return {"segments": [{"start": 0, "end": 1, "text": " x "}], "language": "en"}
+
+    monkeypatch.setattr(asr, "_load_audio_array", load)
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=WhisperModel))
+    monkeypatch.setitem(sys.modules, "mlx_whisper", types.SimpleNamespace(transcribe=mlx_transcribe))
+    result = asr.BACKENDS[backend]("课程 资料/a.wav", "m", language=None, initial_prompt="")
+    assert len(handed) == 1 and handed[0] is samples
+    assert decoded == [Path("课程 资料/a.wav")]
+    assert result == Transcript([Segment(0.0, 1.0, "x")], "en")
+
+
 def test_extract_audio_failure_is_acquire_error(monkeypatch, tmp_path):
     fake_failing_ffmpeg(monkeypatch)
     with pytest.raises(AcquireError) as exc:
@@ -643,6 +672,28 @@ def test_the_library_does_not_ask_for_a_token(monkeypatch, tmp_path, given, seen
     # The lookup alone, as doctor makes it: the library is set up before it is imported there too.
     assert asr.model_cached("mlx", TURBO) is False
     assert sys.modules["huggingface_hub"].at_import == (seen, "1", "https://mirror.example")
+
+
+PROXY_NAMES = ("ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy")
+
+
+@pytest.mark.parametrize("name", PROXY_NAMES)
+def test_a_socks_proxy_as_gnome_writes_it(monkeypatch, name):
+    # Set, then deleted: afterwards monkeypatch takes away what the code under test left.
+    for other in PROXY_NAMES:
+        monkeypatch.setenv(other, "x")
+        monkeypatch.delenv(other)
+    for given, used in [
+        ("socks://127.0.0.1:7890/", "socks5://127.0.0.1:7890/"),
+        ("socks5://127.0.0.1:7890", "socks5://127.0.0.1:7890"),
+        ("http://127.0.0.1:7890", "http://127.0.0.1:7890"),
+    ]:
+        monkeypatch.setenv(name, given)
+        asr._prepare_model_library()
+        assert os.environ[name] == used
+    # Windows does not tell upper from lower case in these names.
+    others = [n for n in PROXY_NAMES if n != name and not (sys.platform == "win32" and n.upper() == name.upper())]
+    assert others and not [n for n in others if n in os.environ]
 
 
 def test_fetch_model_has_nothing_to_do(monkeypatch, tmp_path, capsys):

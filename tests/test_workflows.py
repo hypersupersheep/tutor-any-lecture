@@ -157,6 +157,26 @@ def test_weekly_runs_on_a_schedule_and_by_hand():
     assert "workflow_dispatch" in on
 
 
+def test_weekly_runs_when_speech_recognition_changes():
+    push = workflow("weekly.yml")[True]["push"]
+    assert set(push) == {"branches", "paths"}
+    assert push["branches"] == ["main", "v2"]
+    assert push["paths"] == [
+        ".github/workflows/weekly.yml",
+        "tools/synthetic_lecture.py",
+        "install.sh",
+        "install.ps1",
+        "skills/tutor-any-lecture/scripts/**",
+        "pyproject.toml",
+        "src/tutor_any_lecture/asr.py",
+        "src/tutor_any_lecture/ffmpeg.py",
+    ]
+    # A path that a rename left behind would never match again.
+    for path in push["paths"]:
+        folder = path.removesuffix("/**")
+        assert (ROOT / folder).is_dir() if folder != path else (ROOT / path).is_file(), path
+
+
 def test_weekly_asr_matrix_lets_only_macos_fail():
     asr = job("weekly.yml", "asr")
     assert_three_systems(asr)
