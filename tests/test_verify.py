@@ -90,7 +90,51 @@ def test_unknown_duration_degrades(tmp_path):
     drop_duration(u)
     r = run_verify(u)
     assert r["overall"] == "PASS"
-    assert next(c for c in r["checks"] if c["name"] == "citations")["status"] == "WARN"
+    assert entry(r, "citations") == {"name": "citations", "status": "PASS", "details": []}
+    assert entry(r, "structure") == {"name": "structure", "status": "WARN", "details": [
+        "duration: the lecture's length was read off the end of the transcript (2:58); "
+        "the per-minute values are close, not exact"]}
+
+
+def empty_transcript(u):
+    """Local helper: a transcript.json without a segment."""
+    path = UnitPaths(u).transcript
+    _write_json(path, {**_read_json(path), "segments": []})
+
+
+def test_times_are_checked_against_the_end_of_the_transcript(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    drop_duration(u)
+    append_to_note(u, "\n\nThe lecture ends there (3:00).\n")
+    assert entry(run_verify(u), "citations")["status"] == "PASS"
+    append_to_note(u, "\n\nThe lecture went on (15:00).\n")
+    assert entry(run_verify(u), "citations") == {
+        "name": "citations", "status": "FAIL", "details": ["15:00 > duration 2:58"]}
+
+
+def test_the_greatest_end_is_the_length_and_loses_no_second(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    drop_duration(u)
+    # 492 / 60 * 60 is just below 492; the last segment of the file is not the one that ends last.
+    assert int(492 / 60 * 60) == 491
+    add_segment(u, 480, 492, "That is the end of the lecture.")
+    add_segment(u, 470, 480, "One more word.")
+    paths = [UnitPaths(u).plan, UnitPaths(u).source]
+    before = [path.read_bytes() for path in paths]
+    r = run_verify(u)
+    assert any("(8:12)" in d for d in entry(r, "structure")["details"] if d.startswith("duration: "))
+    assert [path.read_bytes() for path in paths] == before
+
+
+def test_no_length_at_all(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    drop_duration(u)
+    empty_transcript(u)
+    r = run_verify(u)
+    assert "duration unknown: time citations not range-checked" in entry(r, "citations")["details"]
+    assert "duration: duration unknown: per-minute checks skipped" in entry(r, "structure")["details"]
+    add_segment(u, 0, 0, "A stamp without a length.")
+    assert "duration: duration unknown: per-minute checks skipped" in entry(run_verify(u), "structure")["details"]
 
 
 def test_slides_only_unit_passes(tmp_path):
@@ -579,7 +623,7 @@ def test_cli_verify_broken_sources_files_are_one_line(tmp_path, capsys, name, br
 # ---- what the gate measured; the reader's guide (Task 29, L7, L9) ---------------
 
 
-MEASURE_KEYS = {"minutes", "length", "time_citations", "quotes", "quote_share", "quote_ratio", "h2"}
+MEASURE_KEYS = {"minutes", "minutes_basis", "length", "time_citations", "quotes", "quote_share", "quote_ratio", "h2"}
 
 
 def test_measures_are_reported_on_pass(tmp_path, capsys):
@@ -588,7 +632,7 @@ def test_measures_are_reported_on_pass(tmp_path, capsys):
     assert r["overall"] == "PASS"
     m = r["measures"]
     assert set(m) == MEASURE_KEYS
-    assert m["minutes"] == 3.0
+    assert m["minutes"] == 3.0 and m["minutes_basis"] == "lecture"
     assert m["length"]["unit"] == "words" and m["length"]["window"] == [26, 133.33]
     assert m["length"]["per_min"] == round(m["length"]["total"] / 3, 2)
     assert m["time_citations"] == {"per_min": 1.0, "min": 0.67}
@@ -614,8 +658,29 @@ def test_measures_are_reported_on_fail_and_without_duration(tmp_path):
     u = copy_fixture("ok", tmp_path / "unknown")
     drop_duration(u)
     m = run_verify(u)["measures"]
-    assert m["minutes"] is None and m["length"]["per_min"] is None and m["length"]["window"] is None
+    assert m["minutes"] == 2.97 and m["minutes_basis"] == "transcript"
+    assert m["length"]["window"] == [26, 134.83]
+    assert m["time_citations"]["per_min"] == 1.01 and m["h2"] == {"count": 3, "max": 16}
+    assert format_measures(m).endswith("; lecture 2.97 min, read off the transcript")
+    empty_transcript(u)
+    m = run_verify(u)["measures"]
+    assert m["minutes"] is None and m["minutes_basis"] is None
+    assert m["length"]["per_min"] is None and m["length"]["window"] is None
     assert m["time_citations"]["per_min"] is None and m["h2"] == {"count": 3, "max": None}
+    assert "read off the transcript" not in format_measures(m)
+
+
+def test_a_panopto_length_was_read_off_the_transcript(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    paths = UnitPaths(u)
+    _write_json(paths.source, {**_read_json(paths.source), "health": {"length_basis": "transcript"}})
+    r = run_verify(u)
+    assert r["measures"]["minutes_basis"] == "transcript"
+    assert not [d for d in entry(r, "structure")["details"] if d.startswith("duration:")]
+    assert format_measures(r["measures"]).endswith("; lecture 3.0 min, read off the transcript")
+    _write_json(paths.plan, {**_read_json(paths.plan), "duration_s": 200})
+    m = run_verify(u)["measures"]
+    assert m["minutes_basis"] == "lecture" and "read off" not in format_measures(m)
 
 
 def test_terms_ignore_the_how_to_read_paragraph(tmp_path):

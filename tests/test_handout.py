@@ -1,4 +1,5 @@
 """The handout: reading handout.md. ``test_handout_checks.py`` holds the checks."""
+import json
 import shutil
 
 import pytest
@@ -6,6 +7,7 @@ import pytest
 from conftest import fx
 from tutor_any_lecture import handout, markup
 from tutor_any_lecture.cli import main
+from tutor_any_lecture.handout_checks import validate_unit
 from tutor_any_lecture.unit import UnitPaths
 
 HEAD = "@label Lecture 2\n# Sets (slides 1-9)\n## A page (slides 1-9)\n"  # what follows stands from line 4 on
@@ -424,3 +426,33 @@ def test_characters_of_a_figure_are_checked(tmp_path, capsys):
         "WARN characters",
         "  line 5: '≤' (U+2264) is in none of the handout's fonts; write it as a formula ($...$)",
     ]
+
+
+# ---- a lecture whose length nobody gave ---------------------------------------------------
+
+SAVINGS = """@label Lecture 1
+# Savings (slides 1-3, 0:00-2:58)
+
+## Interest on interest (slide 1, 0:30-2:00)
+
+::: definition Compound interest
+Interest is paid on the balance.
+:::
+> “the interest you earned is added to the balance” (1:00)
+"""
+
+
+def test_times_without_a_known_length(tmp_path):
+    unit = tmp_path / "ok"
+    shutil.copytree(fx("units", "ok"), unit)
+    paths = UnitPaths(unit)
+    for path, key in ((paths.plan, "duration_s"), (paths.source, "duration")):
+        data = {**json.loads(path.read_text(encoding="utf-8")), key: None}
+        path.write_text(json.dumps(data), encoding="utf-8", newline="\n")
+
+    def cited(text):
+        paths.handout.write_text(text, encoding="utf-8", newline="\n")
+        return [(r.status, r.details) for r in validate_unit(unit) if r.name == "citations"]
+
+    assert cited(SAVINGS) == [("PASS", [])]
+    assert cited(SAVINGS + "!! note Later (15:00)\n") == [("FAIL", ["line 10: 15:00 > duration 2:58"])]

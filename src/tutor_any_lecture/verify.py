@@ -232,12 +232,20 @@ class LectureFacts:
     pages: list[Page]
     slides_only: bool
     duration: float | None  # in seconds; None when unknown, and in a slides-only unit
+    duration_from_transcript: bool = False  # no file gives a duration: it is the end of the transcript
+
+
+def _end_of_transcript(transcript: Transcript | None) -> float | None:
+    """The greatest end of the segments, or None without one above 0."""
+    end = max((s.end for s in transcript.segments), default=0) if transcript is not None else 0
+    return end if end > 0 else None
 
 
 def lecture_facts(unit: Path, plan: Plan | None) -> LectureFacts:
     """Read source.json, transcript.json and pages.json, each of which may be missing.
 
-    The plan's duration comes before the source's; without a plan the source's is taken.
+    The plan's duration comes before the source's; without a plan the source's is taken. When
+    neither is known, the end of the transcript stands in for it.
     """
     p = UnitPaths(unit)
     source = SourceInfo.read(p.source) if p.source.exists() else None
@@ -251,7 +259,27 @@ def lecture_facts(unit: Path, plan: Plan | None) -> LectureFacts:
         duration = source.duration
     else:
         duration = None
-    return LectureFacts(source, transcript, load_pages(unit), slides_only, duration)
+    end = _end_of_transcript(transcript) if duration is None else None
+    if end is not None:
+        duration = end
+    return LectureFacts(source, transcript, load_pages(unit), slides_only, duration, end is not None)
+
+
+def _length_line(facts: LectureFacts) -> list[CheckResult]:
+    """The WARN for a length that was read off the transcript. ``check_note`` has the one for an unknown length."""
+    if not facts.duration_from_transcript:
+        return []
+    return [CheckResult("duration", "WARN", [
+        f"the lecture's length was read off the end of the transcript ({format_seconds(facts.duration)}); "
+        "the per-minute values are close, not exact"])]
+
+
+def _minutes_basis(facts: LectureFacts) -> str:
+    """Where the known duration comes from: "transcript" or "lecture", as in ``health``'s ``length_basis``."""
+    source = facts.source
+    is_last_stamp = (source is not None and source.health.get("length_basis") == "transcript"
+                     and facts.duration == source.duration)
+    return "transcript" if facts.duration_from_transcript or is_last_stamp else "lecture"
 
 
 # ---------------------------------------------------------------- checks
@@ -935,6 +963,8 @@ def format_measures(m: dict) -> str:
             parts.append(f"{name} {value} ({_span_text(m[key]['window'])})")
     h2 = m["h2"]
     parts.append(f"H2 {h2['count']}" + (f" (<= {h2['max']})" if h2["max"] is not None else ""))
+    if m.get("minutes_basis") == "transcript":  # measure_note does not know where the minutes come from
+        parts.append(f"lecture {m['minutes']} min, read off the transcript")
     return "measures: " + "; ".join(parts)
 
 
@@ -950,6 +980,7 @@ def run_verify(unit: Path) -> dict:
     md = read_text(p.explanation, "explanation.md")
     facts = lecture_facts(unit, plan)
     source, transcript, pages, duration = facts.source, facts.transcript, facts.pages, facts.duration
+    minutes = duration / 60 if duration is not None else None
     lang = plan.note_language
     code_free, note_text = _code_and_math_free(md)
     cits = parse(code_free)
@@ -966,11 +997,12 @@ def run_verify(unit: Path) -> dict:
                 md,
                 lang,
                 plan.goal,
-                duration / 60 if duration is not None else None,
+                minutes,
                 plan.output_target,
                 lecture_lang=plan.lecture_language,
                 quote_density=plan.quote_density,
             )
+            + _length_line(facts)
             + check_pictures(md, plan.output_target, unit),
         ),
         _check_items(p, plan, md, lang),
@@ -979,13 +1011,15 @@ def run_verify(unit: Path) -> dict:
         _check_banned(md, lang),
     ]
     overall = "FAIL" if any(c["status"] == "FAIL" for c in checks) else "PASS"
-    minutes = duration / 60 if duration is not None else None
+    measured = measure_note(md, lang, plan.goal, minutes, plan.lecture_language, plan.quote_density)
+    minutes_shown = measured.pop("minutes")
+    basis = _minutes_basis(facts) if minutes_shown is not None else None
     result = {
         "checks": checks,
         "overall": overall,
         "warnings": sum(1 for c in checks if c["status"] == "WARN"),
         # What structure measured, recorded whether it passed or not.
-        "measures": measure_note(md, lang, plan.goal, minutes, plan.lecture_language, plan.quote_density),
+        "measures": {"minutes": minutes_shown, "minutes_basis": basis, **measured},
         "report": REPORT_PASS if overall == "PASS" else REPORT_FAIL,
     }
     p.verify.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
