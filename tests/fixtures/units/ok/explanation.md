@@ -22,13 +22,13 @@ Above, because each month's charge is itself charged later.
 
 ## Interest on interest
 
-A savings account can pay interest in two ways (slide 1, 0:42). Under simple interest the payment each period is fixed, because the bank only looks at the original deposit. Under compound interest the bank adds each payment to the balance, so later payments are computed on a larger base.
+A savings account can pay interest in two ways. Under simple interest the payment each period is fixed, because the bank only looks at the original deposit. Under compound interest the bank adds each payment to the balance, so later payments are computed on a larger base (slide 1, 0:42).
 
 > With compound interest, the interest you earned is added to the balance, and next period it earns interest too. (slide 1, 1:15)
 
-The lecturer sums this up as interest on interest. The difference from simple growth is small at first and gets larger with every period that passes.
+The lecturer sums this up as interest on interest. The difference from simple growth is small at first and gets larger with every period that passes (1:30–2:00).
 
-How often the bank adds interest matters (slide 2, 2:40). Adding it more often means each payment starts earning sooner, so the effective annual rate ends up above the quoted APR. When two accounts quote rates on different schedules, convert both to effective annual rates before comparing them.
+How often the bank adds interest matters. Adding it more often means each payment starts earning sooner, so the effective annual rate ends up above the quoted APR. When two accounts quote rates on different schedules, convert both to effective annual rates before comparing them (slide 2, 2:40).
 
 <!-- tal:check -->
 1. Which number should you use to rank savings accounts whose rates are quoted on different schedules?

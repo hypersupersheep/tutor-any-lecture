@@ -599,7 +599,7 @@ def test_cli_cite_link(tmp_path, capsys):
     paths = UnitPaths(unit)
     set_source_url(unit, YT)
     assert main(["cite", "link", "--unit", str(unit)]) == 0
-    assert json.loads(capsys.readouterr().out) == {"path": str(paths.explanation), "linked": 3}
+    assert json.loads(capsys.readouterr().out) == {"path": str(paths.explanation), "linked": 4}
     note = paths.explanation.read_text(encoding="utf-8")
     assert f"(slide 1, [0:42]({YT}&t=42s))" in note
     assert f"(slide 2, [2:40]({YT}&t=160s))" in note

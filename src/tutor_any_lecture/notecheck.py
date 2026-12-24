@@ -13,24 +13,43 @@ import re
 from .checks import NOT_APPLIED, CheckResult
 from .citations import Citation, parse
 from .notepictures import CAPTION_MARK, PICTURE_HOLD, hold_pictures, with_captions_only, without_picture_blocks
+from .passages import (
+    BLOCKQUOTE_PREFIX_RE,
+    CALLOUT_START_RE,
+    CALLOUT_TAG_RE,
+    DETAILS_TAG_RE,
+    HEADING_RE,
+    TOC_MARKDOWN_RE,
+    TOC_OBSIDIAN_RE,
+    CutNote,
+    cut,
+    groups_in,
+    is_toc_line,
+    shows_only_pictures,
+)
+from .passages import CODE_HOLD_RE as HELD_CODE_RE
 from .plan import QUOTE_DENSITIES
 from .textstats import (
     ANGLE_URL_RE,
     BARE_URL_RE,
     CJK_RE,
     DISPLAY_MATH_RE,
+    HTML_TAG_RE,
     INLINE_CODE_RE,
     INLINE_MATH_RE,
+    MARK_RE,
     MD_LINK_URL_RE,
     _outside_code,
     _short,
     fenced_lines,
     is_cjk_language,
+    mask_math,
     strip_code,
     strip_markup,
     units,
     unsegmented,
 )
+from .transcript import primary_subtag
 
 THRESHOLDS = {
     "length_per_min": {"deep": {"cjk": (44, 89), "words": (26, 53)},
@@ -38,11 +57,12 @@ THRESHOLDS = {
                        "quick": {"cjk": (10, 25), "words": (6, 15)}},
     # The upper length bound, in total units, is never below this: a short lecture may have real paragraphs.
     "length_ceiling_min": {"cjk": 800, "words": 400},
-    "timestamps_per_min": {"deep": 0.67, "exam": 0.5, "quick": 0.2},
-    "quotes_per_min": {"deep": 0.22, "exam": 0.15, "quick": 0.07},
-    "h2_per_90min": 16,
+    # At most one topic (H2) for every five minutes, and never fewer than 16 allowed.
+    "minutes_per_topic": 5,
+    "topics_max": 16,
     "thin_section": {"cjk": 150, "words": 90},
     "long_paragraph": {"cjk": 300, "words": 180},
+    # More quotations in a paragraph FAIL; more than one WARN, unless quote_density is dense.
     "quotes_per_paragraph": 3,
     "quote_min_chars": 15,
     # A quoted span that holds a CJK character is a quote from this many characters.
@@ -50,10 +70,10 @@ THRESHOLDS = {
     "bold_max": 15,
     "highlights_max": 8,
     "bullet_share_max": 0.10,
-    # Quoted characters per unit of prose, for a CJK note of a non-CJK lecture, by quote_density
-    # (its keys are plan.QUOTE_DENSITIES, in that order).
-    "cross_language_quote_ratio": {"light": (0.15, 0.6), "standard": (0.4, 1.2), "dense": (1.0, 2.0)},
-    "same_language_quote_share": (0.10, 0.40),
+    # The most quoted characters per CJK character of prose, for a CJK note of a non-CJK lecture, and per
+    # non-space character of prose for any other, by quote_density (plan.QUOTE_DENSITIES, in that order).
+    "cross_language_quote_ratio": {"light": 0.2, "standard": 0.6, "dense": 1.2},
+    "same_language_quote_share": {"light": 0.10, "standard": 0.25, "dense": 0.40},
     # A stretch of the recording of this many seconds or more is cited, or listed as not covered.
     "uncited_stretch_s": 90,
 }
@@ -62,16 +82,19 @@ GOALS = ("deep", "exam", "quick")
 MARKER_NAMES = ("pretest", "check", "not-covered", "errata")
 SINGLE_MARKERS = ("pretest", "not-covered", "errata")
 CALLOUT_TYPES = {"NOTE", "IMPORTANT", "WARNING", "CAUTION"}
+# The H2s that are no topics, in any note, letter case aside.
+FIXED_SECTIONS = frozenset({
+    "about the course", "exercises", "formula table", "pretest", "not covered and errata",
+    "课程与考试", "习题", "公式表", "课前测", "未讲到的内容和勘误",
+})
+# In a note in one of these languages every section that is no topic has one of these names.
+FIXED_SECTION_LANGS = ("en", "zh")
 
 MARKER_RE = re.compile(r"^\s*<!--\s*(/?)tal:([a-z-]+)\s*-->\s*$")
 H4_RE = re.compile(r"^#{4,6} ")
 # An outline prefix before a space: "1.", "2)", "1.2", "1.2.3". "2008 crisis" is not one.
 NUMBERED_HEADING_RE = re.compile(r"^#+ *(?:\d+[.)]|\d+(?:\.\d+)+[.)]?) ")
-HEADING_RE = re.compile(r"^#{1,6} ")
 CALLOUT_RE = re.compile(r"^\s*>\s*\[!([A-Za-z]+)\]")
-CALLOUT_START_RE = re.compile(r"^\s*>\s*\[!")
-TOC_OBSIDIAN_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+\[\[#([^\]|]*)")
-TOC_MARKDOWN_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+\[[^\]]*\]\(#([^)]*)\)")
 NUMBERED_ITEM_RE = re.compile(r"^\s*\d+[.)]\s+")
 PARA_BREAK_RE = re.compile(r"^(#|\||>|\s*[-*] |\s*\d+\. |---)")
 # The (open, close) quotation mark pairs. On one line marks pair left to right, never
@@ -100,20 +123,15 @@ def _inline_quote_pattern(pairs) -> re.Pattern:
 INLINE_QUOTE_RE = _inline_quote_pattern(QUOTE_PAIRS)
 # Where a quote's lead-in starts and its tail ends.
 CLAUSE_END_RE = re.compile(r"[.!?;。！？；]")
-BLOCKQUOTE_PREFIX_RE = re.compile(r"^(\s*>)+")
 BOLD_RE = re.compile(r"\*\*[^*\n]+\*\*")
 HIGHLIGHT_RE = re.compile(r"==[^=\n]+==")
 BULLET_RE = re.compile(r"^\s*[-*+] ")
 # A list item line, as the paragraph splitter breaks on it.
 LIST_ITEM_RE = re.compile(r"^\s*(?:[-*]|\d+\.) ")
-# details_shape: an opening tag with or without attributes, and a closing tag, any letter case.
-DETAILS_TAG_RE = re.compile(r"<details(?:\s[^>]*)?>|</details\s*>", re.IGNORECASE)
 NONSPACE_RE = re.compile(r"\S")
 # cited_quotes holds each inline code span as <CODE_HOLD><index><CODE_HOLD> (a private-use character).
 CODE_HOLD = "\ue001"
 CODE_HOLD_RE = re.compile(rf"{CODE_HOLD}(\d+){CODE_HOLD}")
-# Stands for a citation group where words are counted (a private-use character: no word, no space).
-_CITATION_HOLD = "\ue006"
 
 
 # ---------------------------------------------------------------- markers
@@ -194,6 +212,11 @@ def _marker_problems(lines: list[str], line_numbers: list[int]) -> list[str]:
         else:
             problems.append(f"{where}: {tag} is never closed")
     return problems
+
+
+def cut_note(md: str) -> CutNote:
+    """``md`` in blocks, its marker sections apart."""
+    return cut(md, marker_section_lines(md.split("\n")))
 
 
 # ---------------------------------------------------------------- text helpers
@@ -292,24 +315,30 @@ def _without_citations(text: str) -> str:
     return " ".join(text.split())
 
 
+def _counted(text: str, keeps_formulas: bool) -> str:
+    """``text`` without what never counts: citation groups, the tutor's mark, a box's ``[!TYPE]``, HTML tags and
+    held code. What looks like one of them inside a formula belongs to the formula, which stays or goes whole."""
+    masked = mask_math(text)
+    spans = [(start, end) for start, end, _ in groups_in(masked)]
+    spans += [m.span() for pattern in (MARK_RE, CALLOUT_TAG_RE, HTML_TAG_RE, HELD_CODE_RE) for m in pattern.finditer(masked)]
+    kept, at = [], 0
+    for start, end in sorted(spans):
+        kept.append((text if keeps_formulas else masked)[at:start])
+        at = max(at, end)
+    return " ".join([*kept, (text if keeps_formulas else masked)[at:]])
+
+
 def _measured(text: str) -> str:
-    """``text`` as the quote measures count it: no citation groups, a Markdown link or image
+    """``text`` as the quote measures count it (``_counted``, its formulas kept): a Markdown link or image
     as its text only, no angle or bare URLs, no held picture. Other markup stays."""
-    for raw in dict.fromkeys(c.raw for c in parse(text)):
-        text = text.replace(raw, " ")
-    text = MD_LINK_URL_RE.sub(lambda m: m.group(1).lstrip("!")[1:-1], text)
+    text = MD_LINK_URL_RE.sub(lambda m: m.group(1).lstrip("!")[1:-1], _counted(text, keeps_formulas=True))
     text = ANGLE_URL_RE.sub(" ", text)
     return BARE_URL_RE.sub(" ", text).replace(PICTURE_HOLD, "")
 
 
 def _length(text: str, lang: str) -> int:
-    """The ``units`` of ``text`` without its citation groups.
-
-    A group leaves a mark that is no space, so a formula that holds one (``$f(1:20)$``) stays a formula.
-    """
-    for raw in dict.fromkeys(c.raw for c in parse(text)):
-        text = text.replace(raw, _CITATION_HOLD)
-    return units(text, lang)
+    """The ``units`` of ``text`` that count (``_counted``)."""
+    return units(_counted(text, keeps_formulas=False), lang)
 
 
 def _quoted_words(text: str) -> str:
@@ -461,10 +490,6 @@ def _cited(md: str) -> list[tuple[str, list[Citation], tuple[str, str] | None]]:
         (restore(q), cits, None if context is None else (restore(context[0]), restore(context[1])))
         for q, cits, context in out
     ]
-
-
-def _is_toc_line(line: str) -> bool:
-    return bool(TOC_OBSIDIAN_RE.match(line) or TOC_MARKDOWN_RE.match(line))
 
 
 def _nonspace(s: str) -> int:
@@ -639,24 +664,51 @@ def _lecture_blockquotes(quote_lines: list[str]) -> list[tuple[int, int]]:
     ]
 
 
-def _counts(p: str, quote_lines: list[str], w_lines: list[str], lang: str) -> dict:
-    """The raw numbers the per-minute and quote rules use, from the prose P (``_prose``) and the note W.
+def _joined(note: CutNote, indexes) -> str:
+    return "\n".join(note.lines[i] for i in indexes)
 
-    Quotes are found on the raw lines; quoted characters and the prose's non-space
-    characters are both counted on the ``_measured`` text, so citations and link
-    addresses count on neither side.
+
+def _is_topic(note: CutNote, start: int, end: int) -> bool:
+    """Whether the H2 section of these lines is one of the lecture's topics, by its heading and what stands in it."""
+    if note.raw[start][3:].strip().casefold() in FIXED_SECTIONS:
+        return False
+    # The line below a table that holds its citation belongs to the table.
+    kinds = {b.kind for b in note.blocks if start < b.start < end and not note.only_cites(b)}
+    return kinds not in ({"marker"}, {"table"})
+
+
+def _topics(note: CutNote, lang: str) -> list[tuple[int, int]]:
+    """(index of the heading, index after the last line) of each H2 section that is one of the lecture's topics."""
+    heads = [b.start for b in note.blocks if b.kind == "heading" and note.lines[b.start].startswith(("# ", "## "))]
+    sections = [(a, b) for a, b in zip(heads, [*heads[1:], len(note.lines)]) if note.lines[a].startswith("## ")]
+    if primary_subtag(lang) not in FIXED_SECTION_LANGS:
+        # The names of the sections after the topics are translated there: the last questions tell where they begin.
+        asks = {start for name, start, _ in _sections(note.raw) if name == "check"}
+        with_questions = [k for k, (a, b) in enumerate(sections) if not asks.isdisjoint(range(a, b))]
+        if with_questions:
+            sections = sections[: with_questions[-1] + 1]
+    return [(a, b) for a, b in sections if _is_topic(note, a, b)]
+
+
+def _counts(note: CutNote, lang: str) -> dict:
+    """The raw numbers of the per-minute and quote rules, from the prose of ``note`` (``CutNote.prose_lines``).
+
+    Quoted characters and the prose's non-space characters are both counted on the ``_measured`` text, so
+    citations and link addresses count on neither side.
     """
-    inline_all = [q for line in quote_lines for q in _inline_quotes(line)]
-    blocks = _lecture_blockquotes(quote_lines)
+    indexes = note.prose_lines()
+    prose = _joined(note, indexes)
+    inline = [q for i in indexes for q in _inline_quotes(note.lines[i])]
+    blocks = [note.lines[b.start : b.end] for b in note.blocks if b.kind == "quote" and b.start in set(indexes)]
+    blocks = [lines for lines in blocks if not shows_only_pictures("\n".join(lines))]
     return {
-        "units": _length(p, lang),
-        "times": sum(1 for c in parse(p) if c.kind == "time"),
-        "quotes": len(inline_all) + len(blocks),
-        "quote_chars": sum(_nonspace(_measured(q)) for q in inline_all) + sum(
-            _nonspace(_measured(BLOCKQUOTE_PREFIX_RE.sub("", line))) for a, b in blocks for line in quote_lines[a:b]
+        "units": _length(prose, lang),
+        "times": sum(1 for c in parse(prose) if c.kind == "time"),
+        "quotes": len(inline) + len(blocks),
+        "quote_chars": sum(_nonspace(_measured(q)) for q in inline) + sum(
+            _nonspace(_measured(BLOCKQUOTE_PREFIX_RE.sub("", line))) for lines in blocks for line in lines
         ),
-        "nonspace": _nonspace(_measured(p)),
-        "h2": sum(1 for line in w_lines if line.startswith("## ")),
+        "nonspace": _nonspace(_measured(prose)),
     }
 
 
@@ -665,8 +717,8 @@ def _length_window(goal: str, unit_key: str, duration_min: float) -> tuple[float
     return lo, max(hi, THRESHOLDS["length_ceiling_min"][unit_key] / duration_min)
 
 
-def _h2_cap(duration_min: float) -> int:
-    return max(THRESHOLDS["h2_per_90min"], math.ceil(THRESHOLDS["h2_per_90min"] * duration_min / 90))
+def _topics_cap(duration_min: float) -> int:
+    return max(THRESHOLDS["topics_max"], math.ceil(duration_min / THRESHOLDS["minutes_per_topic"]))
 
 
 def _is_cross(lang: str, lecture_lang: str | None) -> bool:
@@ -684,15 +736,13 @@ def measure_note(
 ) -> dict:
     """What the per-minute and quote rules of ``check_note`` measure, with their limits.
 
-    ``length``: the units of the lecture prose (the note without code, marker sections and
-    the pictures that stand alone with their captions, counted by ``units`` with the citation
-    groups left out), in all and per minute, with the window. ``time_citations`` and
-    ``quotes``: per minute, with the minimum.
+    ``length``: the units of the note's own prose (``CutNote.prose_lines``, counted by ``_length``),
+    in all and per minute, with the window. ``time_citations`` and ``quotes``: per minute.
     One of ``quote_ratio`` (a CJK note of a non-CJK lecture: quoted characters per
     CJK character of prose) and ``quote_share`` (quoted characters over the prose's non-space
-    characters) is set, the other is None.
-    ``h2``: the number of H2 headings and the cap. Per-minute values and limits are None
-    when the duration is unknown. When the prose is ``unsegmented`` (a script the checks
+    characters) is set, with the most that ``quote_density`` allows; the other is None.
+    ``h2``: the number of topics (``_topics``) and the most allowed. Per-minute values and their
+    limits are None when the duration is unknown. When the prose is ``unsegmented`` (a script the checks
     cannot split into words), ``length`` keeps its unit and its other values are None.
     Numbers are rounded to two decimals.
     """
@@ -700,21 +750,21 @@ def measure_note(
     cjk = is_cjk_language(lang)
     unit_key = "cjk" if cjk else "words"
     known = duration_min is not None and duration_min > 0
-    p, quote_lines = _prose(md)
-    n = _counts(p, quote_lines, strip_code(md).split("\n"), lang)
+    note = cut_note(md)
+    n = _counts(note, lang)
 
     def per_min(count: int) -> float | None:
         return _round(count / duration_min) if known else None
 
     if _is_cross(lang, lecture_lang):
         ratio = {"value": _round(n["quote_chars"] / n["units"]) if n["units"] else None,
-                 "window": list(THRESHOLDS["cross_language_quote_ratio"][quote_density])}
+                 "max": THRESHOLDS["cross_language_quote_ratio"][quote_density]}
         share = None
     else:
         ratio = None
         share = {"value": _round(n["quote_chars"] / n["nonspace"]) if n["nonspace"] else None,
-                 "window": list(THRESHOLDS["same_language_quote_share"])}
-    if unsegmented(strip_markup(p)):
+                 "max": THRESHOLDS["same_language_quote_share"][quote_density]}
+    if unsegmented(strip_markup(_prose(md)[0])):
         length = {"unit": "CJK characters" if cjk else "words", "total": None, "per_min": None, "window": None}
     else:
         length = {
@@ -726,11 +776,11 @@ def measure_note(
     return {
         "minutes": _round(duration_min) if known else None,
         "length": length,
-        "time_citations": {"per_min": per_min(n["times"]), "min": THRESHOLDS["timestamps_per_min"][goal] if known else None},
-        "quotes": {"per_min": per_min(n["quotes"]), "min": THRESHOLDS["quotes_per_min"][goal] if known else None},
+        "time_citations": {"per_min": per_min(n["times"])},
+        "quotes": {"per_min": per_min(n["quotes"])},
         "quote_ratio": ratio,
         "quote_share": share,
-        "h2": {"count": n["h2"], "max": _h2_cap(duration_min) if known else None},
+        "h2": {"count": len(_topics(note, lang)), "max": _topics_cap(duration_min) if known else None},
     }
 
 
@@ -749,8 +799,8 @@ def check_note(
     long_paragraph) are WARN with the one detail NOT_APPLIED; length stays skipped when
     the duration is unknown.
 
-    ``quote_density`` (light, standard or dense) picks the quote-ratio window of a CJK
-    note of a non-CJK lecture; the same-language share does not depend on it.
+    ``quote_density`` (light, standard or dense) picks the most that quotations may take of
+    the note, and whether a paragraph may hold more than one.
     """
     _check_args(goal, quote_density)
     cjk = is_cjk_language(lang)
@@ -769,6 +819,8 @@ def check_note(
     para_indexes = _split(p_lines)[0]
     paras = [[p_lines[i] for i in para] for para in para_indexes]
     outside_code = _outside_code(md)
+    note = cut_note(md)
+    prose = set(note.prose_lines())
     # Words cannot be counted in a script the checks cannot split.
     words_apply = not unsegmented(strip_markup(p))
 
@@ -794,19 +846,18 @@ def check_note(
     results.append(_result("details_missing", "FAIL", _details_problems(bodies)))
     results.append(_result("details_shape", "FAIL", _details_shape_problems(outside_code)))
 
-    para_quotes = [[q for i in para for q in _inline_quotes(quote_lines[i])] for para in para_indexes]
-    results.append(
-        _result(
-            "quotes_per_paragraph",
-            "FAIL",
-            [
-                f"{len(qs)} quotes in paragraph '{_short(para[0])}'"
-                for para, qs in zip(paras, para_quotes)
-                if len(qs) > THRESHOLDS["quotes_per_paragraph"]
-            ],
-        )
-    )
+    crowded, too_many = [], False
+    for place in note.paragraphs():
+        n = sum(len(_inline_quotes(note.lines[i])) for i in range(place.start, place.end))
+        shown = f"{n} quotes in paragraph '{_short(note.written(place.start, place.end))}'"
+        if n > THRESHOLDS["quotes_per_paragraph"]:
+            too_many = True
+            crowded.append(shown)
+        elif n > 1 and quote_density != "dense":
+            crowded.append(f"{shown}, at most 1 for {quote_density}")
+    results.append(_result("quotes_per_paragraph", "FAIL" if too_many else "WARN", crowded))
 
+    para_quotes = [[q for i in para for q in _inline_quotes(quote_lines[i])] for para in para_indexes]
     uncited_blocks = []
     for a, b in _lecture_blockquotes(quote_lines):
         text = "\n".join(p_lines[a:b])
@@ -827,8 +878,9 @@ def check_note(
     )
 
     # -- WARN rules
-    counts = _counts(p, quote_lines, w_lines, lang)
-    quote_count, quote_chars, p_units = counts["quotes"], counts["quote_chars"], counts["units"]
+    counts = _counts(note, lang)
+    quote_chars, p_units = counts["quote_chars"], counts["units"]
+    topics = _topics(note, lang)
 
     if known:
         lo, hi = _length_window(goal, unit_key, duration_min)
@@ -845,66 +897,36 @@ def check_note(
                     else [f"{rate:.1f} {unit_name} per minute, expected {lo}–{_num(hi)} for {goal}"],
                 )
             )
-        times = counts["times"]
-        t_min = THRESHOLDS["timestamps_per_min"][goal]
-        results.append(
-            _result(
-                "timestamps",
-                "WARN",
-                []
-                if times / duration_min >= t_min
-                else [f"{times / duration_min:.2f} timestamps per minute, expected at least {t_min}"],
-            )
-        )
-        q_min = THRESHOLDS["quotes_per_min"][goal]
-        results.append(
-            _result(
-                "quotes",
-                "WARN",
-                []
-                if quote_count / duration_min >= q_min
-                else [f"{quote_count / duration_min:.2f} quotes per minute, expected at least {q_min}"],
-            )
-        )
-        cap, h2 = _h2_cap(duration_min), counts["h2"]
-        results.append(_result("h2_count", "WARN", [] if h2 <= cap else [f"{h2} H2 headings, at most {cap}"]))
+        cap = _topics_cap(duration_min)
+        too_many_topics = [f"{len(topics)} topics (H2), at most {cap}"] if len(topics) > cap else []
+        results.append(_result("h2_count", "WARN", too_many_topics))
     else:
-        for name in ("length", "timestamps", "quotes", "h2_count"):
+        for name in ("length", "h2_count"):
             results.append(_skipped(name, "duration unknown"))
 
+    def length_of(start: int, end: int) -> int:
+        return _length(_joined(note, [i for i in range(start, end) if i in prose]), lang)
+
     thin = []
-    heading: str | None = None
-    buf: list[str] = []
-
-    def close_section() -> None:
-        if heading is None:
-            return
-        text = "\n".join(x for x in buf if not _is_toc_line(x))
-        if not text.strip():
-            return
-        n = _length(text, lang)
+    for start, end in topics:
+        if prose.isdisjoint(range(start + 1, end)):
+            continue  # nothing but pictures, code or marker sections
+        n = length_of(start + 1, end)
         if n < THRESHOLDS["thin_section"][unit_key]:
-            thin.append(f"section '{_short(heading)}' has {n} {unit_name}")
-
-    for line in p_lines:
-        if line.startswith("## ") or line.startswith("# "):
-            close_section()
-            heading = line[3:].strip() if line.startswith("## ") else None
-            buf = []
-        else:
-            buf.append(line)
-    close_section()
+            thin.append(f"section '{_short(note.raw[start][3:])}' has {n} {unit_name}")
     results.append(_result("thin_section", "WARN", thin) if words_apply else _not_applied("thin_section"))
 
     long_limit = THRESHOLDS["long_paragraph"][unit_key]
     long_paras = []
-    for para in paras:
-        n = _length("\n".join(para), lang)
+    for place in note.paragraphs():
+        n = length_of(place.start, place.end)
         if n > long_limit:
-            long_paras.append(f"paragraph '{_short(para[0])}' has {n} {unit_name}")
+            long_paras.append(f"paragraph '{_short(note.written(place.start, place.end))}' has {n} {unit_name}")
     results.append(_result("long_paragraph", "WARN", long_paras) if words_apply else _not_applied("long_paragraph"))
 
-    bold = len(BOLD_RE.findall(p))
+    # The head has its own bold: "In short." and its like.
+    first_h2 = next((i for i, line in enumerate(p_lines) if line.startswith("## ")), 0)
+    bold = len(BOLD_RE.findall("\n".join(p_lines[first_h2:])))
     results.append(
         _result(
             "bold",
@@ -917,7 +939,7 @@ def check_note(
     results.append(
         _result("highlights", "WARN", [] if hl <= hl_max else [f"{hl} ==highlights==, at most {hl_max} for {target}"])
     )
-    bullets = sum(1 for line in p_lines if BULLET_RE.match(line) and not _is_toc_line(line))
+    bullets = sum(1 for line in p_lines if BULLET_RE.match(line) and not is_toc_line(line))
     share = bullets / len(p_lines)
     results.append(
         _result(
@@ -931,23 +953,24 @@ def check_note(
     results.append(_result("math_form", "WARN", _math_form_problems(outside_code)))
 
     if _is_cross(lang, lecture_lang):
-        lo, hi = THRESHOLDS["cross_language_quote_ratio"][quote_density]
+        top = THRESHOLDS["cross_language_quote_ratio"][quote_density]
         ratio_problems = []
         if p_units:
             ratio = quote_chars / p_units
-            if not lo <= ratio <= hi:
-                ratio_problems.append(f"quote characters / {unit_name} = {ratio:.2f}, expected {lo}–{hi}")
+            if ratio > top:
+                ratio_problems.append(f"quote characters / {unit_name} = {ratio:.2f}, at most {top} for {quote_density}")
         results.append(_result("quote_ratio", "WARN", ratio_problems))
         results.append(_skipped("quote_share", "cross-language note uses quote_ratio"))
     else:
         results.append(_skipped("quote_ratio", "same-language note uses quote_share"))
-        lo, hi = THRESHOLDS["same_language_quote_share"]
+        top = THRESHOLDS["same_language_quote_share"][quote_density]
         share_problems = []
         total = counts["nonspace"]
         if total:
             qshare = quote_chars / total
-            if not lo <= qshare <= hi:
-                share_problems.append(f"quote characters are {qshare:.0%} of the prose, expected {lo:.0%}–{hi:.0%}")
+            if qshare > top:
+                share_problems.append(
+                    f"quote characters are {qshare:.0%} of the prose, at most {top:.0%} for {quote_density}")
         results.append(_result("quote_share", "WARN", share_problems))
 
     if not known:

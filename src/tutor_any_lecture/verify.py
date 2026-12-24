@@ -60,6 +60,8 @@ from .textstats import (
     BRACKET_MATH_RE,
     CJK_RE,
     DISPLAY_MATH_RE,
+    HTML_COMMENT_RE,
+    HTML_TAG_RE,
     INLINE_CODE_RE,
     INLINE_MATH_RE,
     MD_LINK_URL_RE,
@@ -98,8 +100,6 @@ NOTE_CALLOUT_RE = re.compile(r"^\s*>\s*\[!NOTE\]", re.IGNORECASE)
 CALLOUT_TAG_RE = re.compile(r"\[![A-Za-z]+\][+-]?")
 LINK_TARGET_RE = re.compile(r"\]\([^)\n]*\)")
 URL_RE = re.compile(r"<https?://[^>\s]*>|https?://\S+")
-HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-HTML_TAG_RE = re.compile(r"</?[A-Za-z][^>\n]*>")
 LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ɏḀ-ỿ]+")
 # Languages that capitalise every noun: a capital marks no term there.
 NOUN_CAPITAL_LANGS = ("de", "lb")
@@ -1216,14 +1216,14 @@ def format_measures(m: dict) -> str:
     else:
         parts = [
             length,
-            f"time citations {m['time_citations']['per_min']}/min (>= {m['time_citations']['min']})",
-            f"quotes {m['quotes']['per_min']}/min (>= {m['quotes']['min']})",
+            f"time citations {m['time_citations']['per_min']}/min",
+            f"quotes {m['quotes']['per_min']}/min",
         ]
     for key, name in (("quote_ratio", "quote ratio"), ("quote_share", "quote share")):
         if m[key] is not None:
             # A value of None: no prose to measure against.
             value = "n/a" if m[key]["value"] is None else m[key]["value"]
-            parts.append(f"{name} {value} ({_span_text(m[key]['window'])})")
+            parts.append(f"{name} {value} (<= {m[key]['max']})")
     h2 = m["h2"]
     parts.append(f"H2 {h2['count']}" + (f" (<= {h2['max']})" if h2["max"] is not None else ""))
     if m.get("minutes_basis") == "transcript":  # measure_note does not know where the minutes come from

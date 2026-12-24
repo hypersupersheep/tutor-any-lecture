@@ -20,6 +20,7 @@ from .textstats import (
     ANGLE_URL_RE,
     BRACKET_MATH_RE,
     DISPLAY_MATH_RE,
+    HTML_COMMENT_RE,
     INLINE_CODE_RE,
     INLINE_MATH_RE,
     MD_LINK_URL_RE,
@@ -31,7 +32,6 @@ from .textstats import (
 # What is not read (code, comments, math) is masked with this private-use character, one for each
 # of its own, so that a position in the masked text is the same position in the note.
 _MASK = "\ue003"
-_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 
 _START_RE = re.compile(r"!\[|<img(?=[\s/>])", re.IGNORECASE)
 _EMBED_RE = re.compile(r"!\[\[([^\[\]]*)\]\]")
@@ -70,7 +70,7 @@ def _masked_lines(md: str) -> list[str]:
         _MASK * len(line) if fenced else INLINE_CODE_RE.sub(_blank_out, line)
         for line, fenced in zip(lines, fenced_lines(lines))
     ]
-    return _HTML_COMMENT_RE.sub(_blank_out, "\n".join(masked)).split("\n")
+    return HTML_COMMENT_RE.sub(_blank_out, "\n".join(masked)).split("\n")
 
 
 def _closing(line: str, at: int, opening: str, closing: str) -> int | None:
@@ -250,6 +250,12 @@ def _blocks(masked: list[str], pictures: list[list[Picture]]) -> list[PictureBlo
     return blocks
 
 
+def picture_blocks(md: str) -> list[PictureBlock]:
+    """The pictures of ``md`` that stand alone on their line, in every form, whatever the note's target."""
+    masked = _masked_lines(md)
+    return _blocks(masked, _by_line(md, masked, obsidian=True))
+
+
 # ---------------------------------------------------------------- the note without them
 
 # Stands for a picture in the text that quotations are read from, and in front of a caption there.
@@ -258,12 +264,10 @@ CAPTION_MARK = "\ue005"
 
 
 def _replace_blocks(md: str, keeps_captions: bool) -> str:
-    masked = _masked_lines(md)
     lines = md.split("\n")
     out: list[str] = []
     i = 0
-    # Every form is a picture here, whatever the note's target.
-    for block in _blocks(masked, _by_line(md, masked, obsidian=True)):
+    for block in picture_blocks(md):
         out += lines[i : block.picture]
         if out and out[-1].strip():
             out.append("")

@@ -634,12 +634,12 @@ def test_measures_are_reported_on_pass(tmp_path, capsys):
     assert set(m) == MEASURE_KEYS
     assert m["minutes"] == 3.0 and m["minutes_basis"] == "lecture"
     assert m["length"]["unit"] == "words" and m["length"]["window"] == [26, 133.33]
-    assert m["length"]["per_min"] == round(m["length"]["total"] / 3, 2)
-    assert m["time_citations"] == {"per_min": 1.0, "min": 0.67}
-    assert m["quotes"] == {"per_min": 0.33, "min": 0.22}
-    assert m["quote_ratio"] is None and m["quote_share"]["window"] == [0.1, 0.4]
-    assert 0 < m["quote_share"]["value"] < 1
-    assert m["h2"] == {"count": 3, "max": 16}
+    assert m["length"]["total"] == 145 and m["length"]["per_min"] == 48.33
+    assert m["time_citations"] == {"per_min": 1.33}
+    assert m["quotes"] == {"per_min": 0.33}
+    assert m["quote_ratio"] is None and m["quote_share"] == {"value": 0.13, "max": 0.25}
+    assert m["h2"] == {"count": 1, "max": 16}
+    assert [c["name"] for c in r["checks"] if c["status"] != "PASS"] == []
     assert json.loads(UnitPaths(u).verify.read_text(encoding="utf-8"))["measures"] == m
     # the table: one measures line after the checks, before the report line
     assert main(["verify", "--unit", str(u)]) == 0
@@ -647,8 +647,8 @@ def test_measures_are_reported_on_pass(tmp_path, capsys):
     assert lines[-1] == "Automated checks passed; not visually reviewed."
     assert lines[-2].startswith("measures: ") and sum(x.startswith("measures:") for x in lines) == 1
     assert lines[-2] == (
-        f"measures: length {m['length']['per_min']} words/min (26-133.33); time citations 1.0/min (>= 0.67); "
-        f"quotes 0.33/min (>= 0.22); quote share {m['quote_share']['value']} (0.1-0.4); H2 3 (<= 16)"
+        "measures: length 48.33 words/min (26-133.33); time citations 1.33/min; quotes 0.33/min; "
+        "quote share 0.13 (<= 0.25); H2 1 (<= 16)"
     )
 
 
@@ -660,13 +660,13 @@ def test_measures_are_reported_on_fail_and_without_duration(tmp_path):
     m = run_verify(u)["measures"]
     assert m["minutes"] == 2.97 and m["minutes_basis"] == "transcript"
     assert m["length"]["window"] == [26, 134.83]
-    assert m["time_citations"]["per_min"] == 1.01 and m["h2"] == {"count": 3, "max": 16}
+    assert m["time_citations"]["per_min"] == 1.35 and m["h2"] == {"count": 1, "max": 16}
     assert format_measures(m).endswith("; lecture 2.97 min, read off the transcript")
     empty_transcript(u)
     m = run_verify(u)["measures"]
     assert m["minutes"] is None and m["minutes_basis"] is None
     assert m["length"]["per_min"] is None and m["length"]["window"] is None
-    assert m["time_citations"]["per_min"] is None and m["h2"] == {"count": 3, "max": None}
+    assert m["time_citations"]["per_min"] is None and m["h2"] == {"count": 1, "max": None}
     assert "read off the transcript" not in format_measures(m)
 
 
@@ -738,7 +738,7 @@ def test_unlinked_times_in_a_video_unit_warn(tmp_path):
     u = copy_fixture("ok", tmp_path)
     set_source(u, "url", YT)
     assert entry(run_verify(u), "citations") == {"name": "citations", "status": "WARN", "details": [
-        "time_links: 3 time citations are not linked to the video: run tutor-any-lecture cite link --unit DIR"]}
+        "time_links: 4 time citations are not linked to the video: run tutor-any-lecture cite link --unit DIR"]}
     link_unit(u)
     assert entry(run_verify(u), "citations") == {"name": "citations", "status": "PASS", "details": []}
     other = copy_fixture("ok", tmp_path / "other")
@@ -1063,7 +1063,7 @@ def test_measures_line_says_n_a_without_prose():
     from tutor_any_lecture.verify import format_measures
 
     line = format_measures(measure_note("## A\n\nplain words\n", "zh", "deep", 90.0, "en"))
-    assert "quote ratio n/a (0.4-1.2)" in line
+    assert "quote ratio n/a (<= 0.6)" in line
     assert "None" not in line
 
 

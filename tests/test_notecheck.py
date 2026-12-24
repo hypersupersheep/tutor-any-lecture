@@ -48,7 +48,7 @@ CODE_NOTE = (
 )
 
 # 68 CJK characters of prose (2 in the heading, 3 x 22 in the paragraph); the blockquote has
-# 38 non-whitespace characters once its citation is left out, so the ratio is 0.56: below 1.0
+# 38 non-whitespace characters once its citation is left out, so the ratio is 0.56
 ZH_NOTE = (
     "## 复利\n\n"
     + "本金每一期都把利息并入,下一期按更大的本金计息。" * 3
@@ -112,10 +112,13 @@ def test_code_is_ignored():
 
 
 def test_quote_rule_follows_lecture_language():
-    # A ratio of 0.56 is below the dense window (1.0-2.0) and inside the standard one (0.4-1.2).
-    dense = check_note(ZH_NOTE, "zh", "deep", 90, "markdown", "en", quote_density="dense")
-    assert status_of(dense, "quote_ratio") == "WARN" and status_of(dense, "quote_share") == "PASS"
-    assert status_of(check_note(ZH_NOTE, "zh", "deep", 90, "markdown", "en"), "quote_ratio") == "PASS"
+    # A ratio of 0.56 is above the top of light (0.2) alone; standard allows 0.6, dense 1.2.
+    light = check_note(ZH_NOTE, "zh", "deep", 90, "markdown", "en", quote_density="light")
+    assert details_of(light, "quote_ratio") == ["quote characters / CJK characters = 0.56, at most 0.2 for light"]
+    assert status_of(light, "quote_ratio") == "WARN" and status_of(light, "quote_share") == "PASS"
+    for density in ("standard", "dense"):
+        fine = check_note(ZH_NOTE, "zh", "deep", 90, "markdown", "en", quote_density=density)
+        assert status_of(fine, "quote_ratio") == "PASS", density
     assert status_of(check_note(ZH_NOTE, "zh", "deep", 90, "markdown"), "quote_ratio") == "PASS"
 
 
@@ -127,42 +130,130 @@ def zh_note_with_quote(chars):
     return "## A\n\n" + "利" * 100 + "\n\n> " + "x" * chars + "\n\n(slide 2, 0:40)\n"
 
 
-@pytest.mark.parametrize("density, window", [
-    ("light", (0.15, 0.6)),
-    ("standard", (0.4, 1.2)),
-    ("dense", (1.0, 2.0)),
+@pytest.mark.parametrize("density, share_top, ratio_top", [
+    ("light", 0.10, 0.2),
+    ("standard", 0.25, 0.6),
+    ("dense", 0.40, 1.2),
 ])
-def test_quote_window_follows_quote_density(density, window):
-    def status(chars):
-        results = check_note(zh_note_with_quote(chars), "zh", "deep", 90, "markdown", "en", quote_density=density)
-        return status_of(results, "quote_ratio")
+def test_quote_window_follows_quote_density(density, share_top, ratio_top):
+    """Each measure has a top and no bottom: no quotation at all is fine."""
+    def ratio(chars):
+        note = zh_note_with_quote(chars) if chars else "## A\n\n" + "利" * 100 + "\n"
+        return check_note(note, "zh", "deep", 90, "markdown", "en", quote_density=density)
 
-    lo, hi = (round(x * 100) for x in window)
-    assert status(lo) == "PASS" and status(hi) == "PASS"
-    assert status(lo - 5) == "WARN" and status(hi + 5) == "WARN"
+    def share(chars):
+        # 200 characters that are no space: 3 of the heading, the quotation, its two marks, the rest
+        quote = f' "{"x" * chars}" (0:30)' if chars else ""
+        note = "## A\n\n" + "y" * (200 - 3 - chars - (2 if chars else 0)) + quote + "\n"
+        return check_note(note, "en", "deep", 90, "markdown", "en", quote_density=density)
+
+    for results, name, top, base in ((ratio, "quote_ratio", ratio_top, 100), (share, "quote_share", share_top, 200)):
+        most = round(top * base)
+        assert status_of(results(0), name) == "PASS"
+        assert status_of(results(most), name) == "PASS"
+        assert status_of(results(most + round(0.05 * base)), name) == "WARN"
+    (detail,) = details_of(ratio(round(ratio_top * 100) + 5), "quote_ratio")
+    assert detail == f"quote characters / CJK characters = {ratio_top + 0.05:.2f}, at most {ratio_top} for {density}"
+    (detail,) = details_of(share(round(share_top * 200) + 10), "quote_share")
+    assert detail == f"quote characters are {share_top + 0.05:.0%} of the prose, at most {share_top:.0%} for {density}"
 
 
-def test_same_language_share_ignores_quote_density():
+def test_same_language_share_follows_quote_density():
     note = "## A\n\n" + " ".join(["word"] * 20) + ' "a quotation of some length here, long enough to count" (0:30).\n'
-    for d in ("light", "standard", "dense"):
-        assert status_of(check_note(note, "en", "deep", 90, "markdown", "en", quote_density=d), "quote_share") == "PASS"
+    for d, top in (("light", 0.1), ("standard", 0.25), ("dense", 0.4)):
+        results = check_note(note, "en", "deep", 90, "markdown", "en", quote_density=d)
+        assert status_of(results, "quote_share") == ("PASS" if d == "dense" else "WARN")
         # 44 quoted characters over the prose's 130 non-space characters (the citation is left out)
-        assert measure_note(note, "en", "deep", 90, "en", quote_density=d)["quote_share"] == {
-            "value": 0.34, "window": [0.1, 0.4],
-        }
+        assert measure_note(note, "en", "deep", 90, "en", quote_density=d)["quote_share"] == {"value": 0.34, "max": top}
     with pytest.raises(ValueError):
         check_note(note, "en", "deep", 90, "markdown", "en", quote_density="heavy")
 
 
-def test_h2_count_cap_scales_with_duration():
-    def note(n):
-        return "\n\n".join(f"## Part {i}\n\nSome prose." for i in range(n)) + "\n"
+QUOTATION = '"the rate stays fixed" '
 
-    # cap = max(16, ceil(16 * duration_min / 90)): 16 at 90 minutes, 32 at 180
-    assert status_of(check_note(note(16), "en", "deep", 90, "markdown"), "h2_count") == "PASS"
-    assert status_of(check_note(note(17), "en", "deep", 90, "markdown"), "h2_count") == "WARN"
-    assert status_of(check_note(note(32), "en", "deep", 180, "markdown"), "h2_count") == "PASS"
-    assert status_of(check_note(note(33), "en", "deep", 180, "markdown"), "h2_count") == "WARN"
+
+@pytest.mark.parametrize("density, count, status, detail", [
+    ("standard", 1, "PASS", None),
+    ("standard", 2, "WARN", "2 quotes in paragraph 'It says {}', at most 1 for standard"),
+    ("standard", 4, "FAIL", "4 quotes in paragraph 'It says {}'"),
+    ("light", 3, "WARN", "3 quotes in paragraph 'It says {}', at most 1 for light"),
+    ("dense", 3, "PASS", None),
+    ("dense", 4, "FAIL", "4 quotes in paragraph 'It says {}'"),
+])
+def test_quotations_in_a_paragraph(density, count, status, detail):
+    paragraph = "It says " + QUOTATION * count + "(0:42)."
+    results = check_note(f"## A\n\n{paragraph}\n", "en", "deep", 90, "markdown", "en", quote_density=density)
+    assert status_of(results, "quotes_per_paragraph") == status
+    start = paragraph.removeprefix("It says ")[:51] + "…"
+    assert details_of(results, "quotes_per_paragraph") == ([detail.format(start)] if detail else [])
+
+
+def test_a_paragraph_with_too_many_quotations_hides_no_other():
+    """The worst paragraph gives the status, and each has its line."""
+    md = f"## A\n\nTwo: {QUOTATION * 2}(0:42).\n\nFour: {QUOTATION * 4}(0:42).\n"
+    results = check_note(md, "en", "deep", 90, "markdown", "en")
+    assert status_of(results, "quotes_per_paragraph") == "FAIL"
+    assert [d[:20] for d in details_of(results, "quotes_per_paragraph")] == ["2 quotes in paragrap", "4 quotes in paragrap"]
+
+
+def test_h2_count_cap_scales_with_duration():
+    def results(n, minutes):
+        note = "\n\n".join(f"## Part {i}\n\nSome prose." for i in range(n)) + "\n"
+        return check_note(note, "en", "deep", minutes, "markdown")
+
+    # the top is max(16, ceil(minutes / 5)): 18 at 90 minutes, 36 at 180
+    assert status_of(results(18, 90), "h2_count") == "PASS"
+    assert details_of(results(19, 90), "h2_count") == ["19 topics (H2), at most 18"]
+    assert status_of(results(36, 180), "h2_count") == "PASS"
+    assert status_of(results(37, 180), "h2_count") == "WARN"
+    assert status_of(results(16, 20), "h2_count") == "PASS"
+    assert status_of(results(17, 20), "h2_count") == "WARN"
+
+
+FIXED_EN = ("About the course", "Exercises", "Formula table", "Pretest", "Not covered and errata")
+FIXED_ZH = ("课程与考试", "习题", "公式表", "课前测", "未讲到的内容和勘误")
+CHECK = "<!-- tal:check -->\n1. Why?\n   <details><summary>Answer</summary>\n\n   So (0:42).\n\n   </details>\n<!-- /tal:check -->"
+
+
+def test_topics_are_counted_not_the_fixed_sections():
+    def topics(md, lang="en"):
+        count = measure_note(md, lang, "deep", 90, lang)["h2"]["count"]
+        return count, details_of(check_note(md, lang, "deep", 90, "markdown", lang), "thin_section")
+
+    def part(heading, body):
+        return f"## {heading}\n\n{body}\n\n"
+
+    three = "".join(part(f"Topic {n}", f"{words_and(90)} (0:42).\n\n{CHECK}") for n in (1, 2, 3))
+    fixed = "".join(part(heading, "Two words.") for heading in FIXED_EN)
+    assert topics("# Title\n\n" + three + fixed) == (3, [])
+    assert topics("# Title\n\n" + three + fixed.lower() + part("PRETEST", "Two words.")) == (3, [])
+    assert topics(three + part("Part", "two words"))[1] == ["section 'Part' has 2 words"]
+    assert topics(three + part("Part", "two words"))[0] == 4
+    # the fixed strings hold in any note, whatever its language
+    zh = "".join(part(f"主题{n}", "利" * 150 + "（0:42）。") for n in "一二三")
+    assert topics(zh + "".join(part(heading, "两个字。") for heading in FIXED_ZH), "zh") == (3, [])
+    assert topics(three + "".join(part(heading, "Two words.") for heading in FIXED_ZH)) == (3, [])
+    # a section of nothing but a table, or of marker sections, is no topic
+    table = "| Number | Formula |\n|---|---|\n| 1 | $x$ |"
+    assert topics(three + part("All formulas", table)) == (3, [])
+    assert topics(three + part("Questions", CHECK) + part("More questions", f"{CHECK}\n\n{CHECK}")) == (3, [])
+    assert topics(three + part("Rates", f"See this.\n\n{table}"))[0] == 4
+    # in another language nothing after the last questions is a topic
+    german = part("Zins", f"{words_and(90)}\n\n{CHECK}") + part("Zinseszins", f"{words_and(90)}\n\n{CHECK}")
+    assert topics(german + part("Zum Kurs", "Zwei Wörter.") + part("Übungen", "Zwei Wörter."), "de") == (2, [])
+    assert topics(german + part("Zum Kurs", "Zwei Wörter.")) == (3, ["section 'Zum Kurs' has 2 words"])
+    assert topics(part("Zins", words_and(90)) + part("Zum Kurs", "Zwei Wörter."), "de") == (
+        2, ["section 'Zum Kurs' has 2 words"])
+
+
+def test_bold_counts_from_the_first_topic():
+    def bold(md):
+        return details_of(check_note(md, "en", "deep", 90, "markdown"), "bold")
+
+    head = "# Title\n\n**In short.** " + "**one** " * 20 + "(0:42).\n\n"
+    assert bold(head + "## A\n\n" + "**one** " * 15 + "\n") == []
+    assert bold(head + "## A\n\n" + "**one** " * 16 + "\n") == ["16 bold spans, at most 15"]
+    assert bold(head) == ["21 bold spans, at most 15"]
 
 
 def test_unknown_goal_raises():
@@ -264,6 +355,136 @@ def test_length_ceiling_has_a_floor():
     assert status_of(check_note(cjk + "利" * 200 + "\n", "zh", "deep", 3, "markdown"), "length") == "WARN"
 
 
+EVERY_PART = {
+    "en": """# Interest grows
+
+**In short.** Money grows over time (slide 1, 0:42).
+
+How to read this note: nothing here counts.
+
+- [Rates and time](#rates-and-time)
+
+## Rates and time
+
+A rate $r = 0.05$ is paid `every single day` on<br>your money (slide 1, [1:00](https://example.org/w?t=60)–1:15).
+$$
+B = P(1+r)^n \\text{ after the years}
+$$
+
+<!-- a comment says nothing -->
+- one point
+- two <b>more</b> points (tutor)
+
+| Year | Balance |
+|---|---|
+| first | \\$105 |
+
+> Interest earns interest too. (slide 2, 1:15)
+
+> [!NOTE]
+> This box is mine ( Tutor ).
+
+### Worked example: one year
+
+```python
+nothing = "in here counts"
+```
+
+![A chart of the balance](figures/a.png)
+
+*It grows every year (slide 1).*
+
+<details><summary>Answer</summary>
+
+It is 105.
+
+</details>
+
+<!-- tal:check -->
+1. What does this count?
+<details><summary>Answer</summary>Nothing.</details>
+<!-- /tal:check -->
+""",
+    "zh": """# 复利增长
+
+**本讲概要。**钱会随时间变多（slide 1, 0:42）。
+
+阅读说明：这里什么都不算。
+
+- [利率和时间](#利率和时间)
+
+## 利率和时间
+
+利率 $r = 0.05$ 每年付 `代码不算` 一次<br>利息（slide 1, 1:00–1:15）。
+
+$$B = P(1+r)^n \\text{本金}$$
+
+- 第一点
+- 第<b>二</b>点（ 助教 ）
+
+| 年份 | 余额 |
+|---|---|
+| 第一年 | 105 元 |
+
+> 利息也会生息。（slide 2, 1:15）
+
+> [!NOTE]
+> 这一框是我的(助教)。
+
+### 例题：第一年
+
+~~~python
+没有 = "一个字算"
+~~~
+
+![余额的折线图](figures/a.png)
+
+*每年都在变多（slide 1）。*
+
+<details><summary>答案</summary>
+
+是 105 元。
+
+</details>
+
+<!-- tal:check -->
+1. 这里算多少？
+<details><summary>答案</summary>不算。</details>
+<!-- /tal:check -->
+""",
+}
+
+
+@pytest.mark.parametrize("lang, head, section", [
+    # H1 2, In short 6; heading 3, text 7, list 2 + 3, table 4, blockquote 4, box 4, H3 4, details 4
+    ("en", 2 + 6, 7 + 2 + 3 + 4 + 4 + 4 + 4 + 4),
+    # H1 4, In short 4 + 7; heading 5, text 9, list 3 + 3, table 2 + 2 + 3 + 1, blockquote 6, box 6, H3 5, details 4
+    ("zh", 4 + 11, 9 + 3 + 3 + 8 + 6 + 6 + 5 + 4),
+])
+def test_what_counts_in_the_length(lang, head, section):
+    md = EVERY_PART[lang]
+    heading = {"en": 3, "zh": 5}[lang]
+    assert measure_note(md, lang, "deep", 3.0, lang)["length"]["total"] == head + heading + section
+    results = check_note(md, lang, "deep", 3.0, "markdown", lang)
+    name, unit = {"en": ("Rates and time", "words"), "zh": ("利率和时间", "CJK characters")}[lang]
+    assert details_of(results, "thin_section") == [f"section '{name}' has {section} {unit}"]
+
+
+def test_a_note_without_a_heading_is_all_body():
+    assert measure_note("How to read this: count me.\n", "en", "deep", 3.0, "en")["length"]["total"] == 6
+    assert measure_note("How to read this: count me.\n\n## A\n\nb\n", "en", "deep", 3.0, "en")["length"]["total"] == 2
+
+
+def test_long_paragraphs_leave_the_mark_and_formulas_out():
+    def details(tail):
+        md = f"## Part\n\n{words_and(180)}{tail}\n"
+        return details_of(check_note(md, "en", "deep", 90, "markdown"), "long_paragraph")
+
+    assert details(" $a b c$ (tutor)") == []
+    assert details("\n$$\na = b\n$$\n(slide 1)") == []
+    assert details("\n$$\na = b\n$$\none more (slide 1)") != []
+
+
 def words_and(count, after=""):
     """Local helper: that many words, then ``after``."""
     return " ".join(["word"] * count) + after
@@ -309,7 +530,7 @@ def share(md):
 def test_quote_measures_are_the_same_before_and_after_cite_link():
     md = resources.files("tutor_any_lecture").joinpath("data", "sample", "explanation.md").read_text(encoding="utf-8")
     plain = measure_note(md, "en", "deep", 3.0, "en")
-    assert plain["quote_share"]["value"] == 0.2
+    assert plain["quote_share"]["value"] == 0.23
     for url in (YT, PANOPTO):
         linked, count = link_times(md, url)
         assert count > 0

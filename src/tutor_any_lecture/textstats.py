@@ -39,6 +39,10 @@ INLINE_MATH_RE = re.compile(r"\$(?=\S)[^$\n]*?(?<=\S)\$(?!\d)")
 MD_LINK_URL_RE = re.compile(r"(!?\[[^\]\n]*\])\([^)\n]*\)")
 ANGLE_URL_RE = re.compile(r"<https?://[^>\s]*>")
 BARE_URL_RE = re.compile(r"https?://\S+")
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+HTML_TAG_RE = re.compile(r"</?[A-Za-z][^>\n]*>")
+# The mark on what is the tutor's own.
+MARK_RE = re.compile(r"\(\s*(?:tutor|助教)\s*\)|（\s*助教\s*）", re.IGNORECASE)
 # A dollar sign after an odd number of backslashes: the last one escapes it, the pairs before it are row breaks.
 _ESCAPED_DOLLAR_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\\$")
 
@@ -195,6 +199,22 @@ def hide_escaped_dollars(text: str, mark: str) -> str:
     In ``$$a \\\\$$`` the two backslashes are a row break and the signs after them close the formula.
     """
     return _ESCAPED_DOLLAR_RE.sub(lambda m: m.group(1) + mark, text)
+
+
+# Stands for each character of a formula in ``mask_math``, and for each of the two of ``\\$`` while it looks for them.
+_MATH_MASK = "\ue009"
+_ESCAPED_DOLLAR_MASK = "\ue00a"
+
+
+def mask_math(text: str) -> str:
+    """``text`` with each character of its formulas masked, so that a position stays the same position.
+
+    A formula is $$…$$, \\[…\\], \\(…\\), then inline $…$; ``\\$`` is a currency sign and stays.
+    """
+    text = hide_escaped_dollars(text, _ESCAPED_DOLLAR_MASK * 2)
+    for pattern in (DISPLAY_MATH_RE, BRACKET_MATH_RE, PAREN_MATH_RE, INLINE_MATH_RE):
+        text = pattern.sub(lambda m: re.sub(r"[^\n]", _MATH_MASK, m.group()), text)
+    return text.replace(_ESCAPED_DOLLAR_MASK * 2, "\\$")
 
 
 def strip_markup(text: str) -> str:
