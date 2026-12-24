@@ -189,6 +189,10 @@ _NO_SOUND_TRACK = (
     "This address has no sound track of its own, only the whole video, which tutor-any-lecture never downloads. "
     + _FILE_WAYS
 )
+# When a course page's own captions are not healthy and there is nothing to compare them with.
+_YOUTUBE_NOT_ASKED = (
+    "the page's own captions are not healthy, and YouTube could not be asked for better ones ({reason})"
+)
 # How often the sound is asked for, in all, when its server answers 403: YouTube now and then refuses
 # an address that its page has just handed out.
 _SOUND_GOES = 3
@@ -296,15 +300,22 @@ def _reason(error: Exception) -> str:
     """yt-dlp's message on one line, without colour codes or a leading "ERROR: ".
 
     It ends before the first sentence that advises cookies or an option of yt-dlp's command
-    line; the error's class name when nothing is left. A video with a passcode gets a sentence
-    of our own: yt-dlp's advises, in the same sentence, to hand the passcode over.
+    line. When that is the very first one, the part of it before the advice is kept: up to the
+    last "; " there, else up to the last ", " or ": ". The error's class name when nothing is
+    left. A video with a passcode gets a sentence of our own: yt-dlp's advises, in the same
+    sentence, to hand the passcode over.
     """
     text = " ".join(_ANSI.sub("", str(error)).split()).removeprefix("ERROR: ")
     if _PASSCODE_OPTION in text:
         return _PASSCODE_REASON
     text = text.partition(_BUG_REPORT)[0]
-    kept = itertools.takewhile(lambda s: not _ADVICE.search(s), re.split(r"(?<=\.) ", text))
-    return " ".join(kept) or type(error).__name__
+    kept = " ".join(itertools.takewhile(lambda s: not _ADVICE.search(s), re.split(r"(?<=\.) ", text)))
+    if not kept and (advice := _ADVICE.search(text)):
+        before = text[: advice.start()]
+        # "; " first: what follows it may be advice with a comma of its own ("; see …, and try --x").
+        reason = re.match(r"(.*); ", before) or re.match(r"(.*)[,:] ", before)
+        kept = reason[1] if reason else ""
+    return kept or type(error).__name__
 
 
 def _reported(error: BaseException) -> BaseException | None:
@@ -586,6 +597,7 @@ def acquire_url(
     refuse_overwrite(unit, force)
 
     page = own = read = None
+    only_the_page = False  # whether the page's own captions are all there is: YouTube cannot be read
     if is_course_page(_with_scheme(url)):
         page = _course_page(_with_scheme(url))
         url = _YOUTUBE_ADDRESS.format(page.videos[0])
@@ -593,7 +605,13 @@ def acquire_url(
         if own is not None:
             # YouTube is needed for the length only; without one the captions are taken all the same.
             read = _metadata_in_a_hurry(url)
-            if read is None and health(own[1], None).ok:
+            if read is None and not health(own[1], None).ok:
+                try:
+                    read = _metadata(url)  # with patience: now its captions or its sound are wanted
+                except Exception as e:  # as in _metadata_in_a_hurry, the run goes on
+                    only_the_page = True
+                    print(_YOUTUBE_NOT_ASKED.format(reason=_reason(e)), file=sys.stderr)
+            if read is None:
                 read = {"extractor_key": "Youtube"}, []
     info, warnings = read or _metadata(url)
     if page is not None and page.title:
@@ -641,10 +659,10 @@ def acquire_url(
     if healthy:
         return keep(healthy[0])
 
-    # The audio rung, when the learner switched it on; no platform is refused. Otherwise the
-    # best unhealthy track is kept and reported (the command exits 1); with no track at all
-    # the learner must bring a file.
-    if profile.public_video_audio != "on":
+    # The audio rung, when the learner switched it on; no platform is refused. Otherwise, and
+    # when the site that holds the sound cannot be read, the best unhealthy track is kept and
+    # reported (the command exits 1); with no track at all the learner must bring a file.
+    if profile.public_video_audio != "on" or only_the_page:
         if tried:
             return keep(max(tried, key=lambda t: t[3].coverage))
         raise no_captions

@@ -1457,7 +1457,20 @@ def test_other_failures_are_not_tried_again(monkeypatch, fake_asr, tmp_path, pro
     ("[x] 1: Part 2 -- the proof is gone. Ask the owner", "[x] 1: Part 2 -- the proof is gone. Ask the owner"),
     ("[x] 1: Too old. Update with yt-dlp -U", "[x] 1: Too old."),
     ("[youtube] abc: Video unavailable", "[youtube] abc: Video unavailable"),
-], ids=["list-formats", "proxy", "issue", "a-dash-of-its-own", "update", "clean"])
+    # The reason and the advice in one sentence: the reason stays.
+    ('[generic] Got HTTP Error 403 caused by Cloudflare anti-bot challenge; try again with  --extractor-args '
+     '"generic:impersonate"', "[generic] Got HTTP Error 403 caused by Cloudflare anti-bot challenge"),
+    ("[generic] Got HTTP Error 403 caused by Cloudflare anti-bot challenge; see  "
+     "https://github.com/yt-dlp/yt-dlp#impersonation  for how to install the required impersonation dependency, and "
+     'try again with  --extractor-args "generic:impersonate"',
+     "[generic] Got HTTP Error 403 caused by Cloudflare anti-bot challenge"),
+    ("UNSAFE_LEGACY_RENEGOTIATION_DISABLED: Try using --legacy-server-connect", "UNSAFE_LEGACY_RENEGOTIATION_DISABLED"),
+    ("[x] 1: Cannot refresh access token, login with yt-dlp or refresh cookies in browser",
+     "[x] 1: Cannot refresh access token"),
+    ("Session cookies are required for this URL and can be passed with the --cookies option. The "
+     "--cookies-from-browser option will not work", "DownloadError"),
+], ids=["list-formats", "proxy", "issue", "a-dash-of-its-own", "update", "clean", "challenge", "challenge-and-install",
+        "old-server", "token", "cookies-only"])
 def test_no_reason_advises_an_option_of_ytdlp(said, kept):
     assert url_module._reason(yt_dlp.utils.DownloadError(f"ERROR: {said}")) == kept
 
@@ -1595,15 +1608,36 @@ def test_course_page_with_a_broken_track_goes_on(monkeypatch, tmp_path, profile_
     assert capsys.readouterr().err == ""
 
 
-def test_course_page_with_a_looping_track_needs_youtube(monkeypatch, tmp_path, profile_off):
+@pytest.mark.parametrize("switch", ["off", "on"])
+@pytest.mark.parametrize("error, reason", [
+    (UNREACHABLE, "could not read the video page: [youtube] abc_DEF-123: no answer"),
+    (RuntimeError("a fault of yt-dlp's own"), "a fault of yt-dlp's own"),
+], ids=["unreachable", "fault"])
+def test_course_page_with_a_looping_track_is_kept_without_youtube(
+    tmp_cfg, monkeypatch, fake_asr, tmp_path, capsys, switch, error, reason
+):
+    if switch == "on":
+        assert main(["profile", "set", "public_video_audio", "on", "--i-understand"]) == 0
+        capsys.readouterr()
     # Unhealthy without any length: YouTube is asked again, now with patience.
     pages = {LECTURE: course_page(), TRACK: "WEBVTT\n\n" + "\n".join(
         f"{_ts(i * 10)} --> {_ts(i * 10 + 9)}\nthe same words\n" for i in range(60))}
-    fake = _install(monkeypatch, info(), info_error=UNREACHABLE, pages=pages)
-    with pytest.raises(AcquireError, match="could not read the video page"):
-        acquire_url(LECTURE, tmp_path, profile_off, False)
+    fake = _install(monkeypatch, info(), info_error=error, pages=pages)
+    assert main(["acquire", "url", "--url", LECTURE, "--unit", str(tmp_path)]) == 1
     assert [o["socket_timeout"] for o in fake.all_opts if "extract_flat" in o] == [5, 15]
-    assert not UnitPaths(tmp_path).transcript.exists()
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert (result["status"], result["acquisition"], result["title"]) == ("unhealthy", "cc", "Lecture 3: Tying a Knot")
+    assert result["health"]["ok"] is False and result["health"]["duration_known"] is False
+    assert captured.err == (
+        f"the page's own captions are not healthy, and YouTube could not be asked for better ones ({reason})\n"
+    )
+    src = read_source(tmp_path)
+    assert (src["url"], src["platform"], src["duration"]) == (WATCH, "youtube", None)
+    assert src["health"] == result["health"]
+    assert len(Transcript.from_json(UnitPaths(tmp_path).transcript).segments) == 60
+    # The sound lies on YouTube too: with the switch on it is not asked for.
+    assert fake.sounds_asked == 0 and fake.caption_requests == [] and fake_asr.calls == []
 
 
 def test_course_page_sound(monkeypatch, fake_asr, tmp_path, profile_on):
