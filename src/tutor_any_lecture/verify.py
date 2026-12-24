@@ -8,6 +8,7 @@ same names; a check whose output is not in plan.json is a PASS entry marked skip
 from __future__ import annotations
 
 import json
+import math
 import re
 import unicodedata
 from bisect import bisect_right
@@ -17,12 +18,22 @@ from pathlib import Path
 
 from .cards import load_cards, miss_rewritten, validate_cards
 from .checks import NOT_APPLIED, CheckResult
-from .citations import Citation, format_seconds, link_time_problems, link_times, parse, resolve, time_link_platform
+from .citations import (
+    TIME,
+    Citation,
+    format_seconds,
+    link_time_problems,
+    link_times,
+    parse,
+    resolve,
+    time_link_platform,
+)
 from .conceptmap import load_map, validate_map
 from .items import load_items, validate_items
 from .notecheck import (
     CALLOUT_START_RE,
     CALLOUT_TYPES,
+    HEADING_RE,
     INLINE_QUOTE_RE,
     THRESHOLDS,
     check_note,
@@ -54,7 +65,7 @@ from .textstats import (
     strip_code,
     unsegmented,
 )
-from .transcript import Transcript
+from .transcript import Segment, Transcript, clock_seconds
 from .unit import UnitPaths
 
 REPORT_PASS = "Automated checks passed; not visually reviewed."
@@ -70,6 +81,10 @@ _DOLLAR_PLACEHOLDER = "\ue000"
 # "slides N–M" (en dash or hyphen-minus) is a range when N <= M; "slide N" takes one number.
 # Any number of them on a line.
 NOT_COVERED_SLIDE_RE = re.compile(r"slides\s+(\d+)\s*[–-]\s*(\d+)|slides?\s+(\d+)", re.IGNORECASE)
+# "3:00–10:00" or "3:00": two times joined by a hyphen, an en dash or an em dash are a range.
+NOT_COVERED_TIME_RE = re.compile(rf"(?<!\d)(?<!\d:)({TIME})(?:[^\S\n]*[-–—][^\S\n]*({TIME}))?(?!:?\d)")
+# coverage names this many stretches of the recording and counts the rest.
+STRETCHES_NAMED = 8
 
 # terms
 NOTE_CALLOUT_RE = re.compile(r"^\s*>\s*\[!NOTE\]", re.IGNORECASE)
@@ -180,6 +195,11 @@ def _code_and_math_free(md: str) -> tuple[str, str]:
     for pattern in (DISPLAY_MATH_RE, BRACKET_MATH_RE, PAREN_MATH_RE, INLINE_MATH_RE):
         text = pattern.sub(" ", text)
     return code_free, text.replace(_DOLLAR_PLACEHOLDER, "\\$")
+
+
+def _link_text(m: re.Match) -> str:
+    """What a match of ``MD_LINK_URL_RE`` shows: the text of the link or the image."""
+    return m.group(1).lstrip("!")[1:-1]
 
 
 def _slide_number(page) -> int:
@@ -363,7 +383,7 @@ def _quote_parts(quote: str) -> list[str]:
     text: neither is an editorial mark.
     """
     text = INLINE_CODE_RE.sub(lambda m: NOT_LETTER_OR_DIGIT_RE.sub(" ", m.group(0).strip("`")), quote)
-    text = MD_LINK_URL_RE.sub(lambda m: m.group(1).lstrip("!")[1:-1], text)
+    text = MD_LINK_URL_RE.sub(_link_text, text)
     parts = []
     for raw in EDITORIAL_RE.split(text):
         part = _quote_norm(raw)
@@ -679,7 +699,81 @@ def _sections_without_a_picture(md: str, pages: list[Page], target: str, listed:
     return warnings
 
 
-def _check_coverage(cits, pages, md, target: str) -> dict:
+def _without_anchor_lines(prose: str) -> str:
+    """``prose`` without its anchor lines: the first line with text after a heading, when it
+    holds nothing but citation groups and the marks of italics or bold."""
+    kept: list[str] = []
+    follows_heading = False
+    for line in prose.split("\n"):
+        if HEADING_RE.match(line):
+            follows_heading = True
+        elif follows_heading and line.strip():
+            follows_heading = False
+            groups = {c.raw for c in parse(line)}
+            rest = line
+            for raw in groups:
+                rest = rest.replace(raw, "")
+            if groups and not re.sub(r"[*_\s]", "", rest):
+                continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
+def _cited_times(md: str) -> list[tuple[float, float | None]]:
+    """The times that the lecture prose cites and the not-covered section lists, as (start, end or None)."""
+    prose = _without_anchor_lines(strip_marker_sections(strip_code(md)))
+    times = [(c.start, c.end) for c in parse(prose) if c.kind == "time"]
+    listed = MD_LINK_URL_RE.sub(_link_text, "\n".join(marker_sections(md)["not-covered"]))
+    for m in NOT_COVERED_TIME_RE.finditer(listed):
+        times.append((clock_seconds(m.group(1)), clock_seconds(m.group(2)) if m.group(2) else None))
+    return times
+
+
+def _reach(start: float, end: float | None, segments: list[Segment]) -> tuple[int, int]:
+    """The whole seconds of the recording that one cited time or range covers.
+
+    A single time goes on to the end of its segment: of those that start before the next full
+    second and end after the time, the one that starts last. Without such a segment it covers
+    only itself.
+    """
+    if end is not None:
+        return int(min(start, end)), int(max(start, end))
+    held = [(s.start, s.end) for s in segments if s.start < start + 1 and s.end > start]
+    return int(start), int(max(held)[1]) if held else int(start)
+
+
+def _uncited_stretches(md: str, segments: list[Segment]) -> list[tuple[int, int]]:
+    """The stretches of the recording of ``uncited_stretch_s`` or longer that nothing reaches, in time order.
+
+    All in whole seconds, as a note writes them: the times that name a stretch are then the
+    times that settle it. A stretch begins and ends where something is said.
+    """
+    spoken = [(int(s.start), int(s.end)) for s in segments]
+    stretches: list[tuple[int, int]] = []
+    after = -math.inf  # nothing between this second and ``start`` is reached
+    for start, end in [*sorted(_reach(a, b, segments) for a, b in _cited_times(md)), (math.inf, math.inf)]:
+        said = [(a, b) for a, b in spoken if b > after and a < start]
+        if said:
+            first, last = max(after, min(a for a, _ in said)), min(start, max(b for _, b in said))
+            if last - first >= THRESHOLDS["uncited_stretch_s"]:
+                stretches.append((first, last))
+        after = max(after, end)
+    return stretches
+
+
+def _stretch_warnings(md: str, transcript: Transcript | None) -> list[str]:
+    """One line that names the longest stretches of the recording the note leaves out; none without any."""
+    stretches = _uncited_stretches(md, transcript.segments) if transcript is not None else []
+    if not stretches:
+        return []
+    longest = sorted(stretches, key=lambda s: (s[0] - s[1], s[0]))[:STRETCHES_NAMED]
+    named = ", ".join(f"{format_seconds(a)}–{format_seconds(b)}" for a, b in sorted(longest))
+    rest = len(stretches) - len(longest)
+    more = f" (and {rest} more)" if rest else ""
+    return [f"the recording at {named}{more} is neither cited nor listed in the not-covered section"]
+
+
+def _check_coverage(cits, pages, md, target: str, transcript: Transcript | None) -> dict:
     cited = _slide_spans(cits)
     listed: list[tuple[int, int]] = []
     not_covered = "\n".join(marker_sections(md)["not-covered"])
@@ -697,7 +791,7 @@ def _check_coverage(cits, pages, md, target: str) -> dict:
     # Photo copies and pages of a PDF that are pictures, as long as no one has read them. One
     # that is listed as not covered warns too: its text is still missing.
     not_yet = [_not_yet_transcribed(run) for run in _waiting_runs(pages)]
-    warnings = not_yet + _sections_without_a_picture(md, pages, target, listed)
+    warnings = not_yet + _sections_without_a_picture(md, pages, target, listed) + _stretch_warnings(md, transcript)
     status = "FAIL" if details else "WARN" if warnings else "PASS"
     return _entry("coverage", status, details + warnings)
 
@@ -988,7 +1082,7 @@ def run_verify(unit: Path) -> dict:
 
     checks = [
         _check_citations(cits, pages, duration, transcript, facts.slides_only, md, source, lang),
-        _check_coverage(cits, pages, md, plan.output_target),
+        _check_coverage(cits, pages, md, plan.output_target, transcript),
         _check_terms(note_text, sources, lang),
         _check_numbers(note_text, sources),
         _fold(

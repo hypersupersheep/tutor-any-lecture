@@ -54,6 +54,8 @@ THRESHOLDS = {
     # (its keys are plan.QUOTE_DENSITIES, in that order).
     "cross_language_quote_ratio": {"light": (0.15, 0.6), "standard": (0.4, 1.2), "dense": (1.0, 2.0)},
     "same_language_quote_share": (0.10, 0.40),
+    # A stretch of the recording of this many seconds or more is cited, or listed as not covered.
+    "uncited_stretch_s": 90,
 }
 
 GOALS = ("deep", "exam", "quick")
