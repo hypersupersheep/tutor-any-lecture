@@ -251,6 +251,29 @@ def test_pretest_missing_pre_prompt_warns():
     assert status_of(r, "tracked_leak") == "PASS"
 
 
+def test_assignment_must_hold_the_tracked_concepts():
+    def variants(assigned, items=ITEMS):
+        (result,) = [r for r in validate_items(items, PLAN, None, "en", assigned) if r.name == "variants"]
+        return result.status, result.details
+
+    redraw = "run `tutor-any-lecture items assign --unit DIR --force`, then write the pretest section again"
+    a = assign_variants(ITEMS, "C|U1")
+    assert variants(a) == ("PASS", [])
+    # c5 got its variants after the assignment: no phase would ask it
+    older = {"seed": "s", "concepts": {c: a["concepts"][c] for c in ("c1", "c2", "c3", "c4")}}
+    assert variants(older) == ("FAIL", [f"c5: not in assignment.json, so it would never be asked; {redraw}"])
+    # c5 took the place of c0
+    replaced = {"seed": "s", "concepts": {**older["concepts"], "c0": a["concepts"]["c5"]}}
+    assert variants(replaced)[1] == [
+        f"c5: not in assignment.json, so it would never be asked; {redraw}",
+        f"c0: in assignment.json but no longer tracked; {redraw}",
+    ]
+    # without its variants the concept is named once: a new draw would not help yet
+    four = {**ITEMS, "tracked": {c: v for c, v in ITEMS["tracked"].items() if c != "c5"}}
+    for assigned in (a, older):
+        assert variants(assigned, four) == ("FAIL", ["c5: tracked in plan.json but has no variants in items.json"])
+
+
 def test_find_item_and_get(tmp_path, capsys):
     assert find_item(ITEMS, "c2-B").variant == "B"
     assert find_item(ITEMS, "p1").variant is None

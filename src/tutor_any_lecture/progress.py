@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import sys
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -16,6 +17,7 @@ from . import items as itembank
 from .items import ASSIGNED_PHASES, OPTIONAL_PHASES, find_item, load_items
 from .plan import load_plan, safe_name
 from .progress_svg import ChartRow, write_chart
+from .textstats import INLINE_CODE_RE, INLINE_MATH_RE
 from .unit import UnitPaths, find_unit
 
 PHASES = ("pre", "post", "d1", "d7", "d21", "practice")
@@ -120,6 +122,14 @@ def load_attempts(course: str, workspace: Path) -> list[Attempt]:
             # Not the warnings module: a skipped line must not stop a command run with -W error.
             print(f"warning: {path}: line {n} skipped: {parsed}", file=sys.stderr)
     return out
+
+
+def require_log(course: str, workspace: Path) -> None:
+    """FileNotFoundError when ``course`` has no log; the message names the courses that have one."""
+    if _course_file(workspace, course, ".jsonl").exists():
+        return
+    known = sorted(p.stem for p in _progress_dir(workspace).glob("*.jsonl"))
+    raise FileNotFoundError(f"no progress log for course '{course}'; courses with a log: {', '.join(known) or 'none'}")
 
 
 def _is_string(v) -> bool:
@@ -229,6 +239,25 @@ def _assigned(phase: str, items: dict, assignment: dict | None) -> list[str] | N
     return None
 
 
+def _check_day(day: date, phase: str, unit: str, attempts) -> None:
+    """ValueError when ``day`` lies before the first day of a quiz that comes before ``phase``:
+    the pretest for post, the pretest and the post quiz for a review.
+
+    The earliest day of an answer always counts, so a day that is too early (last year's,
+    typed in January) could not be corrected by logging the item again.
+    """
+    if phase in ("pre", "practice"):
+        return
+    states = _phase_states(attempts).get(unit, {})
+    for earlier in ("pre",) if phase == "post" else ("pre", "post"):
+        if earlier not in states:
+            continue
+        first = min(states[earlier].first_days.values())
+        if day < first:
+            raise ValueError(f"{phase} cannot be on {day.isoformat()}: "
+                             f"the first {earlier} answer of unit {unit!r} is of {first.isoformat()}")
+
+
 def log_from_unit(
     unit: Path,
     item_id: str,
@@ -244,7 +273,8 @@ def log_from_unit(
 
     ``day`` is the day the answer was given (default: today), for an answer logged later.
     ``answer`` is the learner's answer, kept without surrounding whitespace (empty: None).
-    An item given a phase other than its own raises ValueError and writes nothing.
+    An item given a phase other than its own, or a ``day`` before the unit's quiz that comes
+    first, raises ValueError and writes nothing.
     """
     paths = UnitPaths(unit)
     plan = load_plan(paths.plan)
@@ -253,6 +283,8 @@ def log_from_unit(
     own, assignment = _own_phase(item, paths)
     if phase != own:
         raise ValueError(f"item {item.id} belongs to phase {own}, not {phase}")
+    if day is not None:
+        _check_day(day, phase, plan.unit, load_attempts(plan.course, workspace))
     answer = answer.strip() if answer is not None else None
     a = Attempt(
         ts=_stamp(day),
@@ -413,12 +445,12 @@ def paired_scores(attempts, first: str, second: str) -> dict[str, dict[str, floa
     return out
 
 
-def _gain_means(scores) -> tuple[float, float] | None:
-    """(mean pre, mean post) over the units with pre and post and pre < 1; None when there is none."""
+def _gain_means(scores) -> tuple[float, float, int] | None:
+    """(mean pre, mean post, number of units) over the units with pre and post and pre < 1; None when there is none."""
     units = [s for s in scores.values() if "pre" in s and "post" in s and s["pre"] < 1]
     if not units:
         return None
-    return _mean(s["pre"] for s in units), _mean(s["post"] for s in units)
+    return _mean(s["pre"] for s in units), _mean(s["post"] for s in units), len(units)
 
 
 def normalized_gain(scores) -> float | None:
@@ -429,19 +461,19 @@ def normalized_gain(scores) -> float | None:
     means = _gain_means(scores)
     if means is None:
         return None
-    pre, post = means
+    pre, post, _ = means
     return (post - pre) / (1 - pre)
 
 
-def _retention_means(scores) -> tuple[float, float] | None:
-    """(mean post, mean d7) over the units with both; None when none qualifies or the mean post is 0."""
+def _retention_means(scores) -> tuple[float, float, int] | None:
+    """(mean post, mean d7, number of units) over the units with both; None when none qualifies or the mean post is 0."""
     units = [s for s in scores.values() if "post" in s and "d7" in s]
     if not units:
         return None
     post = _mean(s["post"] for s in units)
     if post == 0:
         return None
-    return post, _mean(s["d7"] for s in units)
+    return post, _mean(s["d7"] for s in units), len(units)
 
 
 def retention(scores) -> float | None:
@@ -452,7 +484,7 @@ def retention(scores) -> float | None:
     means = _retention_means(scores)
     if means is None:
         return None
-    post, d7 = means
+    post, d7, _ = means
     return d7 / post
 
 
@@ -500,6 +532,28 @@ def due(attempts, today: date) -> list[dict]:
                 continue
             if (st is None or not st.complete) and when <= today:
                 out.append(_due_entry(unit, phase, when, optional, st))
+    out.sort(key=lambda e: (e["due"], e["unit"], DUE_ORDER[e["phase"]]))
+    return out
+
+
+def upcoming(attempts, today: date) -> list[dict]:
+    """The reviews that come after ``today``, as entries of ``due``, in the order of their days.
+
+    A unit whose post quiz is complete has one for each review that is not complete and whose
+    day is still ahead; d1 is left out once the unit's d7 is started.
+    """
+    out = []
+    for unit, phases in _phase_states(attempts).items():
+        post = phases.get("post")
+        if post is None or not post.complete:
+            continue
+        done = post.completion_day()
+        for phase, days, optional in REVIEWS:
+            when = done + timedelta(days=days)
+            st = phases.get(phase)
+            if when <= today or (st is not None and st.complete) or (phase == "d1" and "d7" in phases):
+                continue
+            out.append(_due_entry(unit, phase, when, optional, st))
     out.sort(key=lambda e: (e["due"], e["unit"], DUE_ORDER[e["phase"]]))
     return out
 
@@ -575,6 +629,24 @@ def _percent(x: float | None) -> str:
     return "—" if x is None else f"{_whole(x)}%"
 
 
+# What Markdown (with Obsidian's ==highlight==) would take for markup instead of printing it.
+_MARKUP_RE = re.compile(r"[\\`*_<\[$~&]|=(?==)|(?<==)=")
+
+
+def _literal(text: str) -> str:
+    """``text`` as Markdown that shows it as it is written: ``List<int>`` and ``a*b + c*d``
+    lose nothing. A whole code span or ``$…$`` formula stays one."""
+    out: list[str] = []
+    pos = 0
+    while pos < len(text):
+        found = [m for m in (INLINE_CODE_RE.search(text, pos), INLINE_MATH_RE.search(text, pos)) if m]
+        span = min(found, key=lambda m: m.start(), default=None)
+        start, end = span.span() if span else (len(text), len(text))
+        out.append(_MARKUP_RE.sub(lambda m: "\\" + m.group(), text[pos:start]) + text[start:end])
+        pos = end
+    return "".join(out)
+
+
 def _cell(text: str) -> str:
     """``text`` inside a Markdown table cell."""
     return text.replace("|", "\\|")
@@ -634,28 +706,39 @@ def _sentence(t: _Text, tracked: list[str], scores, gains, retained) -> str:
 
     The gain clause covers pre and post, the retention clause post and day 7; each phase
     neither covers gets the mean of its unit means. Clauses follow the first phase they cover.
+    A clause whose numbers come from some of the units only says from how many.
     """
     if not tracked:
         return t("nothing_yet")
+    total = len(tracked)
+
+    def basis(n: int) -> str:
+        return t("basis", n=n, total=total) if n < total else ""
+
     clauses: list[tuple[int, str]] = []
     covered: set[str] = set()
     gain = normalized_gain(gains)
     if gain is not None:
-        pre, post = _gain_means(gains)
-        clauses.append((0, t("gain_clause", pre=_score(pre), post=_score(post), gain=_percent(gain))))
+        pre, post, n = _gain_means(gains)
+        clauses.append((0, t("gain_clause", pre=_score(pre), post=_score(post), gain=_percent(gain)) + basis(n)))
         covered |= {"pre", "post"}
     kept = retention(retained)
     if kept is not None:
-        clauses.append((1, t("retention_clause", retention=_percent(kept))))
+        post, d7, n = _retention_means(retained)
+        # More than the post quiz is a rise, not a share kept.
+        clause = (t("rise_clause", post=_score(post), d7=_score(d7)) if _whole(d7) > _whole(post)
+                  else t("retention_clause", retention=_percent(kept)))
+        clauses.append((1, clause + basis(n)))
         covered |= {"post", "d7"}
     for k, phase in enumerate(TRACKED_PHASES):
         means = [scores[u][phase] for u in tracked if phase in scores.get(u, {})]
         if means and phase not in covered:
-            clauses.append((k, t("average_clause", phase=t.phase(phase), mean=_score(_mean(means)))))
+            clause = t("average_clause", phase=t.phase(phase), mean=_score(_mean(means)))
+            clauses.append((k, clause + basis(len(means))))
     if not clauses:  # every phase is partial
         return t("no_complete_phase")
     clauses.sort(key=lambda clause: clause[0])
-    return t("sentence", opening=t.plural("opening", len(tracked)),
+    return t("sentence", opening=t.plural("opening", total),
              clauses=t("clause_sep").join(text for _, text in clauses))
 
 
@@ -692,7 +775,7 @@ def _concept_table(t: _Text, rows: list[tuple[str, dict[str, float]]]) -> str:
     header = t("concepts_header")
     lines = [header, _separator(header)]
     for label, means in rows:
-        cells = [_cell(label), *(_score(means.get(p)) for p in TRACKED_PHASES)]
+        cells = [_cell(_literal(label)), *(_score(means.get(p)) for p in TRACKED_PHASES)]
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
@@ -708,9 +791,9 @@ def _prompt_start(prompt: str) -> str:
 
 
 def _wrong_line(t: _Text, a: Attempt, names: dict[str, dict[str, str]]) -> str:
-    prompt = t("wrong_prompt", text=_prompt_start(a.prompt)) if a.prompt else ""
-    answer = t("wrong_answer", text=_prompt_start(a.answer)) if a.answer and a.answer.strip() else ""
-    concept = names.get(a.unit, {}).get(a.concept, a.concept)
+    prompt = t("wrong_prompt", text=_literal(_prompt_start(a.prompt))) if a.prompt else ""
+    answer = t("wrong_answer", text=_literal(_prompt_start(a.answer))) if a.answer and a.answer.strip() else ""
+    concept = _literal(names.get(a.unit, {}).get(a.concept, a.concept))
     line = t("wrong_line", unit=a.unit, item=a.item_id, concept=concept, prompt=prompt,
              phase=t.phase(a.phase), citation=a.citation)
     return line + answer
@@ -753,8 +836,9 @@ def render_progress(course: str, workspace: Path, today: date, lang: str | None 
 
 
 def write_progress(course: str, workspace: Path, today: date, lang: str | None = None,
-                   notices: list[str] | None = None) -> tuple[Path, Path, str]:
-    """As ``render_progress``, returning the page's path, the chart's path and the language key used."""
+                   notices: list[str] | None = None) -> tuple[Path, Path, str, list[dict]]:
+    """As ``render_progress``, returning the page's path, the chart's path, the language key used
+    and the reviews still to come (``upcoming``)."""
     if not _course_file(workspace, course, ".jsonl").exists():
         raise FileNotFoundError(f"no progress log for course '{course}'")
     attempts = load_attempts(course, workspace)  # once, so each skipped line warns once
@@ -773,6 +857,8 @@ def write_progress(course: str, workspace: Path, today: date, lang: str | None =
     rows_by_unit = {u: _concept_rows(attempts, u, plans.get(u)) for u in tracked}
     page = _course_file(workspace, course, ".md")
     chart = _course_file(workspace, course, ".svg")
+    # In a link # starts a fragment and % an escape; a course name may hold both.
+    target = chart.name.replace("%", "%25").replace("#", "%23")
 
     blocks = [f"# {t('title', course=course)}", _sentence(t, tracked, scores, gains, retained)]
     if tracked:
@@ -781,7 +867,7 @@ def write_progress(course: str, workspace: Path, today: date, lang: str | None =
         table += [_unit_row(t, u, scores.get(u, {}), states[u], gains, retained) for u in tracked]
         partial = any(_partial(states, u, p) for u in tracked for p in TRACKED_PHASES)
         blocks += [
-            f"![{t('chart_alt')}](<{chart.name}>)",
+            f"![{t('chart_alt')}](<{target}>)",
             f"## {t('units_heading')}",
             "\n".join(table),
             t("scale_note"),
@@ -793,6 +879,9 @@ def write_progress(course: str, workspace: Path, today: date, lang: str | None =
 
     due_lines = [_due_line(t, e) for e in due(attempts, today)]
     blocks += [f"## {t('due_heading')}", "\n".join(due_lines) or t("none")]
+    coming = upcoming(attempts, today)
+    if coming:
+        blocks += [f"## {t('coming_heading')}", "\n".join(_due_line(t, e) for e in coming)]
     wrong_lines = [_wrong_line(t, a, names) for a in confident_but_wrong(attempts)]
     blocks += [f"## {t('wrong_heading')}", "\n".join(wrong_lines) or t("none")]
 
@@ -800,4 +889,4 @@ def write_progress(course: str, workspace: Path, today: date, lang: str | None =
     page.write_text("\n\n".join(blocks) + "\n", encoding="utf-8", newline="\n")
     legend = [t.phase(p) for p in TRACKED_PHASES]
     write_chart(chart, t("title", course=course), legend, _chart_rows(t, tracked, scores, rows_by_unit))
-    return page, chart, key
+    return page, chart, key, coming

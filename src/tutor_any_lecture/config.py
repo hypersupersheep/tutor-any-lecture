@@ -29,12 +29,13 @@ def config_dir() -> Path:
 
 
 def workspace(profile: Profile | None = None) -> Path:
-    """The profile's workspace folder with ``~`` expanded."""
-    if profile is None:
-        # Imported here: profile.py imports config_dir from this module.
-        from .profile import load_profile
+    """The profile's workspace folder with ``~`` expanded; ProfileError when it is not a full path."""
+    # Imported here: profile.py imports config_dir from this module.
+    from .profile import check_workspace, load_profile
 
+    if profile is None:
         profile = load_profile()
+    check_workspace(profile.workspace)
     return Path(profile.workspace).expanduser()
 
 

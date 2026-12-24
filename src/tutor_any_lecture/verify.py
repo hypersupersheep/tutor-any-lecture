@@ -361,7 +361,7 @@ def _check_citations(cits, pages, duration, transcript, slides_only, md: str, so
     """The citation problems, the key frames cited as slides, then the quote_source, time_links and
     errata_time sub-results folded in as "<sub-name>: <detail>"."""
     entry = _citation_problems(cits, pages, duration, transcript, slides_only)
-    if key_frames := _cited_key_frames(cits, pages):
+    if not slides_only and (key_frames := _cited_key_frames(cits, pages)):  # without a recording there is no time to cite
         entry["status"] = max(entry["status"], "WARN", key=SEVERITY.__getitem__)
         entry["details"] += key_frames
     for sub in (check_quote_source(md, transcript, pages, lang), _check_time_links(md, source),

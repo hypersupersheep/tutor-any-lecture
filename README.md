@@ -105,7 +105,7 @@ Ask your agent in plain words; it picks the commands.
 
 | You say | What happens |
 |---|---|
-| "Teach me this lecture: week4.mp4" | A subtitle track inside the video is used first; otherwise the file is transcribed on your computer with the speech-recognition add-on. With a caption or transcript file beside it, that file is imported instead. A video without slides gives key frames, which the note cites as slides. |
+| "Teach me this lecture: week4.mp4" | A subtitle track inside the video is used first; otherwise the file is transcribed on your computer with the speech-recognition add-on. With a caption or transcript file beside it, that file is imported instead. A video without slides gives key frames, pictures of the board and the screen, which the note cites by their time. |
 | "Teach me the lecture in this folder" | `acquire route` sorts the folder's files and plans the steps; the agent asks you only what it cannot tell. |
 | "Teach me this video: <YouTube or Bilibili link>" | Captions are used first. The audio is downloaded only with the audio switch on (see Safety and privacy). |
 | "Use this transcript: lecture.vtt" | An SRT, VTT, JSON or timestamped TXT transcript, a Zoom transcript TXT or a Teams DOCX export is imported. |
@@ -197,7 +197,7 @@ Route C: run `git pull` in the checkout, then the installer again (`bash install
 
 ## Acknowledgements
 
-- [PyYAML](https://github.com/yaml/pyyaml), [pdfplumber](https://github.com/jsvine/pdfplumber), [yt-dlp](https://github.com/yt-dlp/yt-dlp), and [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg), which brings [FFmpeg](https://ffmpeg.org).
+- [PyYAML](https://github.com/yaml/pyyaml), [pdfplumber](https://github.com/jsvine/pdfplumber), [Pillow](https://github.com/python-pillow/Pillow), [yt-dlp](https://github.com/yt-dlp/yt-dlp), and [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg), which brings [FFmpeg](https://ffmpeg.org).
 - [mlx-whisper](https://github.com/ml-explore/mlx-examples) and [faster-whisper](https://github.com/SYSTRAN/faster-whisper), for speech recognition.
 - [anki-card-forge](https://github.com/FrostySL/anki-card-forge), from which the card rules are adapted; its notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - The [Agent Skills](https://github.com/anthropics/skills) format.

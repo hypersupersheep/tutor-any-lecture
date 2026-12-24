@@ -12,12 +12,13 @@ The same folder holds `cli-path`. A missing or empty file means every default. T
   - for `goal`, `quote_density`, `terms`, `level`, `output_target`, `handout_theme`, `downloads`, `public_video_audio` and `naming`, a value outside the set in the table below;
   - for `outputs`, a value that is not a YAML list, a member other than explanation, pretest, quiz, cards, map, review_sheet, handout, or a list without explanation;
   - for `platforms`, a value that is not a YAML mapping, a key that is not the name of a platform adapter, or a value that is not text; the keys are `blackboard`, `brightspace`, `canvas`, `chaoxing`, `coursera`, `echo360`, `edx`, `icourse163`, `kaltura`, `moodle`, `panopto`, `teams`, `xuetangx`, `yuja`, `yuketang`, `zoom`;
-  - `public_video_audio_consent`, which only the consent gate below writes.
+  - `public_video_audio_consent`, which only the consent gate below writes;
+  - for `workspace`, a path that is not full: give one from the home folder (`~/Documents/Lectures`) or from the root of the disk. `Documents/Lectures`, or an empty value, would be another folder in every session; a command that uses the workspace rejects one written into profile.yaml by hand, too.
 
-  `note_language`, `lecture_language`, `workspace` and `obsidian_vault` take any text.
+  `note_language`, `lecture_language` and `obsidian_vault` take any text.
 - Every command also checks profile.yaml when it reads it: an unknown key, a text field whose value is not text (an unquoted yes, no, true or false is read as a boolean), a value outside its set, an `outputs` without explanation, or a `public_video_audio_consent` that is not a date is a `ProfileError` (exit 1; for an acquisition command, an `error` object).
 
-**First run asks nothing.** Infer what you can from the conversation, use the defaults for the rest, and deliver. After delivery, invite the learner to set what matters to them, one line per suggestion with the exact `tutor-any-lecture profile set KEY VALUE` command. To a learner who prints notes or writes on them, suggest a handout for every unit, `tutor-any-lecture profile set outputs "[explanation, pretest, quiz, cards, map, handout]"` (the default with handout added; to a learner who has set a list of their own, give theirs with handout added); to one who has a handout and would like a colour for each kind of block, suggest `tutor-any-lecture profile set handout_theme pens`.
+**First run asks nothing.** Infer what you can from the conversation, use the defaults for the rest, and deliver. At the end of the first post quiz (at delivery, for a unit without a quiz) offer in plain words to change what matters to the learner for the next lectures, and run `tutor-any-lecture profile set KEY VALUE` for them. To a learner who prints notes or writes on them, suggest a handout for every unit, `tutor-any-lecture profile set outputs "[explanation, pretest, quiz, cards, map, handout]"` (the default with handout added; to a learner who has set a list of their own, give theirs with handout added); to one who has a handout and would like a colour for each kind of block, suggest `tutor-any-lecture profile set handout_theme pens`.
 
 ## Fields
 
@@ -34,7 +35,7 @@ In file order, with defaults:
 | `outputs` | `[explanation, pretest, quiz, cards, map]` | a list that holds explanation | which outputs a unit gets |
 | `output_target` | `markdown` | markdown, obsidian, notion | where the files go ([markdown](output-targets/markdown.md), [obsidian](output-targets/obsidian.md)); notion is delivered as Markdown for import |
 | `handout_theme` | `ink` | ink, pens | how the handout is printed: ink is black with a blue source line, pens has a colour for each kind of block |
-| `workspace` | `~/TutorAnyLecture` | a folder | holds `courses/<course>/<unit>/` and `progress/` |
+| `workspace` | `~/TutorAnyLecture` | a full path, or one that starts with `~/` | holds `courses/<course>/<unit>/` and `progress/` |
 | `obsidian_vault` | empty | a folder | the vault for the obsidian target |
 | `naming` | `default` | default | file naming in the vault; only default exists in this version |
 | `downloads` | `ask` | ask, allow | ask (default) asks before every download; allow permits only downloads the platform itself offers |

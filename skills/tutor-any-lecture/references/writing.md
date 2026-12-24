@@ -180,7 +180,7 @@ Use four types of box and no other: `> [!NOTE]` for what is yours, `> [!IMPORTAN
 
 First go through the slides page by page and through the recording from start to end.
 
-- `tal:not-covered` names every slide that no citation reaches, as `slide N` or `slides N–M`, and every stretch of 45 seconds or longer that none reaches, as `8:20–10:21`; In short does not count. Give each a short reason: the break, small talk, an announcement, an aside. At the goals `exam` and `quick` one line may stand for a longer part left out on purpose. A student's question that adds content or tests the evidence gets a sentence in the note instead.
+- `tal:not-covered` names every slide, key frames aside, that no citation reaches, as `slide N` or `slides N–M`, and every stretch of 45 seconds or longer that none reaches, as `8:20–10:21`; In short does not count. Give each a short reason: the break, small talk, an announcement, an aside. At the goals `exam` and `quick` one line may stand for a longer part left out on purpose. A student's question that adds content or tests the evidence gets a sentence in the note instead.
 - `tal:errata` lists slips that would mislead a reader who listens or reads along: a wrong number, a wrong name, a word that turns the meaning. `Place` is the start of the transcript line that holds the words, or the slide's number. `As given` holds the words copied, not described. `Should be` says whose slip it was only when that is certain. sources/suspects.json holds leads, not findings ([teaching](teaching.md), Suspects). A slip that changes a conclusion gets a CAUTION box at its place instead. Without slips, leave the part out.
 
 ## Language and terms

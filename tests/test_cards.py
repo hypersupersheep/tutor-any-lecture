@@ -1,3 +1,4 @@
+import csv
 import hashlib
 import json
 
@@ -31,6 +32,12 @@ def cards(n):
 def write_json(path, obj):
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n",
                     encoding="utf-8", newline="\n")
+
+
+def exported_rows(path):
+    """The rows of a cards.tsv, read as Anki reads them: # lines are comments, then CSV with tabs."""
+    lines = path.read_text(encoding="utf-8").split("\n")
+    return list(csv.reader([line for line in lines if line and not line.startswith("#")], delimiter="\t", strict=True))
 
 
 def unit_with_cards(tmp_path, n=3):
@@ -101,9 +108,9 @@ def test_guid_stable_across_runs(tmp_path):
     assert a == b
     assert guid("C", "U1", "k") == hashlib.sha256("C|U1|k".encode()).hexdigest()[:16]
     assert guid("C", "U1", "k1") == hashlib.sha256(b"C|U1|k1").hexdigest()[:16]
-    rows = a.splitlines()[6:]
+    rows = exported_rows(UnitPaths(u).cards_tsv)
     assert len(rows) == 3
-    assert rows[0].split("\t") == ["Q1?", "A1.<br><small>(slide 1)</small>", "C::U1::c1", guid("C", "U1", "k1")]
+    assert rows[0] == ["Q1?", "A1.<br><small>(slide 1)</small>", "C::U1::c1", guid("C", "U1", "k1")]
     assert a.endswith("\n") and not a.endswith("\n\n")
 
 
@@ -202,9 +209,8 @@ def test_tabs_and_newlines_become_br(tmp_path):
     write_json(UnitPaths(u).cards_json, [
         {"id": "k1", "concept": "c1", "front": "Q\tone", "back": "line one\r\nline two", "citation": "(slide 2)"},
     ])
-    lines = export_tsv(u).read_text(encoding="utf-8").splitlines()
-    assert len(lines) == 7
-    assert lines[6].split("\t")[:2] == ["Q<br>one", "line one<br>line two<br><small>(slide 2)</small>"]
+    (row,) = exported_rows(export_tsv(u))
+    assert row[:2] == ["Q<br>one", "line one<br>line two<br><small>(slide 2)</small>"]
 
 
 # ---- miss cards ------------------------------------------------------------
@@ -216,9 +222,9 @@ def test_miss_cards_built_from_items(tmp_path):
     assert [c.id for c in loaded] == ["k1", "k2", "c1-A|miss", "c1-B|miss", "c1-C|miss"]
     assert loaded[2] == Card(id="c1-A|miss", concept="c1", front="Prompt c1-A?",
                              back="Answer c1-A.", citation="(slide 1)", kind="miss")
-    rows = UnitPaths(u).cards_tsv.read_text(encoding="utf-8").splitlines()[6:]
+    rows = exported_rows(UnitPaths(u).cards_tsv)
     assert len(rows) == 5
-    assert rows[2].split("\t") == [
+    assert rows[2] == [
         "Prompt c1-A?", "Answer c1-A.<br><small>(slide 1)</small>", "C::U1::c1",
         hashlib.sha256("C|U1|c1-A|miss".encode()).hexdigest()[:16],
     ]
@@ -254,6 +260,18 @@ def test_cli_cards_export(tmp_path, capsys):
     assert main(["cards", "export", "--unit", str(u)]) == 0
     assert json.loads(capsys.readouterr().out) == {"path": str(UnitPaths(u).cards_tsv)}
     assert len(UnitPaths(u).cards_tsv.read_text(encoding="utf-8").splitlines()) == 9
+
+
+def test_a_card_id_used_twice_is_refused(tmp_path, capsys):
+    """Both cards would get one GUID, and a second import replaces the learner's card by the other."""
+    u = unit_with_cards(tmp_path)
+    data = json.loads((u / "cards.json").read_text(encoding="utf-8"))
+    data[2]["id"] = "k1"
+    write_json(u / "cards.json", data)
+    assert main(["cards", "export", "--unit", str(u)]) == 1
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "cards.json: card id 'k1' occurs twice\n")
+    assert not (u / "cards.tsv").exists()
 
 
 def test_cli_cards_export_malformed_exits_1(tmp_path, capsys):
@@ -312,13 +330,34 @@ def exported_row(tmp_path, front="Q?", back="A.", citation="(slide 1)"):
     write_json(UnitPaths(u).cards_json, [
         {"id": "k1", "concept": "c1", "front": front, "back": back, "citation": citation},
     ])
-    return export_tsv(u).read_text(encoding="utf-8").split("\n")[6].split("\t")
+    (row,) = exported_rows(export_tsv(u))
+    return row
 
 
 def test_export_escapes_html(tmp_path):
     row = exported_row(tmp_path, front="Is a<b when std::vector<int> v(3)? R&D", citation="(slide 1 & 2)")
     assert row[0] == "Is a&lt;b when std::vector&lt;int&gt; v(3)? R&amp;D"
     assert row[1] == "A.<br><small>(slide 1 &amp; 2)</small>"
+
+
+def test_quotes_and_hash_signs_reach_anki(tmp_path):
+    # Bare, Anki drops a row that starts with #, strips the quotes of a field that starts with one,
+    # and reads the rows after an unclosed one into it (tried with the importer of anki 26.11).
+    texts = [
+        ('"To be or not to be: who says it?', "Hamlet."),
+        ("What does the test print?", '"x" == "y" is False'),
+        ("#include and #define: who handles them?", "The preprocessor."),
+        ("# of parameters of a line fit?", "Two."),
+        ('"All swans are white": which fallacy?', 'A hasty "generalisation"'),
+    ]
+    u = unit_with_cards(tmp_path, n=1)
+    write_json(UnitPaths(u).cards_json, [
+        {"id": f"k{i}", "concept": "c1", "front": front, "back": back, "citation": "(slide 1)"}
+        for i, (front, back) in enumerate(texts)
+    ])
+    rows = exported_rows(export_tsv(u))
+    assert [row[:2] for row in rows] == [[front, f"{back}<br><small>(slide 1)</small>"] for front, back in texts]
+    assert [row[2:] for row in rows] == [["C::U1::c1", guid("C", "U1", f"k{i}")] for i in range(len(texts))]
 
 
 def test_export_converts_math(tmp_path):
@@ -347,9 +386,9 @@ def test_miss_card_citation_appears_once(tmp_path):
             it["answer"] = f"{it['answer']} {it['citation']}"
     write_json(path, items)
     assert add_misses(u, "C", ws) == 1
-    rows = UnitPaths(u).cards_tsv.read_text(encoding="utf-8").splitlines()[6:]
-    assert rows[2].split("\t")[1] == "Answer c1-A. (slide 1)"
-    assert rows[0].split("\t")[1] == "A1.<br><small>(slide 1)</small>"
+    rows = exported_rows(UnitPaths(u).cards_tsv)
+    assert rows[2][1] == "Answer c1-A. (slide 1)"
+    assert rows[0][1] == "A1.<br><small>(slide 1)</small>"
 
 
 # ---- miss cards from a live run (Task 29, L4) --------------------------------

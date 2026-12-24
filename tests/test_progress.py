@@ -1,6 +1,6 @@
 import dataclasses
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -19,6 +19,7 @@ from tutor_any_lecture.progress import (
     render_progress,
     retention,
     unit_scores,
+    upcoming,
 )
 
 # ---- local helpers ---------------------------------------------------------
@@ -331,6 +332,18 @@ def test_cli_due_prints_json(tmp_path, capsys):
     ]
 
 
+def test_cli_due_refuses_a_course_without_a_log(tmp_path, capsys):
+    argv = ["progress", "due", "--workspace", str(tmp_path), "--course"]
+    assert main([*argv, "C#"]) == 1
+    assert capsys.readouterr() == ("", "no progress log for course 'C#'; courses with a log: none\n")
+    for course in ("C# Programming", "Algebra 1.2"):
+        write_attempts(tmp_path, [attempt(course=course)])
+    assert main([*argv, "C#"]) == 1
+    assert capsys.readouterr() == (
+        "", "no progress log for course 'C#'; courses with a log: Algebra 1.2, C# Programming\n")
+    assert main([*argv, "C# Programming"]) == 0
+
+
 def test_cli_workspace_defaults_to_profile(tmp_cfg, tmp_path, capsys):
     ws = tmp_path / "my ws"
     set_value("workspace", str(ws))
@@ -341,10 +354,12 @@ def test_cli_workspace_defaults_to_profile(tmp_cfg, tmp_path, capsys):
 
 def test_cli_render_writes_page(tmp_path, capsys):
     write_attempts(tmp_path)
-    assert main(["progress", "render", "--course", "C", "--workspace", str(tmp_path)]) == 0
+    assert main(["progress", "render", "--course", "C", "--date", "2026-11-28", "--workspace", str(tmp_path)]) == 0
     page = tmp_path / "progress" / "C.md"
     assert page.read_text(encoding="utf-8").splitlines()[0] == "# Progress — C"
-    assert json.loads(capsys.readouterr().out) == {"paths": [str(page), str(page.with_suffix(".svg"))], "lang": "en"}
+    assert json.loads(capsys.readouterr().out) == {
+        "paths": [str(page), str(page.with_suffix(".svg"))], "lang": "en",
+        "next": [{"unit": "u1", "phase": "d21", "due": "2026-12-11", "optional": True, "answered": 0, "remaining": None}]}
 
 
 # ---- unsafe names and malformed files (Task 21) -----------------------------
@@ -435,6 +450,11 @@ Scores run from 0 to 100. Gain and retention compare only the concepts attempted
 
 - u1: day-1 review (optional), due 2026-11-21
 
+## Next reviews
+
+- u1: day-7 review, due 2026-11-27
+- u1: day-21 review (optional), due 2026-12-11
+
 ## Confident but wrong
 
 - u1: p1 (c1), practice, (0:30)
@@ -466,6 +486,43 @@ def test_gain_pairs_concepts(tmp_path):
     lines = render_progress("C", tmp_path, date(2026, 11, 20)).read_text(encoding="utf-8").splitlines()
     assert lines[2] == "Across 1 unit: your score went from 0 before the note to 50 after it, a normalized gain of 50%."
     assert "| u1 | 0 → 50 | 50% | 50 → — | — |" in lines
+
+
+def test_upcoming_lists_the_reviews_after_today():
+    done = mk(unit="u1", post=[1, 1])  # complete on 2026-11-20
+
+    def days(attempts, day):
+        return [(e["unit"], e["phase"], e["due"]) for e in upcoming(attempts, date.fromisoformat(day))]
+
+    d1, d7, d21 = ("u1", "d1", "2026-11-21"), ("u1", "d7", "2026-11-27"), ("u1", "d21", "2026-12-11")
+    assert days(done, "2026-11-20") == [d1, d7, d21]
+    assert days(done, "2026-11-21") == [d7, d21]
+    assert days(done, "2026-11-27") == [d21]
+    assert days(done, "2026-12-11") == []
+    early = done + [attempt(item_id="c1-C", variant="C", phase="d7")]  # the day-7 review started on the first day
+    assert days(early, "2026-11-20") == [d21]
+    assert days(mk(unit="u1", pre=[1]), "2026-11-20") == []  # no reviews before the post quiz is complete
+    two = mk_post("u2", date(2026, 11, 22)) + done
+    assert days(two, "2026-11-23") == [d7, ("u2", "d7", "2026-11-29"), d21, ("u2", "d21", "2026-12-13")]
+    for n in range(30):  # what has come is due, and stands in one list only
+        day = date(2026, 11, 20) + timedelta(days=n)
+        assert not {e["phase"] for e in due(done, day)} & {e["phase"] for e in upcoming(done, day)}
+
+
+def test_page_without_reviews_to_come_has_no_heading_for_them(tmp_path):
+    write_attempts(tmp_path, mk(unit="u1", pre=[0]))
+    assert "Next reviews" not in render_progress("C", tmp_path, date(2026, 11, 20)).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("post, d7, said", [
+    ([0.5], [1], "a week later your score had risen from 50 to 100"),
+    ([0.5], [0.5], "a week later you kept 100% of your post-quiz score"),
+    ([1], [0.5], "a week later you kept 50% of your post-quiz score"),
+])
+def test_a_better_day_7_is_a_rise(tmp_path, post, d7, said):
+    write_attempts(tmp_path, mk(unit="u1", post=post, d7=d7))
+    lines = render_progress("C", tmp_path, date(2026, 11, 27)).read_text(encoding="utf-8").splitlines()
+    assert lines[2] == f"Across 1 unit: {said}."
 
 
 def test_retention_pairs_concepts(tmp_path):
@@ -772,6 +829,40 @@ def test_cli_log_keeps_the_answer(tmp_path):
     assert main(log_argv(u, ws, "c1-B", "post", "--answer", "  ")) == 0
     assert main(log_argv(u, ws, "c1-B", "post")) == 0
     assert [a.answer for a in load_attempts("C", ws)] == ["six percent", None, None]
+
+
+@pytest.mark.parametrize("answer", ["-θ", "-x", "-1/2", "-σ²/n", "--i", "-5"])
+def test_cli_log_takes_an_answer_with_a_minus_sign(tmp_path, answer):
+    """The documented form `--answer TEXT`, for an answer argparse would take for an option."""
+    u = unit_dir(tmp_path)
+    ws = tmp_path / "ws"
+    assert main(log_argv(u, ws, "c1-B", "post", "--answer", answer, "--date", "2026-11-20")) == 0
+    (a,) = load_attempts("C", ws)
+    assert (a.answer, a.ts[:10]) == (answer, "2026-11-20")
+
+
+def test_cli_log_refuses_a_day_before_the_quiz_that_comes_first(tmp_path, capsys):
+    """The earliest day counts, so last year's date typed in January could not be corrected afterwards."""
+    u = unit_dir(tmp_path)
+    add_variant(u, "D")
+    ws = tmp_path / "ws"
+
+    def log(item, phase, day):
+        rc = main(log_argv(u, ws, item, phase, "--date", day))
+        return rc, capsys.readouterr().err
+
+    assert log("c1-A", "pre", "2027-01-05") == (0, "")
+    assert log("c1-B", "post", "2026-01-05") == (
+        1, "post cannot be on 2026-01-05: the first pre answer of unit 'U1' is of 2027-01-05\n")
+    assert log("c1-B", "post", "2027-01-06") == (0, "")
+    assert log("c1-C", "d7", "2026-01-13") == (
+        1, "d7 cannot be on 2026-01-13: the first pre answer of unit 'U1' is of 2027-01-05\n")
+    assert log("c1-D", "d1", "2027-01-05") == (
+        1, "d1 cannot be on 2027-01-05: the first post answer of unit 'U1' is of 2027-01-06\n")
+    assert [a.phase for a in load_attempts("C", ws)] == ["pre", "post"]
+    # a pretest logged a day late is mended by logging it again, and then the post quiz fits
+    assert log("c1-A", "pre", "2027-01-04") == (0, "")
+    assert log("c1-B", "post", "2027-01-04") == (0, "")
 
 
 def test_cli_log_prints_the_log_path(tmp_path, capsys):

@@ -642,6 +642,7 @@ def _cmd_progress_due(args) -> int:
 
     ws = Path(args.workspace) if args.workspace is not None else config.workspace()
     day = args.date if args.date is not None else date.today()
+    progress.require_log(args.course, ws)
     _print_json(progress.due(progress.load_attempts(args.course, ws), day))
     return EXIT_OK
 
@@ -652,10 +653,10 @@ def _cmd_progress_render(args) -> int:
     ws = Path(args.workspace) if args.workspace is not None else config.workspace()
     day = args.date if args.date is not None else date.today()
     notices: list[str] = []
-    page, chart, lang = progress.write_progress(args.course, ws, day, lang=args.lang, notices=notices)
+    page, chart, lang, coming = progress.write_progress(args.course, ws, day, lang=args.lang, notices=notices)
     for notice in notices:
         print(notice, file=sys.stderr)
-    _print_json({"paths": [str(page), str(chart)], "lang": lang})
+    _print_json({"paths": [str(page), str(chart)], "lang": lang, "next": coming})
     return EXIT_OK
 
 
@@ -1256,12 +1257,23 @@ def _restore_handlers(replaced: dict) -> None:
             pass
 
 
+def _with_answer_joined(argv: list[str]) -> list[str]:
+    """``--answer -θ`` as ``--answer=-θ``: argparse takes a value that starts with a minus sign for an option."""
+    out: list[str] = []
+    for arg in argv:
+        if out and out[-1] == "--answer" and arg.startswith("-"):
+            out[-1] = f"--answer={arg}"
+        else:
+            out.append(arg)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
 
-    args = build_parser().parse_args(argv)
+    args = build_parser().parse_args(_with_answer_joined(sys.argv[1:] if argv is None else argv))
     # A stopped command (SIGTERM from an agent's shell timeout) still removes its temp
     # folder and ends a running ASR child: the handler raises SystemExit(143).
     replaced = _install_stop_handlers()

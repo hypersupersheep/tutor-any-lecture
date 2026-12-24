@@ -115,6 +115,24 @@ def test_workspace_resolves_through_profile(tmp_cfg):
     assert workspace() == tmp_cfg / "ws"
 
 
+@pytest.mark.parametrize("value", ["Documents/Lectures", "", "."])
+def test_workspace_must_be_a_full_path(tmp_cfg, value):
+    with pytest.raises(ProfileError, match="^workspace: "):
+        set_value("workspace", value)
+    file = config_dir() / "profile.yaml"
+    assert not file.exists()
+    # Written by hand, it stops what uses the workspace, and `profile set` can still repair it.
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(f'workspace: "{value}"\n', encoding="utf-8", newline="\n")
+    with pytest.raises(ProfileError, match="^workspace: "):
+        workspace()
+    with pytest.raises(ProfileError, match="^workspace: "):
+        set_value("goal", "exam")
+    assert load_profile().goal == "deep"
+    set_value("workspace", "~/X")
+    assert workspace() == Path.home() / "X"
+
+
 def test_unit_paths_contract(tmp_path):
     u = UnitPaths(tmp_path)
     for name, rel in CONTRACT.items():

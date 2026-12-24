@@ -81,7 +81,14 @@ def load_cards(path: Path) -> list[Card]:
     data = read_json(path, "cards.json")
     if not isinstance(data, list):
         raise ValueError("cards.json: the top level must be a list of card objects")
-    return [_card(obj, n) for n, obj in enumerate(data)]
+    cards = [_card(obj, n) for n, obj in enumerate(data)]
+    seen: set[str] = set()
+    for card in cards:
+        # The GUID comes from the id: in Anki the second card would replace the first.
+        if card.id in seen:
+            raise ValueError(f"cards.json: card id {card.id!r} occurs twice")
+        seen.add(card.id)
+    return cards
 
 
 def _write_cards(path: Path, cards: list[Card]) -> None:
@@ -245,6 +252,12 @@ def _code_block(lines: list[str]) -> str:
     return "<pre><code>" + _escape("\n".join(lines).replace("\t", "    ")) + "</code></pre>"
 
 
+def _quoted(field: str) -> str:
+    """One field in double quotes. Anki reads the file as CSV: bare, a row that starts with # is a
+    comment, and a field that starts with a double quote loses it or takes in the rows after it."""
+    return '"' + field.replace('"', '""') + '"'
+
+
 def _without_trailing_marks(text: str) -> str:
     """``text`` in NFKC (full-width parentheses become ASCII ones), without trailing spaces and punctuation."""
     text = unicodedata.normalize("NFKC", text)
@@ -278,7 +291,7 @@ def export_tsv(unit: Path) -> Path:
         if not ends_with_citation(c.back, c.citation):
             back += f"<br><small>{_field(c.citation)}</small>"
         row = (_field(c.front), back, tag(course, unit_name, c.concept), guid(course, unit_name, c.id))
-        lines.append("\t".join(row))
+        lines.append("\t".join(_quoted(field) for field in row))
     paths.cards_tsv.write_text("".join(line + "\n" for line in lines), encoding="utf-8", newline="\n")
     return paths.cards_tsv
 

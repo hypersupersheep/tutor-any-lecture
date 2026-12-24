@@ -6,6 +6,9 @@ from datetime import date
 from importlib import resources
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import unquote, urlsplit
+
+import pytest
 
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.palette import load_palette
@@ -264,6 +267,39 @@ def test_sentence_skips_an_undefined_gain(tmp_path):
     assert "—" not in first and "—" not in second
 
 
+def test_sentence_says_from_how_many_units_a_number_comes(tmp_path):
+    """A running course: a number of one unit is not told as a number of all four."""
+    write_attempts(tmp_path, mk(unit="W0", pre=[1, 0], post=[1, 1], d7=[1, 0])
+                   + mk(unit="W1", pre=[0], post=[1]) + mk(unit="W2", pre=[0]) + mk(unit="W3", pre=[0]))
+    assert render_lines(tmp_path, date(2026, 11, 27))[2] == (
+        "Across 4 units: your score went from 25 before the note to 100 after it, a normalized gain of 100% "
+        "(from 2 of the 4 units); a week later you kept 50% of your post-quiz score (from 1 of the 4 units).")
+    assert render_lines(tmp_path, date(2026, 11, 27), lang="zh")[2] == (
+        "共 4 节课：读讲解前平均 25 分，读完后 100 分，标准化增益 100%（4 节课中 2 节的数据）；"
+        "一周后保持了课后分数的 50%（4 节课中 1 节的数据）。")
+    write_attempts(tmp_path / "b", mk(unit="u1", pre=[1]) + mk(unit="u2", post=[0.5]))
+    assert render_lines(tmp_path / "b", date(2026, 11, 20))[2] == (
+        "Across 2 units: your pretest average is 100 (from 1 of the 2 units); "
+        "your post quiz average is 50 (from 1 of the 2 units).")
+
+
+def test_wrong_answers_are_shown_as_they_were_given(tmp_path):
+    """Code and products are not taken for markup; a whole code span or formula stays one, a cut one does not."""
+    write_attempts(tmp_path, [
+        attempt(item_id="c1-B", score=0, confidence=3, prompt="What does `make()` return, List<int> or $x_1$?",
+                answer="a*b + c*d == __init__"),
+        attempt(item_id="c2-B", concept="c2", score=0, confidence=3, answer="x" * 40 + " `vector<int> and more of it`"),
+    ])
+    write_plan(tmp_path / "courses" / "C" / "u1", "C", "u1", [("c1", "vector<T> | a*b"), ("c2", "Two")])
+    lines = render_lines(tmp_path, date(2026, 11, 20))
+    first, second = lines[-2:]
+    assert "What does `make()` return, List\\<int> or $x_1$?" in first
+    assert 'answered "a\\*b + c\\*d \\=\\= \\_\\_init\\_\\_"' in first
+    assert "(vector\\<T> | a\\*b)" in first
+    assert "| vector\\<T> \\| a\\*b | — | 0 | — |" in lines
+    assert "\\`vector" in second and second.endswith('…"')
+
+
 def test_chinese_sentence(tmp_path):
     write_attempts(tmp_path)
     lines = render_lines(tmp_path, date(2026, 11, 27), lang="zh")
@@ -279,6 +315,18 @@ def test_image_line_survives_spaces(tmp_path):
     (image,) = [x for x in page.read_text(encoding="utf-8").splitlines() if x.startswith("![")]
     assert image.endswith("](<CS 101 - Intro.svg>)")
     assert (page.parent / "CS 101 - Intro.svg").is_file()
+
+
+@pytest.mark.parametrize("course", ["C# Programming", "100% Stats", "50%23 #1"])
+def test_image_link_finds_the_chart(tmp_path, course):
+    write_attempts(tmp_path, [attempt(course=course)])
+    page = render_progress(course, tmp_path, date(2026, 11, 20))
+    (image,) = [x for x in page.read_text(encoding="utf-8").splitlines() if x.startswith("![")]
+    target = image[image.index("](<") + 3 : -2]
+    parts = urlsplit(target)
+    assert (parts.query, parts.fragment) == ("", "")
+    assert unquote(parts.path) == f"{course}.svg"
+    assert (page.parent / unquote(parts.path)).is_file()
 
 
 def test_notices_collect_the_fallback(tmp_path):
@@ -453,11 +501,12 @@ SKILL_DIR = ROOT / "skills" / "tutor-any-lecture"
 
 def test_cli_render_in_chinese(tmp_path, capsys):
     write_attempts(tmp_path)
-    assert main(["progress", "render", "--course", "C", "--lang", "zh", "--workspace", str(tmp_path)]) == 0
+    assert main(["progress", "render", "--course", "C", "--lang", "zh", "--date", "2026-12-24", "--workspace",
+                 str(tmp_path)]) == 0
     page = tmp_path / "progress" / "C.md"
     assert page.read_text(encoding="utf-8").splitlines()[0] == "# 学习进度 — C"
     captured = capsys.readouterr()
-    assert json.loads(captured.out) == {"paths": [str(page), str(page.with_suffix(".svg"))], "lang": "zh"}
+    assert json.loads(captured.out) == {"paths": [str(page), str(page.with_suffix(".svg"))], "lang": "zh", "next": []}
     assert captured.err == ""
 
 

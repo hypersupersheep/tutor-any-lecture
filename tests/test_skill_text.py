@@ -343,6 +343,27 @@ def test_documents_name_the_review_rules():
     assert "`concept`" in cards_row
 
 
+def test_a_unit_never_quizzed_gets_its_post_quiz_before_practice():
+    reviews = section(read(QUIZZING), 'Reviews and "quiz me"')
+    rule = reviews.index("**Not quizzed yet.**")
+    assert rule < reviews.index("**Practice.**")
+    for s in ("has no `post` line in the log", "ask whether they have read the note",
+              "run its post quiz before any practice"):
+        assert s in reviews[rule:], s
+    quiz = section(read(SKILL), "Quiz me and reviews")
+    assert quiz.index("has no `post` line in the log") < quiz.index("is practice:")
+
+
+def test_a_rename_leaves_plan_json_alone():
+    assert "A later rename changes the folder only, never plan.json." in section(read(SKILL), "Acquire")
+    assert "rename the folder only and leave plan.json as it is" in read(TEACHING)
+    assert "or, after a rename, the folder under `<workspace>/courses/` whose plan.json has" in read(QUIZZING)
+
+
+def test_card_ids_are_unique_in_the_document():
+    assert "Ids are unique across cards.json" in read(TEACHING)
+
+
 # ---- always run cite link; time forms, quotation marks, the speaker rule ----
 
 REFERENCES = SKILL.parent / "references"

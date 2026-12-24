@@ -287,6 +287,18 @@ def test_quizzing_answers_what_a_tutor_has_to_decide():
         "score 0 with confidence 3",
         "the last one of its first day counts",
         "ask once whether they attended",
+        "when there is still none, log 2",
+        "that is no hint",
+        "An answer that meets no line of it scores 0.",
+        "for a slip in arithmetic the right number is enough",
+        "Log the answer they had before it, with that number, and not the one after it.",
+        "ask for a number beside each answer, and for the missing ones before the first verdict",
+        "the next session asks only that and counts on",
+        "ask the other `pre` items first and then give the note",
+        "at most two for a concept",
+        "Say a score that stayed or fell as plainly as a gain, idea by idea.",
+        "Say when the next one falls, and offer practice.",
+        "delete it from cards.json",
     ):
         assert s in quizzing, s
     assert 0 <= quizzing.find("items get --unit DIR --id ID") < quizzing.index("**Grade**")
@@ -371,6 +383,7 @@ def test_gate_loop_stops_and_explains_warnings():
     for s in (
         "If three verify runs in a row end in FAIL with the same check and the same details, stop fixing",
         "one plain sentence per WARN left, in the note language",
+        "one for each check, which names what the note leaves out or gets wrong and only sums up points of style",
     ):
         assert s in gate, s
     assert CJK_RE.search(paragraph_starting(gate, "**Honest reporting.**"))
@@ -405,9 +418,9 @@ def test_skill_md_points_to_quizzing():
     introduction = body.split("\n## ", 1)[0].strip()
     assert introduction.endswith(
         "Read a reference whole before the step that names it; when your tool cuts it off, read on from there.")
-    (cli_path,) = [line for line in section(body, "## Step 0: Check the tool").split("\n")
-                   if line.startswith("- If the command is not found")]
-    assert cli_path.endswith("A session that only quizzes needs this path and nothing else of Step 0.")
+    first = next(line for line in section(body, "## Step 0: Check the tool").split("\n") if line.startswith("- "))
+    assert first == ("- For a quiz only, take the command's path as the bullet on `cli-path` says, skip the rest of this "
+                     'step and go to "Quiz me and reviews".')
     for heading, phase in (("## Pretest, then deliver", "pre"), ("## Post quiz", "post")):
         part = section(body, heading)
         assert "[quizzing](references/quizzing.md) says" in part
@@ -421,11 +434,11 @@ def test_skill_says_what_the_delivery_and_the_end_of_a_quiz_hold():
     (drawing,) = [line for line in delivery.split("\n") if line.startswith("Map drawing: ")]
     assert drawing.startswith('Map drawing: with "map" in plan.outputs and no drawing there yet, run ')
     (deliver,) = [line for line in delivery.split("\n") if line.startswith("Only then deliver the files")]
-    message = ("The delivery message holds the gate's `report` line and one plain sentence for each WARN left; "
-               "`verify.json` holds the line and what each WARN found.")
+    message = ("The delivery message starts with the note and the sections to read closely. It holds the gate's `report` "
+               "line and one plain sentence for each WARN left; `verify.json` holds the line and what each WARN found.")
     assert 0 <= deliver.find(message) < deliver.index('With "quiz" listed')
     post = section(body, "## Post quiz")
-    for s in ("cards add-misses", "the score beside the pretest's", "1, 7 and 21 days from today"):
+    for s in ("cards add-misses", "the score beside the pretest's", "the days of the reviews, which it prints under `next`"):
         assert s in post, s
     reviews = section(body, "## Quiz me and reviews")
     assert "`tutor-any-lecture items next --unit DIR --phase practice`" in reviews
@@ -624,7 +637,8 @@ def test_documents_fetch_the_answer_after_the_question():
         assert 0 <= text.find("items get") < text.index(grading)
     assert step == (
         "3. **Fetch the answer** with `tutor-any-lecture items get --unit DIR --id ID`, now and not earlier: its "
-        "output holds the answer and the rubric, and the learner may be able to open it.")
+        "output holds the answer and the rubric, and the learner may be able to open it. Never fetch and log in one "
+        "command: the score comes after you have read the rubric.")
     (write,) = [line for line in section(skill, "## Write").split("\n") if line.startswith("2. ")]
     (order,) = [line for line in section(read("references/teaching.md"), "## Order of work").split("\n")
                 if line.startswith("3. ")]

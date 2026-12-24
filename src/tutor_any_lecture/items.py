@@ -218,6 +218,16 @@ def validate_items(
                 score = max(containment(a, b, lang), containment(b, a, lang))
                 if score >= OVERLAP_THRESHOLD:
                     offences.append(f"{cid}: variants {x} and {y} overlap at {score:.2f}")
+    # A concept that came in after `items assign` is asked in no phase; one that was replaced stops `items next`.
+    if assignment is not None:
+        redraw = "run `tutor-any-lecture items assign --unit DIR --force`, then write the pretest section again"
+        assigned = assignment["concepts"]
+        for cid in plan.tracked:
+            if cid in items["tracked"] and cid not in assigned:
+                offences.append(f"{cid}: not in assignment.json, so it would never be asked; {redraw}")
+        for cid in assigned:
+            if cid not in items["tracked"] and cid not in plan.tracked:
+                offences.append(f"{cid}: in assignment.json but no longer tracked; {redraw}")
     results.append(_result("variants", "FAIL", offences))
 
     # apply_share: at least half of all items are apply/transfer-type.

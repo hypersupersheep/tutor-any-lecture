@@ -2010,6 +2010,10 @@ def test_a_key_frame_cited_as_a_slide(tmp_path):
         f"slides {ten}, and 4 more are key frames: cite their times, {times}, and 4 more, which the learner can open")
     assert citations("ten", many, "The proof (slides 1–10).") == warns(
         f"slides {ten} are key frames: cite their times, {times}, which the learner can open")
+    # Before the recording is acquired the unit is still slides-only, and a time citation would be a FAIL there.
+    u = copy_fixture("slides_only", tmp_path / "early")
+    _write_json(UnitPaths(u).pages, [key_frame(n, 60.0 * n) for n in range(1, 10)])
+    assert not any("key frame" in d for d in entry(run_verify(u), "citations")["details"])
     # A photo of the board is a page, with a time or without.
     photo = {"n": 1, "label": None, "text": "Proof", "image": "photo-001.jpg", "time": 60.0}
     assert citations("photo", [photo], "The proof (slide 1).") == {"name": "citations", "status": "PASS", "details": []}

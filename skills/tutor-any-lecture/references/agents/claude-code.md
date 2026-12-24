@@ -10,7 +10,7 @@ The installer copies the three skills, `tutor-any-lecture`, `handwritten-notes-p
 
 ## Running the command
 
-Run every `tutor-any-lecture …` call with the Bash tool (on Windows it runs Git Bash, so the same quoting applies). Put every path in single quotes, and write a single quote inside a path as `'\''`: `it's week 4.mp4` becomes `'it'\''s week 4.mp4'`. Then no file name can run as shell code. If the command is not on PATH, use the absolute path stored in `cli-path`, quoted the same way.
+Run every `tutor-any-lecture …` call with the Bash tool (on Windows it runs Git Bash, so the same quoting applies). Put every path in single quotes, and write a single quote inside a path as `'\''`: `it's week 4.mp4` becomes `'it'\''s week 4.mp4'`. Then no file name can run as shell code. If the command is not on PATH, use the absolute path stored in `cli-path`, quoted the same way. A long unit path may stand in a variable, within one call: `D='<unit folder>'; tutor-any-lecture verify --unit "$D"`.
 
 The installer, `acquire local`, `transcribe`, `keyframes`, and `acquire url` when it transcribes audio can run for many minutes: give the Bash call its maximum timeout (10 minutes), or run it in the background and wait for it to finish. A stopped command cleans up after itself; run it again.
 

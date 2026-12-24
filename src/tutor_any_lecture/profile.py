@@ -97,6 +97,17 @@ def _check_allowed(key: str, value: Any) -> None:
         raise ProfileError(f"{key}: {value!r} is not allowed; allowed values: {', '.join(allowed)}")
 
 
+def check_workspace(value: str) -> None:
+    """A relative (or empty) workspace would be another folder in every folder a command runs from."""
+    try:
+        ok = Path(value).expanduser().is_absolute()
+    except RuntimeError:  # ~name of a user this computer does not have
+        ok = False
+    if not ok:
+        raise ProfileError(f"workspace: {value!r} is not a full path; write it from the home folder, "
+                           "for example ~/Documents/Lectures, or from the root of the disk")
+
+
 def _check_structured(key: str, value: Any) -> None:
     if key == "outputs":
         if not isinstance(value, list):
@@ -225,5 +236,6 @@ def set_value(key: str, value: str, i_understand: bool = False) -> Profile:
     if key == "public_video_audio":
         changes[CONSENT_KEY] = datetime.date.today().isoformat() if parsed == "on" else None
     profile = dataclasses.replace(load_profile(), **changes)
+    check_workspace(profile.workspace)
     save_profile(profile)
     return profile

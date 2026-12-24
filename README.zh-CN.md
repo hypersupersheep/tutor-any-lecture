@@ -105,7 +105,7 @@ tutor-any-lecture selftest
 
 | 你说 | 会发生什么 |
 |---|---|
-| "把这节课讲给我:week4.mp4" | 本地的视频文件先用里面自带的字幕轨,没有可用的才用语音识别附加组件在你的电脑上转写。旁边放着字幕或转写文件时,改为导入那个文件。没有课件的视频会抽出关键帧,笔记把它们当作课件页引用。 |
+| "把这节课讲给我:week4.mp4" | 本地的视频文件先用里面自带的字幕轨,没有可用的才用语音识别附加组件在你的电脑上转写。旁边放着字幕或转写文件时,改为导入那个文件。没有课件的视频会抽出关键帧,也就是板书和屏幕的画面,笔记按时间引用它们。 |
 | "把这个文件夹里的课讲给我" | `acquire route` 整理文件夹里的文件、规划步骤;agent 只问它判断不了的事。 |
 | "把这个视频讲给我:<YouTube 或 B 站链接>" | 先用字幕。只有打开了音频开关,才会下载音频(见"安全和隐私")。 |
 | "用这份转写:lecture.vtt" | 导入 SRT、VTT、JSON 或带时间戳的 TXT 转写、Zoom 的 TXT 转写,或 Teams 导出的 DOCX 转写。 |
@@ -197,7 +197,7 @@ x64 的 Windows;用 Windows PowerShell 5.1 或 PowerShell 7 运行 `install.ps1`
 
 ## 致谢
 
-- [PyYAML](https://github.com/yaml/pyyaml)、[pdfplumber](https://github.com/jsvine/pdfplumber)、[yt-dlp](https://github.com/yt-dlp/yt-dlp),以及自带 [FFmpeg](https://ffmpeg.org) 的 [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg)。
+- [PyYAML](https://github.com/yaml/pyyaml)、[pdfplumber](https://github.com/jsvine/pdfplumber)、[Pillow](https://github.com/python-pillow/Pillow)、[yt-dlp](https://github.com/yt-dlp/yt-dlp),以及自带 [FFmpeg](https://ffmpeg.org) 的 [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg)。
 - 语音识别用的 [mlx-whisper](https://github.com/ml-explore/mlx-examples) 和 [faster-whisper](https://github.com/SYSTRAN/faster-whisper)。
 - [anki-card-forge](https://github.com/FrostySL/anki-card-forge),卡片规则改编自它;它的许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - [Agent Skills](https://github.com/anthropics/skills) 格式。
