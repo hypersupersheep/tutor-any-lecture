@@ -280,6 +280,8 @@ _RANGE_TIME = r"(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,7}))?"
 _RANGE = re.compile(rf"{_RANGE_TIME}\s*-->\s*{_RANGE_TIME}")
 # A header: a speaker (optional) and a start time [h:]m:ss, alone on its line.
 _HEADER = re.compile(r"(?:(.+?)\s+)?((?:\d+:)?\d+:\d{2})")
+# A pair of square brackets around a name, which may itself hold a pair: "[Jan [Host]]".
+_IN_BRACKETS = re.compile(r"\[((?:[^\[\]]|\[[^\[\]]*\])+)\]")
 _SPEAKER_NUMBER = re.compile(r"\d{1,3}")
 # The English words, in lower case, that lead to the clock time at the end of a sentence.
 _BEFORE_A_CLOCK_TIME = frozenset(
@@ -316,12 +318,39 @@ def _is_speaker(name: str) -> bool:
     return not any(c.isdigit() for c in last) or _SPEAKER_NUMBER.fullmatch(last) is not None
 
 
+def _is_name_in_brackets(name: str) -> bool:
+    """1 to 60 characters inside one pair of square brackets, at least one of them a letter."""
+    m = _IN_BRACKETS.fullmatch(name)
+    return m is not None and len(m.group(1)) <= 60 and any(c.isalpha() for c in m.group(1))
+
+
+def _is_name_before_a_gap(name: str, gap: str) -> bool:
+    """A name of up to 60 characters with a letter, and two or more spaces between it and the time.
+
+    A tab is no such gap. A last word such as "at" is refused, as in ``_is_speaker``.
+    """
+    return (
+        sum(c != "\t" for c in gap) >= 2
+        and len(name) <= 60
+        and any(c.isalpha() for c in name)
+        and name.split()[-1] not in _BEFORE_A_CLOCK_TIME
+    )
+
+
 def _header_seconds(line: str) -> float | None:
     """The start time of a header line (``Alice Smith   0:03``, ``[Alice Smith] 00:00:03``, ``0:03``), else None."""
     m = _HEADER.fullmatch(line)
-    if m is None or (m.group(1) is not None and not _is_speaker(m.group(1))):
+    if m is None:
         return None
-    return clock_seconds(m.group(2))
+    name = m.group(1)
+    # A display name may be anything ("iPhone", "van den Berg, Jan", "Room 305 Laptop"), so its shape
+    # (_is_speaker) cannot refuse it alone. Zoom's square brackets and the wide gap of Teams decide:
+    # a sentence that ends in a clock time has neither.
+    if name is None or _is_speaker(name) or _is_name_in_brackets(name) or _is_name_before_a_gap(
+        name, line[m.end(1):m.start(2)]
+    ):
+        return clock_seconds(m.group(2))
+    return None
 
 
 def has_range_or_stamp(lines: list[str]) -> bool:

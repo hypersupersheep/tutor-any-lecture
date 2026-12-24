@@ -9,6 +9,7 @@ like the usual ones.
 from __future__ import annotations
 
 import posixpath
+import re
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
@@ -186,17 +187,79 @@ def _paragraph_text(paragraph: ET.Element) -> str:
     return "".join(parts)
 
 
+def _nearest(element: ET.Element, name: str) -> list[ET.Element]:
+    """The descendants with local name ``name``, in document order, not those inside one another or in a nested table.
+
+    Not only the children: a content control may stand between a table and its rows.
+    """
+    found: list[ET.Element] = []
+    stack = list(reversed(element))
+    while stack:
+        inner = stack.pop()
+        if local_name(inner.tag) == name:
+            found.append(inner)
+        elif local_name(inner.tag) != "tbl":
+            stack.extend(reversed(inner))
+    return found
+
+
+# A cell that holds a clock time and nothing else: m:ss or h:mm:ss, in square brackets or not.
+_CLOCK_CELL = re.compile(r"(\[)?(\d+:\d{2}(?::\d{2})?)(?(1)\])")
+
+
+def _transcript_rows(table: ET.Element) -> list[str] | None:
+    """The lines of a table that holds a transcript, the time of each row and then its text; else None.
+
+    It is one when a column holds a clock time in more than half of the rows and another column
+    holds none. The text is one column for the whole table: of those without a clock time, the one
+    with the most characters over the timed rows. (The longest cell of a row may be the speaker.)
+    The other columns, and the rows before the first time, are left out; a later row without a
+    time goes on with the text.
+    """
+    rows = [
+        ["\n".join(_paragraph_text(p) for p in cell.iter() if local_name(p.tag) == "p").strip()
+         for cell in _nearest(row, "tc")]
+        for row in _nearest(table, "tr")
+    ]
+    width = max(map(len, rows), default=0)
+    rows = [row + [""] * (width - len(row)) for row in rows]
+    times = [[_CLOCK_CELL.fullmatch(cell) for cell in row] for row in rows]
+    timed = [sum(m is not None for m in column) for column in zip(*times)]
+    time = next((c for c in range(width) if 2 * timed[c] > len(rows)), None)
+    texts = [c for c in range(width) if timed[c] == 0]
+    if time is None or not texts:
+        return None
+    text = max(texts, key=lambda c: sum(len(row[c]) for row, m in zip(rows, times) if m[time]))
+    lines: list[str] = []
+    for row, m in zip(rows, times):
+        if m[time]:
+            lines += [m[time].group(2), *row[text].split("\n")]
+        elif lines:
+            lines += row[text].split("\n")
+    return lines
+
+
 def docx_lines(path: Path) -> list[str]:
     """The text lines of a .docx's ``word/document.xml``, stripped, blank lines dropped.
 
     Every ``w:p`` in document order (table cells included) gives its lines; a paragraph
     nested in a text box comes after the paragraph that holds it, apart from its text.
+    A table that holds a transcript is read row by row (``_transcript_rows``).
     """
     with OfficePackage(path, ".docx") as pkg:
         root = pkg.xml("word/document.xml")
     lines: list[str] = []
-    # iter() walks in document order, a parent before what it holds.
-    for element in root.iter():
-        if local_name(element.tag) == "p":
+    # In document order, a parent before what it holds.
+    stack = [root]
+    while stack:
+        element = stack.pop()
+        name = local_name(element.tag)
+        if name == "tbl":
+            rows = _transcript_rows(element)
+            if rows is not None:
+                lines.extend(rows)
+                continue
+        elif name == "p":
             lines.extend(_paragraph_text(element).split("\n"))
+        stack.extend(reversed(element))
     return [line.strip() for line in lines if line.strip()]
