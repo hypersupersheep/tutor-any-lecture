@@ -4,7 +4,6 @@ import html
 import io
 import json
 import re
-import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -15,7 +14,7 @@ from PIL import Image
 from conftest import fx
 from tutor_any_lecture import drawing, headless, render_assets
 from tutor_any_lecture.cli import main
-from tutor_any_lecture.drawing import LABEL_LIMIT, LABEL_SIZE, VERB_LIMIT, VERB_SIZE, build_scene, text_width, wrap
+from tutor_any_lecture.drawing import build_scene
 from tutor_any_lecture.palette import load_palette
 
 KIND_STYLES = {
@@ -90,84 +89,15 @@ def approx(value):
     return pytest.approx(value, abs=0.02)
 
 
-# ---- L1: text --------------------------------------------------------------------
-
-
-def test_text_width_counts_wide_characters_as_one_em():
-    assert text_width("ab引", 20) == 44.0
-    assert text_width("，", 16) == 16.0
-    assert text_width("ｶ", 20) == 12.0
-
-
-def test_wrap_breaks_at_spaces_and_between_wide_characters():
-    assert wrap("Effective annual rate of interest compounded", 220, 20) == [
-        "Effective annual", "rate of interest", "compounded"]
-    assert wrap("实际年利率与名义利率的比较方法", 220, 20) == ["实际年利率与名义", "利率的比较方法"]
-    assert wrap("Itô 引理", 220, 20) == ["Itô 引理"]
-    assert wrap("Supercalifragilisticexpialidocious", 220, 20) == ["Supercalifragilist", "icexpialidocious"]
-
-
-def test_wrap_collapses_whitespace():
-    assert wrap("  Effective \n\t annual  ", 220, 20) == ["Effective annual"]
-
-
-def test_wrap_balances_the_lines():
-    assert wrap("(3) Balance after n years", 220, 20) == ["(3) Balance", "after n years"]
-    assert wrap("Convergence in law of X", 220, 20) == ["Convergence", "in law of X"]
-    assert wrap("把 n 年利息直接相加的错误算法", 220, 20) == ["把 n 年利息直接", "相加的错误算法"]
-    assert wrap("Supercalifragilist balanced balanced is", 220, 20) == [
-        "Supercalifragilist", "balanced", "balanced is"]
-    assert wrap("repeats the step of", 160, 16) == ["repeats the", "step of"]
-
-
-def test_wrap_avoids_a_last_line_of_one_or_two_characters():
-    assert wrap("复利与连续复利的终值公式", 220, 20) == ["复利与连续复", "利的终值公式"]
-    assert wrap("(7) 把 n 年利息直接相加", 220, 20) == ["(7) 把 n 年", "利息直接相加"]
-    assert wrap("a characteristics is", 220, 20) == ["a", "characteristics is"]
-    assert wrap("S" * 37, 220, 20) == ["S" * 18, "S" * 16, "SSS"]
-    assert wrap("a " + "S" * 19, 220, 20) == ["a " + "S" * 16, "SSS"]
-    assert wrap("Supercalifragilist of", 220, 20) == ["Supercalifragilist", "of"]  # there is no other break
-
-
-def test_wrap_of_a_very_long_label():
-    text = "复利" * 200
-    start = time.perf_counter()
-    lines = wrap(text, 220, 20)
-    assert time.perf_counter() - start < 2
-    assert len(lines) == 37
-    assert "".join(lines) == text
-    assert max(text_width(line, 20) for line in lines) <= 220
-
-
-def test_wrap_with_a_limit_below_three_characters():
-    assert wrap("abcde", 24, 20) == ["ab", "cd", "e"]
-    assert wrap("利息", 10, 20) == ["利", "息"]
-
-
-@pytest.mark.parametrize("sample", ["sample", "sample-zh"])
-def test_sample_maps_have_no_stray_last_line(sample):
-    path = Path(drawing.__file__).parent / "data" / sample / "map.json"
-    m = json.loads(path.read_text(encoding="utf-8"))
-    labels = [f"({n['order']}) {n['label']}" if "order" in n else n["label"] for n in m["nodes"]]
-    wrapped = [wrap(label, LABEL_LIMIT, LABEL_SIZE) for label in labels]
-    wrapped += [wrap(e["verb"], VERB_LIMIT, VERB_SIZE) for e in m["edges"]]
-    broken = [lines for lines in wrapped if len(lines) > 1]
-    if sample == "sample-zh":  # a longer Chinese label would be broken by width, inside a word
-        assert [lines for lines in wrapped[:len(labels)] if len(lines) > 1] == []
-    else:
-        assert broken
-    assert [lines for lines in broken if len(lines[-1].replace(" ", "")) <= 2] == []
-
-
 # ---- L2: boxes and the layout ------------------------------------------------------
 
 
 def test_box_sizes():
-    for kind, expected in (("definition", (136, 55)), ("example", (193, 78))):
+    for kind, expected in (("definition", (120, 55)), ("example", (156, 78))):
         scene = build_scene({"nodes": [node("i", kind, "Interest")], "edges": []})
         assert size(shape(scene, "i")) == expected
     scene = build_scene({"nodes": [node("i", "definition", "Interest", order=1)], "edges": []})
-    assert size(shape(scene, "i")) == (184, 55)
+    assert size(shape(scene, "i")) == (139, 55)
 
 
 def test_main_line_runs_down_in_order():
@@ -180,10 +110,10 @@ def test_main_line_runs_down_in_order():
     assert [s["id"] for s in shapes] == ["node-1", "node-2", "node-3"]
     assert len({centre(s)[0] for s in shapes}) == 1
     for above, below in zip(shapes, shapes[1:]):
-        assert below["y"] == approx(bottom(above) + 100)
+        assert below["y"] == approx(bottom(above) + 90)
 
 
-def test_side_nodes_sit_beside_their_anchor():
+def test_children_stand_beside_their_parent():
     m = {
         "nodes": [
             node("a", order=1, label="Present value"),
@@ -197,26 +127,74 @@ def test_side_nodes_sit_beside_their_anchor():
     }
     scene = build_scene(m)
     a, b, x, y, z, w = (shape(scene, i) for i in "abxyzw")
-    column = max(a["width"], b["width"])
+    assert x["x"] == y["x"] >= max(right(a), right(b)) + 150
+    assert z["x"] >= max(right(x), right(y)) + 150
     assert centre(x)[1] == approx(centre(a)[1])
-    assert x["x"] == approx(column + 200)
-    assert y["x"] == approx(column + 200)
-    assert z["x"] == approx(right(y) + 200)
-    assert centre(y)[1] == approx(centre(b)[1]) and centre(z)[1] == approx(centre(b)[1])
-    assert w["x"] == 0
-    assert w["y"] == approx(max(bottom(b), bottom(y), bottom(z)) + 100)
+    assert centre(y)[1] == approx(centre(b)[1]) and centre(z)[1] == approx(centre(y)[1])
+    assert w["y"] == approx(max(bottom(s) for s in (a, b, x, y, z)) + 90)
     shapes = node_shapes(scene)
     assert not any(overlap(p, q) for n, p in enumerate(shapes) for q in shapes[n + 1:])
 
 
-def test_view_without_a_main_line_is_a_grid():
+def test_children_are_stacked_and_centred_on_their_parent():
+    m = {"nodes": [node("a", order=1), node("p"), node("q"), node("r")],
+         "edges": [edge("a", "p"), edge("q", "a"), edge("a", "r")]}
+    scene = build_scene(m)
+    a, p, q, r = (shape(scene, i) for i in "apqr")
+    assert centre(q)[1] == approx(centre(a)[1])
+    assert (q["y"], r["y"]) == (approx(bottom(p) + 36), approx(bottom(q) + 36))
+    assert a["height"] == 55  # three arrows find a place on its side
+    m["nodes"].append(node("s"))
+    m["edges"].append(edge("a", "s"))
+    assert shape(build_scene(m), "a")["height"] > 55  # four need a higher box
+
+
+def test_linked_children_follow_each_other():
+    m = {"nodes": [node("a", order=1), node("p"), node("q"), node("r")],
+         "edges": [edge("a", "p"), edge("a", "q"), edge("a", "r"), edge("p", "r", "leads to")]}
+    scene = build_scene(m)
+    p, q, r = (shape(scene, i) for i in "pqr")
+    upper, lower = sorted((p, r), key=lambda s: s["y"])
+    assert not upper["y"] < q["y"] < lower["y"]
+    assert lower["y"] == approx(bottom(upper) + 2 * (6 + 28) + 20)  # room for the verb and its line
+    link = next(a for a in arrows(scene) if a["customData"] == {"from": "p", "to": "r"})
+    assert {x for x, _ in link["points"]} == {0}
+
+
+def test_the_gap_on_the_main_line_grows_with_the_verb():
+    m = {"nodes": [node("a", order=1), node("b", order=2)],
+         "edges": [edge("a", "b", "if replaced by another place, brings a result that")]}
+    scene = build_scene(m)
+    verb = by_id(scene, arrows(scene)[0]["boundElements"][0]["id"])
+    assert verb["height"] == 60
+    assert shape(scene, "b")["y"] == approx(bottom(shape(scene, "a")) + 2 * (6 + 28) + 60)
+
+
+def test_a_view_without_a_main_line_is_headed_by_its_hub():
+    m = {
+        "nodes": [node("p"), node("q"), node("hub"), node("r"), node("u"), node("v")],
+        "edges": [edge("p", "hub"), edge("hub", "q"), edge("r", "hub"), edge("v", "u")],
+    }
+    scene = build_scene(m)
+    hub, p, q, r, u, v = (shape(scene, i) for i in ("hub", "p", "q", "r", "u", "v"))
+    assert hub["id"] == "node-1"
+    assert p["x"] == q["x"] == r["x"] >= right(hub) + 150
+    # The other piece has a row of its own in column 0, headed by its first node.
+    assert (u["id"], centre(u)[0]) == ("node-2", centre(hub)[0])
+    assert u["y"] >= bottom(hub) + 90
+    assert v["x"] == p["x"]
+    pair = build_scene({"nodes": [node("s"), node("t")], "edges": [edge("t", "s")]})
+    assert shape(pair, "s")["id"] == "node-1"  # as many links each: the first in map.json
+
+
+def test_nodes_without_links_stand_in_rows_of_three():
     m = {"nodes": [node(i, label="Same") for i in ("p", "q", "r", "s")], "edges": []}
     scene = build_scene(m)
     p, q, r, s = (shape(scene, i) for i in "pqrs")
     assert p["y"] == q["y"] == r["y"] == 0
-    assert q["x"] == approx(right(p) + 200)
-    assert s["x"] == 0
-    assert s["y"] == approx(bottom(p) + 100)
+    assert (q["x"], r["x"]) == (approx(right(p) + 60), approx(right(q) + 60))
+    assert s["x"] == p["x"] == 0
+    assert s["y"] == approx(bottom(p) + 60)
 
 
 def test_view_draws_only_its_nodes():
@@ -367,7 +345,7 @@ def test_scene_is_a_complete_excalidraw_file():
     groups = [i.split("-")[0] for i in ids]
     assert groups == sorted(groups, key=["node", "edge", "legend"].index)
     assert all(ids[n + 1] == ids[n] + "-text" for n in range(0, len(ids), 2))
-    assert [shape(scene, i)["id"] for i in ("a", "b", "x", "c", "y", "loose")] == [
+    assert [shape(scene, i)["id"] for i in ("a", "b", "c", "loose", "x", "y")] == [
         f"node-{k}" for k in range(1, 7)]
 
 
@@ -476,7 +454,7 @@ def test_legend_names_the_five_kinds(tmp_path, capsys):
         assert sample["x"] == approx(right(text) + 40)
     scene = read_scene(unit / "map.excalidraw")
     lowest = max(bottom(e) for e in node_shapes(scene))
-    assert all(e["y"] == approx(lowest + 100) for e in shapes)
+    assert all(e["y"] == approx(lowest + 90) for e in shapes)
     leftmost = min([e["x"] for e in node_shapes(scene)]
                    + [a["x"] + px for a in arrows(scene) for px, _ in a["points"]])
     assert shapes[0]["x"] == approx(leftmost)
