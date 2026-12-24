@@ -1,4 +1,4 @@
-"""The bundled handouts, English and Chinese, and the figure that both show."""
+"""The bundled handouts, English and Chinese, the figure that both show, and the figure of each note."""
 import json
 import re
 import sys
@@ -17,6 +17,12 @@ from tutor_any_lecture.selftest import run_selftest
 SAMPLES = {"en": "sample", "zh": "sample-zh"}
 DATA = resources.files("tutor_any_lecture").joinpath("data")
 FIGURE = DATA.joinpath("sample", "figures", "growth.svg")
+SVG = "{http://www.w3.org/2000/svg}"
+# The words on each note's figure, in the order they stand in the file.
+NOTE_LABELS = {
+    "en": ["years", "balance", "year 10: 150 and 163", "simple: 250 after 30 years", "compound: 432 after 30 years"],
+    "zh": ["年数", "余额", "第 10 年：150 和 163", "单利：30 年后 250", "复利：30 年后 432"],
+}
 
 
 def sample_text(sample: str, name: str = "handout.md") -> str:
@@ -48,6 +54,39 @@ def test_the_figure_holds_no_words():
     root = ET.fromstring(FIGURE.read_text(encoding="utf-8"))
     assert [e.text for e in root.iter() if e.tag.endswith("}text")] == ["100", "0", "10", "150", "162.89"]
     assert [e.tag for e in root.iter() if e.text and e.text.strip() and not e.tag.endswith("}text")] == []
+
+
+# ---- F1. the notes' own figures ----
+
+
+def note_figure(sample: str) -> bytes:
+    return DATA.joinpath(SAMPLES[sample], "figures", "thirty-years.svg").read_bytes()
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_the_notes_figures_are_the_scripts(tmp_path, capsys, sample):
+    drawn = sample_figures.note_svg(sample).encode("utf-8")
+    assert note_figure(sample) == drawn
+    assert drawn.endswith(b"</svg>\n")
+    out = tmp_path / "课程 资料" / "figures"
+    assert sample_figures.main(["--out", str(out), "--note", sample]) == 0
+    assert json.loads(capsys.readouterr().out) == {"path": str(out / "thirty-years.svg")}
+    assert [path.name for path in out.iterdir()] == ["thirty-years.svg"]
+    assert (out / "thirty-years.svg").read_bytes() == drawn
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_a_notes_figure_stands_alone(sample):
+    """A note's page has none of the handout's variables, so the file brings its own colours and background."""
+    text = note_figure(sample).decode("utf-8")
+    assert "var(" not in text
+    root = ET.fromstring(text)
+    assert root.get("font-family") == "sans-serif"
+    assert (root[0].tag, root[0].get("fill")) == (f"{SVG}rect", "#ffffff")
+    lines = root.findall(f"{SVG}polyline")
+    assert [line.get("stroke-dasharray") is not None for line in lines] == [True, False]
+    labels = [element.text for element in root.iter(f"{SVG}text")]
+    assert [label for label in labels if not label.isdigit()] == NOTE_LABELS[sample]
 
 
 # ---- S2. the two texts ----

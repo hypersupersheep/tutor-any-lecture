@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 390" font-family="sans-serif" font-size="15">
+<rect width="860" height="390" fill="#ffffff"/>
+<line x1="70" x2="620" y1="330.0" y2="330.0" stroke="#dddddd"/>
+<text x="60.0" y="335.0" text-anchor="end" fill="#333333">100</text>
+<line x1="70" x2="620" y1="244.3" y2="244.3" stroke="#dddddd"/>
+<text x="60.0" y="249.3" text-anchor="end" fill="#333333">200</text>
+<line x1="70" x2="620" y1="158.6" y2="158.6" stroke="#dddddd"/>
+<text x="60.0" y="163.6" text-anchor="end" fill="#333333">300</text>
+<line x1="70" x2="620" y1="72.9" y2="72.9" stroke="#dddddd"/>
+<text x="60.0" y="77.9" text-anchor="end" fill="#333333">400</text>
+<text x="70.0" y="352.0" text-anchor="middle" fill="#333333">0</text>
+<text x="253.3" y="352.0" text-anchor="middle" fill="#333333">10</text>
+<text x="436.7" y="352.0" text-anchor="middle" fill="#333333">20</text>
+<text x="620.0" y="352.0" text-anchor="middle" fill="#333333">30</text>
+<text x="345.0" y="376.0" text-anchor="middle" fill="#333333">years</text>
+<text x="60.0" y="22.0" text-anchor="end" fill="#333333">balance</text>
+<polyline points="70.0,330.0 88.3,325.7 106.7,321.4 125.0,317.1 143.3,312.9 161.7,308.6 180.0,304.3 198.3,300.0 216.7,295.7 235.0,291.4 253.3,287.1 271.7,282.9 290.0,278.6 308.3,274.3 326.7,270.0 345.0,265.7 363.3,261.4 381.7,257.1 400.0,252.9 418.3,248.6 436.7,244.3 455.0,240.0 473.3,235.7 491.7,231.4 510.0,227.1 528.3,222.9 546.7,218.6 565.0,214.3 583.3,210.0 601.7,205.7 620.0,201.4" fill="none" stroke="#8a5a00" stroke-width="2.5" stroke-dasharray="7 5"/>
+<polyline points="70.0,330.0 88.3,325.7 106.7,321.2 125.0,316.5 143.3,311.5 161.7,306.3 180.0,300.8 198.3,295.1 216.7,289.1 235.0,282.7 253.3,276.1 271.7,269.1 290.0,261.8 308.3,254.1 326.7,246.0 345.0,237.5 363.3,228.6 381.7,219.3 400.0,209.4 418.3,199.1 436.7,188.3 455.0,176.9 473.3,165.0 491.7,152.4 510.0,139.3 528.3,125.5 546.7,110.9 565.0,95.7 583.3,79.7 601.7,62.9 620.0,45.3" fill="none" stroke="#1f77b4" stroke-width="2.5"/>
+<circle cx="253.3" cy="287.1" r="4" fill="#333333"/>
+<circle cx="253.3" cy="276.1" r="4" fill="#333333"/>
+<text x="243.3" y="266.1" text-anchor="end" fill="#333333">year 10: 150 and 163</text>
+<text x="628.0" y="206.4" text-anchor="start" fill="#8a5a00">simple: 250 after 30 years</text>
+<text x="628.0" y="50.3" text-anchor="start" fill="#1f77b4">compound: 432 after 30 years</text>
+</svg>
