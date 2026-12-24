@@ -126,6 +126,7 @@ def _check_schema(m) -> list[str]:
         if not isinstance(edge, dict):
             offences.append(f"edge #{n}: not an object")
 
+    first_with_id: dict[str, str] = {}  # each view id, letter case aside -> the first view's id as written
     for n, view in enumerate(views or [], 1):
         if not isinstance(view, dict):
             offences.append(f"view #{n}: not an object")
@@ -135,6 +136,11 @@ def _check_schema(m) -> list[str]:
         reasons = []
         if not _is_text(view_id):
             reasons.append("id is not a non-empty string")
+        elif view_id.casefold() in first_with_id:
+            # Both would write the same file on a Mac or on Windows.
+            reasons.append(f"repeats the id of {first_with_id[view_id.casefold()]}")
+        else:
+            first_with_id[view_id.casefold()] = view_id
         members = view.get("nodes")
         if not isinstance(members, list):
             reasons.append("nodes is not a list")

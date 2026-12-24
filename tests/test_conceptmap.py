@@ -362,3 +362,24 @@ def test_bundled_maps_pass():
     assert maps
     for path in maps:
         assert all(r.status != "FAIL" for r in validate_map(load_map(path))), path
+
+
+# ---- every view has an id of its own (Task 17e, V1) ----------------------------
+
+
+@pytest.mark.parametrize("ids, details", [
+    (["Problem", "problem"], ["problem: repeats the id of Problem"]),
+    (["problem", "problem"], ["problem: repeats the id of problem"]),
+    (["a", "b"], []),
+], ids=["letter-case", "same", "different"])
+def test_two_views_with_one_id(tmp_path, capsys, ids, details):
+    m = map_with_edge("uses")
+    m["views"] = [{"id": view_id, "nodes": ["a", "b"]} for view_id in ids]
+    results = validate_map(m)
+    assert results[0] == CheckResult("schema", "FAIL" if details else "PASS", details)
+    unit = tmp_path / "课程 资料" / "第1周"
+    write_map(unit, m)
+    for command in (["validate"], ["mermaid"], ["render", "--no-png"]):
+        assert main(["map", *command, "--unit", str(unit)]) == (1 if details else 0)
+        assert capsys.readouterr().err == (f"map.json: {details[0]}\n" if details else "")
+    assert len(list(unit.iterdir())) == (1 if details else 5)  # map.json alone, or two files of each export as well
