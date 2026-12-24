@@ -225,6 +225,32 @@ def test_the_longest_120_held_pictures_stay():
     assert go(frames) == (expected, [])
 
 
+def test_every_minute_keeps_its_longest_picture():
+    frames = [frame for n in range(150) for frame in [pic(slide(n))] * (4 if n < 130 else 3)]
+    held, filled = go(frames)
+    assert len(held) == 120 and filled == []
+    minutes = {int(2.0 * i // 60) for i in held}
+    assert minutes == set(range(20))
+    assert held[-3:] == [510, 542, 572]
+
+
+def test_a_stretch_grows_with_a_long_recording():
+    # 8000 s: a stretch is 8000 / 120 = 66.7 s. The pictures at 1136 s and 1160 s share one, 1133.3 to
+    # 1200 s, though not one minute: only the longer-held of the two comes before the longest others.
+    frames = [frame for n in range(130) for frame in [pic(slide(n))] * 4]
+    frames += moving(47, 1) + [pic(slide(200))] * 2 + moving(10, 2) + [pic(slide(201))] * 3 + moving(1, 3)
+    frames += [pic(slide(202))] * (4001 - len(frames))
+    held, _ = go(frames)
+    assert len(held) == 120
+    assert held[-2:] == [580, 3999] and 568 not in held
+
+
+def test_with_120_held_pictures_every_one_stays():
+    frames = [frame for n in range(120) for frame in [pic(slide(n))] * (4 if n % 2 else 3)]
+    lengths = [4 if n % 2 else 3 for n in range(120)]
+    assert go(frames) == ([end - 2 for end in itertools.accumulate(lengths)], [])
+
+
 def test_filled_frames_get_the_places_left():
     frames = [frame for n in range(118) for frame in [pic(slide(n))] * 3] + moving(400, 5)
     held, filled = go(frames)

@@ -45,6 +45,8 @@ ALWAYS_SHARE = 300
 MIN_CALM_PAIRS = 10
 # A gap between two held pictures gives one frame for each full stretch of this many seconds.
 GAP_SECONDS = 180.0
+# When more pictures are held than can be kept, each stretch of this many seconds keeps one first.
+STRETCH_SECONDS = 60.0
 # A frame that fills a gap is at least this many seconds from both ends of the gap.
 EDGE_SECONDS = 30.0
 
@@ -91,7 +93,9 @@ def _count(changed: bytes, steady: bytes) -> int:
     return bin(both).count("1")
 
 
-def _held_frames(frames: list[bytes], blank: list[bool], moved: list[int], steady: bytes) -> list[int]:
+def _held_frames(
+    times: list[float], frames: list[bytes], blank: list[bool], moved: list[int], steady: bytes
+) -> list[int]:
     """The frame of each held picture, ascending, at most ``MAX_FRAMES``.
 
     ``moved[i]`` is the number of steady blocks that change between samples i and i + 1.
@@ -109,8 +113,22 @@ def _held_frames(frames: list[bytes], blank: list[bool], moved: list[int], stead
             if not _is_repeat(frames, frame, [other for other, _ in kept], steady):
                 kept.append((frame, length))
         start = i + 1
-    longest = sorted(kept, key=lambda picture: (-picture[1], picture[0]))[:MAX_FRAMES]
-    return sorted(frame for frame, _ in longest)
+    longest = [frame for frame, _ in sorted(kept, key=lambda picture: (-picture[1], picture[0]))]
+    return sorted(_every_stretch_first(longest, times)[:MAX_FRAMES])
+
+
+def _every_stretch_first(longest: list[int], times: list[float]) -> list[int]:
+    """``longest``, frames by how long their picture is held, with the first of each stretch moved to the front.
+
+    A stretch is ``STRETCH_SECONDS`` of the recording, or more when that would cut it into more
+    stretches than frames can be kept.
+    """
+    stretch = max(STRETCH_SECONDS, times[-1] / MAX_FRAMES)
+    first: dict[int, int] = {}  # stretch: its longest-held picture
+    for frame in longest:
+        first.setdefault(int(times[frame] // stretch), frame)
+    chosen = set(first.values())
+    return [*first.values(), *(frame for frame in longest if frame not in chosen)]
 
 
 def _is_repeat(frames: list[bytes], i: int, taken: list[int], steady: bytes) -> bool:
@@ -162,7 +180,8 @@ def choose_frames(samples: list[tuple[float, bytes]]) -> tuple[list[int], list[i
     changes, with what always moves set aside; it gives one frame, near its end, and a picture
     that comes back gives none. Where three minutes or more pass without a new held picture,
     about every three minutes give their calmest frame. A blank picture is never chosen. At
-    most ``MAX_FRAMES`` are chosen: the pictures held longest first, then the calmest others.
+    most ``MAX_FRAMES`` are chosen: the picture held longest of every minute (of a longer stretch in
+    a recording of more than ``MAX_FRAMES`` minutes), then the pictures held longest, then the calmest others.
     """
     times = [seconds for seconds, _ in samples]
     frames = [frame for _, frame in samples]
@@ -173,7 +192,7 @@ def choose_frames(samples: list[tuple[float, bytes]]) -> tuple[list[int], list[i
     steps = [changed_blocks(a, b) for a, b in zip(frames, frames[1:])]
     steady = _steady_blocks(steps)
     moved = [_count(step, steady) for step in steps]
-    held = _held_frames(frames, blank, moved, steady)
+    held = _held_frames(times, frames, blank, moved, steady)
     return held, _filled_frames(times, frames, blank, moved, steady, held)
 
 
