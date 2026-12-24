@@ -39,6 +39,8 @@ INLINE_MATH_RE = re.compile(r"\$(?=\S)[^$\n]*?(?<=\S)\$(?!\d)")
 MD_LINK_URL_RE = re.compile(r"(!?\[[^\]\n]*\])\([^)\n]*\)")
 ANGLE_URL_RE = re.compile(r"<https?://[^>\s]*>")
 BARE_URL_RE = re.compile(r"https?://\S+")
+# A dollar sign after an odd number of backslashes: the last one escapes it, the pairs before it are row breaks.
+_ESCAPED_DOLLAR_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\\$")
 
 # The scripts the word and quote checks can split: by spaces, or one CJK character at a
 # time. A script is the first word of a character's Unicode name.
@@ -185,6 +187,14 @@ def _outside_code(md: str) -> str:
 def _short(s: str, n: int = 60) -> str:
     s = s.strip()
     return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def hide_escaped_dollars(text: str, mark: str) -> str:
+    """``text`` with ``mark`` in place of each ``\\$`` that is a currency sign, so that formulas can be looked for.
+
+    In ``$$a \\\\$$`` the two backslashes are a row break and the signs after them close the formula.
+    """
+    return _ESCAPED_DOLLAR_RE.sub(lambda m: m.group(1) + mark, text)
 
 
 def strip_markup(text: str) -> str:

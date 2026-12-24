@@ -1544,3 +1544,105 @@ def test_brackets_in_a_chinese_quotation_stay_a_mark(tmp_path):
     r = run_verify(u)
     assert entry(r, "citations")["status"] == "WARN"
     assert quote_source_details(r) == [f"quote '利率一旦[变化]时价格' cited (2:59) {NO_PART}"]
+
+
+# ---- numbers read whole; the numbers of charts ----
+
+
+def numbers_of(tmp_path, said, sentence):
+    """Local helper: the numbers entry when a segment says ``said`` and the note adds ``sentence``."""
+    u = copy_fixture("ok", tmp_path)
+    add_segment(u, 170, 175, said)
+    append_to_note(u, f"\n\n{sentence}\n")
+    return entry(run_verify(u), "numbers")
+
+
+ALL_NUMBERS_MEET = {"name": "numbers", "status": "PASS", "details": []}
+
+
+@pytest.mark.parametrize("said, written, missing", [
+    ("£1,250", "£1,900", ("£1,250", "£1,900")),
+    ("1,000 years", "3,000 years", ("1,000 years", "3,000 years")),
+    ("$2.5 billion", "\\$2.5 million", ("$2.5 billion", "$2.5 million")),
+    ("$2.5bn", "\\$2,500 million", None),
+    ("$2.5 billion", "\\$25亿", None),
+    ("£1.10", "£1.1", None),
+    ("5.0%", "5%", None),
+    ("$1.5 trillion", "\\$1.5万亿", None),
+    ("$3 million", "\\$3百万", None),
+    ("$300 billion", "\\$3千亿", None),
+    ("$2.5 billion", "\\$2.5B", None),
+    ("$2.5 billion", "\\$2.5bn的市场", None),
+    ("$5 million", "\\$5M", None),
+    ("$2 thousand", "\\$2K", None),
+    ("$5meals", "\\$5", None),
+    ("$25億", "\\$2.5 Billion", None),
+    ("1,000 years", "1000 years", None),
+    ("€3,5 and 3,5%, 百分之3,5", "nothing", None),
+    ("€35,5 and €1,250,5 and €1.25,3 and 1,0005 years", "nothing", None),
+    ("$5 m", "\\$5", None),
+    ("$5 millionaires", "\\$5", None),
+    ("百分之1.50", "1.5%", None),
+])
+def test_amounts_and_large_numbers_are_read_whole(tmp_path, said, written, missing):
+    assert numbers_of(tmp_path, f"It was {said}, they said.", f"It was {written} (2:52).") == (
+        ALL_NUMBERS_MEET if missing is None else {"name": "numbers", "status": "WARN", "details": [
+            f"in the sources, not in the note: {missing[0]}", f"in the note, not in the sources: {missing[1]}"]})
+
+
+def test_fractions_powers_and_signs_are_no_digits(tmp_path):
+    said = "The exam lasts 2½ hours and costs $2½. ①5% a year, 10² years, 7 minutes¹."
+    assert numbers_of(tmp_path, said, "It is 5%, and 7 minutes (2:52).") == ALL_NUMBERS_MEET
+
+
+def chart_unit(tmp_path, has_picture=True):
+    """Local helper: the ok unit with a chart on slide 2 whose marks are in the slide's text."""
+    u = copy_fixture("ok", tmp_path)
+    text = next(p for p in _read_json(UnitPaths(u).pages) if p["n"] == 2)["text"]
+    change_page(u, 2, text=text + "\n10% 20% $1", has_picture=has_picture or None)
+    add_segment(u, 170, 175, "it is 20% here")
+    return u
+
+
+def test_numbers_of_a_chart_page_are_not_asked_for(tmp_path):
+    asked = "in the sources, not in the note: "
+    u = chart_unit(tmp_path / "chart")
+    assert entry(run_verify(u), "numbers")["details"] == [asked + "20%"]
+    append_to_note(u, "\n\nOne group stands at 10% (slide 1).\n")
+    assert entry(run_verify(u), "numbers")["details"] == [asked + "20%"]
+    u = chart_unit(tmp_path / "words", has_picture=False)
+    assert entry(run_verify(u), "numbers")["details"] == [asked + "20%", asked + "10%", asked + "$1"]
+
+
+SHARE = "Of the first group 64% came (slide 2)."
+
+
+@pytest.mark.parametrize("text, has_picture, listed", [
+    (SHARE, True, False),
+    (SHARE.replace("slide 2", "slides 1–2"), True, False),
+    (SHARE.replace("(slide 2)", "(slide 1)"), True, True),
+    (SHARE.replace(" (slide 2)", ""), True, True),
+    (f"{SHARE}\n\nSo 64% is a lot.", True, True),
+    (SHARE, False, True),
+    (f"- {SHARE}\n- The others: 64%.", True, True),
+    ("- Of the first group 64% came\n  (slide 2).", True, False),
+    ("| Group | Share |\n|---|---|\n| first | 64% (slide 2) |", True, False),
+    ("| Group | Share |\n|---|---|\n| first | 64% |\n| second | (slide 2) |", True, True),
+    ("> [!WARNING]\n> Not 64% of all.\n> See the chart (slide 2).", True, False),
+    ("> It was 64% then\n\n(slide 2)", True, False),
+    ("Of the first group 64% came, as in\n$$\nx\n\ny\n$$\n(slide 2).", True, False),
+    (f"{SHARE}\n\n> [!NOTE]\n> That is 64% of ten.", True, False),
+])
+def test_a_number_read_off_a_chart_is_not_called_invented(tmp_path, text, has_picture, listed):
+    u = copy_fixture("ok", tmp_path)
+    if has_picture:
+        change_page(u, 2, has_picture=True)
+    append_to_note(u, f"\n\n{text}\n")
+    warns = {"name": "numbers", "status": "WARN", "details": ["in the note, not in the sources: 64%"]}
+    assert entry(run_verify(u), "numbers") == (warns if listed else ALL_NUMBERS_MEET)
+
+
+def test_a_formula_that_ends_in_a_row_break_is_a_formula(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    append_to_note(u, "\n\nThe wait is $$\\text{5 years} \\\\$$ in all (slide 1).\n")
+    assert entry(run_verify(u), "numbers") == ALL_NUMBERS_MEET

@@ -446,6 +446,9 @@ def test_math_forms_github_does_not_render_warn():
         assert "\\\\[2pt]" in block and "\\\\(c)" in block
         assert math_form(f"## A\n\nThe rows follow.\n\n{block}\n") == ("PASS", [])
     assert math_form("## A\n\nA break \\\\[2pt] in prose.\n") == ("PASS", [])
+    # A row break right before the closing signs hides none of them; one backslash does.
+    assert math_form("## A\n\nThe rows follow.\n\n$$a \\\\$$\n") == ("PASS", [])
+    assert math_form("## A\n\nIt costs \\$5.\n") == ("PASS", [])
     names = [r.name for r in check_note(MATH_NOTE, "en", "deep", 90, "markdown")]
     assert names[names.index("bullets") + 1] == "math_form"
 

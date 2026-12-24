@@ -14,6 +14,7 @@ import unicodedata
 from bisect import bisect_right
 from collections.abc import Iterator
 from dataclasses import dataclass
+from decimal import Decimal
 from importlib import resources
 from itertools import product
 from pathlib import Path
@@ -39,6 +40,7 @@ from .notecheck import (
     INLINE_QUOTE_RE,
     THRESHOLDS,
     check_note,
+    cited_places,
     cited_quote_contexts,
     cited_quotes,
     marker_section_lines,
@@ -64,6 +66,7 @@ from .textstats import (
     PAREN_MATH_RE,
     _outside_code,
     _short,
+    hide_escaped_dollars,
     strip_code,
     unsegmented,
 )
@@ -79,6 +82,8 @@ SEVERITY = {"PASS": 0, "WARN": 1, "FAIL": 2}
 
 # "\$" is a literal currency sign: hidden behind this placeholder while math is removed.
 _DOLLAR_PLACEHOLDER = "\ue000"
+# Stands for each line of a formula where the places of a note are looked for.
+_MATH_HOLD = "\ue007"
 
 # "slides N–M" (en dash or hyphen-minus) is a range when N <= M; "slide N" takes one number.
 # Any number of them on a line.
@@ -140,11 +145,11 @@ BANNED_LANG_RE = re.compile(r"[a-z]{2,8}")
 CJK_PAIR_SPACE_RE = re.compile(rf"(?<={CJK_RE.pattern}) (?={CJK_RE.pattern})")
 ALNUM_CHAR_RE = re.compile(r"[^\W_]")
 
-# numbers, read after NFKC: ASCII digits with an optional decimal part, optional spaces or
-# tabs, then a unit; or 百分之 before the number (a percent); or a currency sign and the
-# first digit after it. A number is compared by its key: the number as written plus the
-# unit's key. English forms ignore ASCII case only (so Turkish ı or İ is never read as i)
-# and end at a word boundary; the rest are as written.
+# numbers, read after NFKC: digits, with or without groups of a comma and three digits and
+# decimals, then optional spaces or tabs, then a unit; or 百分之 before the number (a percent);
+# or a currency sign before it, with or without a scale word after it. A number is compared by
+# its unit's key and its value. English forms ignore ASCII case only (so Turkish ı or İ is never
+# read as i) and end at a word boundary; the rest are as written.
 NUMBER_UNITS = {
     "%": ("%", "percent"),
     "bp": ("bp", "bps", "基点"),
@@ -161,11 +166,37 @@ _UNIT_FORMS_RE = "|".join(
     rf"(?ai:{re.escape(form)})\b" if form.isascii() and form.isalpha() else re.escape(form)
     for form in sorted(_UNIT_KEY, key=len, reverse=True)  # longest first: 个星期 before 星期
 )
-_NUMBER = r"[0-9]+(?:\.[0-9]+)?"
+# What a scale word after an amount multiplies it by: whole words after at most one space, and
+# letters right after the digits.
+_CJK_SCALES = {"万": 10**4, "百万": 10**6, "千万": 10**7, "亿": 10**8, "百亿": 10**10, "千亿": 10**11, "万亿": 10**12}
+SCALE_WORDS = {
+    "thousand": 10**3, "million": 10**6, "billion": 10**9, "trillion": 10**12,
+    **_CJK_SCALES,
+    **{word.replace("万", "萬").replace("亿", "億"): scale for word, scale in _CJK_SCALES.items()},
+}
+SCALE_LETTERS = {
+    "k": 10**3, "m": 10**6, "mn": 10**6, "b": 10**9, "bn": 10**9, "t": 10**12, "tn": 10**12,
+}
+_SCALES = {**SCALE_WORDS, **SCALE_LETTERS}
+
+
+def _scale_forms(forms) -> str:
+    """The scale words as alternatives, the longest first; no letter or digit outside CJK follows a Latin one."""
+    return "|".join(
+        rf"(?ai:{form})(?!{_WORD_CHARS})" if form.isascii() else form for form in sorted(forms, key=len, reverse=True)
+    )
+
+
+# Stands for each fraction, power and circled or footnote number (½, ², ①), which NFKC would turn into digits.
+NO_DIGIT = "^"
+_NUMBER = r"[0-9]+(?:,[0-9]{3}(?![0-9]))*(?:\.[0-9]+)?"
+# After an amount: more of a number that is written in a way not read here ("€3,5", "$2½").
+_NUMBER_ENDS = r"(?![0-9^]|[.,][0-9])"
 NUMBER_RE = re.compile(
-    rf"百分之(?P<percent_of>{_NUMBER})"
-    rf"|(?<![0-9])(?P<number>{_NUMBER})[ \t]*(?P<unit>{_UNIT_FORMS_RE})"
-    r"|[£$€¥]\s?\d",
+    rf"百分之(?P<percent_of>{_NUMBER}){_NUMBER_ENDS}"
+    rf"|(?<![0-9])(?<![0-9],)(?P<number>{_NUMBER})[ \t]*(?P<unit>{_UNIT_FORMS_RE})"
+    rf"|(?P<currency>[£$€¥])\s?(?P<amount>{_NUMBER}){_NUMBER_ENDS}"
+    rf"(?:\s?(?P<scale_word>{_scale_forms(SCALE_WORDS)})|(?P<scale_letters>{_scale_forms(SCALE_LETTERS)}))?",
 )
 # Not numbers: a calendar year (1000 to 2999 before 年 or 년) and an ordinal (right after 第).
 CALENDAR_YEAR_UNITS = ("年", "년")
@@ -190,6 +221,20 @@ def _without_note_callouts(text: str) -> str:
     return "\n".join(kept)
 
 
+def _without_math(text: str, put) -> str:
+    """``text`` with ``put`` (a text, or a function of the match) for each formula: $$…$$, \\[…\\],
+    \\(…\\), then inline $…$ by the pandoc rule."""
+    text = hide_escaped_dollars(text, _DOLLAR_PLACEHOLDER)
+    for pattern in (DISPLAY_MATH_RE, BRACKET_MATH_RE, PAREN_MATH_RE, INLINE_MATH_RE):
+        text = pattern.sub(put, text)
+    return text.replace(_DOLLAR_PLACEHOLDER, "\\$")
+
+
+def _lecture_prose(md: str) -> str:
+    """The note without code, marker sections and the pictures that stand alone, with their captions."""
+    return strip_marker_sections(strip_code(without_picture_blocks(md)))
+
+
 def _code_and_math_free(md: str) -> tuple[str, str]:
     """(code_free, note_text): the note without code; then the lecture prose without math.
 
@@ -198,12 +243,7 @@ def _code_and_math_free(md: str) -> tuple[str, str]:
     callouts and the pictures that stand alone, with their captions. Math goes as units()
     excludes it: $$…$$, \\[…\\], \\(…\\), then inline $…$ by the pandoc rule.
     """
-    code_free = strip_code(md)
-    prose = strip_marker_sections(strip_code(without_picture_blocks(md)))
-    text = _without_note_callouts(prose).replace("\\$", _DOLLAR_PLACEHOLDER)
-    for pattern in (DISPLAY_MATH_RE, BRACKET_MATH_RE, PAREN_MATH_RE, INLINE_MATH_RE):
-        text = pattern.sub(" ", text)
-    return code_free, text.replace(_DOLLAR_PLACEHOLDER, "\\$")
+    return strip_code(md), _without_math(_without_note_callouts(_lecture_prose(md)), " ")
 
 
 def _link_text(m: re.Match) -> str:
@@ -460,7 +500,7 @@ def _readings(quote: str) -> list[list[str]]:
 
 def _without_formulas(quote: str) -> str:
     """``quote`` with each $$…$$ and $…$ turned into an editorial mark; ``\\$`` is a currency sign."""
-    text = quote.replace("\\$", _DOLLAR_PLACEHOLDER)
+    text = hide_escaped_dollars(quote, _DOLLAR_PLACEHOLDER)
     for pattern in (DISPLAY_MATH_RE, INLINE_MATH_RE):
         text = pattern.sub(" … ", text)
     return text.replace(_DOLLAR_PLACEHOLDER, "\\$")
@@ -947,31 +987,73 @@ def _is_calendar_year(number: str, unit: str) -> bool:
     return unit in CALENDAR_YEAR_UNITS and number.isdigit() and len(number) == 4 and 1000 <= int(number) <= 2999
 
 
-def _numbers(text: str) -> dict[str, str]:
+NumberKey = tuple[str, Decimal]  # the unit's key or the currency sign, and the value
+
+
+def _numbers(text: str) -> dict[NumberKey, str]:
     """Each number's key, in order of first use, with its first match as written: after
     NFKC, each run of whitespace one space."""
+    text = "".join(NO_DIGIT if unicodedata.category(ch) == "No" else ch for ch in text)
     text = unicodedata.normalize("NFKC", text)
-    found: dict[str, str] = {}
+    found: dict[NumberKey, str] = {}
     for m in NUMBER_RE.finditer(text):
-        if m.group("percent_of") is not None:
-            key = m.group("percent_of") + "%"
-        elif m.group("number") is not None:
-            number, unit = m.group("number"), m.group("unit")
-            if _is_calendar_year(number, unit) or text[: m.start()].endswith(ORDINAL_PREFIX):
+        number = m.group("percent_of") or m.group("number") or m.group("amount")
+        value = Decimal(number.replace(",", ""))
+        if m.group("percent_of"):
+            unit = "%"
+        elif m.group("number"):
+            if _is_calendar_year(number, m.group("unit")) or text[: m.start()].endswith(ORDINAL_PREFIX):
                 continue
-            key = number + _UNIT_KEY[unit.lower()]
+            unit = _UNIT_KEY[m.group("unit").lower()]
         else:
-            key = "".join(m.group().split())
-        found.setdefault(key, " ".join(m.group().split()))
+            unit = m.group("currency")
+            scale = m.group("scale_word") or m.group("scale_letters")
+            value *= _SCALES[scale.lower()] if scale else 1
+        found.setdefault((unit, value), " ".join(m.group().split()))
     return found
 
 
-def _check_numbers(note_text: str, sources: str) -> dict:
+def _hold_lines(m: re.Match) -> str:
+    """A formula as as many lines, none of them empty: it does not end its paragraph."""
+    return "\n".join([_MATH_HOLD] * (m.group().count("\n") + 1))
+
+
+def _read_off_pictures(md: str, pages: list[Page]) -> set[NumberKey]:
+    """The numbers of the lecture prose that stand only in places that cite a slide with a picture.
+
+    A bar of a chart may show such a number, and no text of the unit holds it.
+    """
+    pictured = {_slide_number(p) for p in pages if p.has_picture}
+    if not pictured:
+        return set()
+    beside_picture: set[NumberKey] = set()
+    elsewhere: set[NumberKey] = set()
+    for text, cits in cited_places(_without_math(_lecture_prose(md), _hold_lines)):
+        if NOTE_CALLOUT_RE.match(text):
+            continue  # its numbers are the tutor's: not read
+        spans = _slide_spans(cits)
+        found = beside_picture if any(_is_in(n, spans) for n in pictured) else elsewhere
+        found.update(_numbers(text.replace(_MATH_HOLD, " ")))
+    return beside_picture - elsewhere
+
+
+def _check_numbers(note_text: str, md: str, transcript_text: str, pages: list[Page]) -> dict:
     """WARN: numbers with a unit or a currency sign on one side only, compared by key and
-    shown as written."""
-    in_note, in_sources = _numbers(note_text), _numbers(sources)
-    details = [f"in the sources, not in the note: {shown}" for key, shown in in_sources.items() if key not in in_note]
-    details += [f"in the note, not in the sources: {shown}" for key, shown in in_note.items() if key not in in_sources]
+    shown as written.
+
+    A number that stands only on slides with a picture is mostly the mark of an axis: the note
+    is not asked for it. Nor is a number called missing that the note reads off such a picture.
+    """
+    def words_of(some: list[Page]) -> str:
+        return "\n".join([transcript_text] + [page_words(page) for page in some])
+
+    in_note, in_sources = _numbers(note_text), _numbers(words_of(pages))
+    asked_for = _numbers(words_of([page for page in pages if not page.has_picture]))
+    off_pictures = _read_off_pictures(md, pages)
+    details = [f"in the sources, not in the note: {shown}" for key, shown in in_sources.items()
+               if key in asked_for and key not in in_note]
+    details += [f"in the note, not in the sources: {shown}" for key, shown in in_note.items()
+                if key not in in_sources and key not in off_pictures]
     return _entry("numbers", "WARN" if details else "PASS", details)
 
 
@@ -1157,13 +1239,14 @@ def run_verify(unit: Path) -> dict:
     lang = plan.note_language
     code_free, note_text = _code_and_math_free(md)
     cits = parse(code_free)
-    sources = "\n".join([transcript.text() if transcript is not None else ""] + [page_words(pg) for pg in pages])
+    transcript_text = transcript.text() if transcript is not None else ""
+    sources = "\n".join([transcript_text] + [page_words(pg) for pg in pages])
 
     checks = [
         _check_citations(cits, pages, duration, transcript, facts.slides_only, md, source, lang),
         _check_coverage(cits, pages, md, plan.output_target, transcript),
         _check_terms(note_text, sources, lang),
-        _check_numbers(note_text, sources),
+        _check_numbers(note_text, md, transcript_text, pages),
         _fold(
             "structure",
             check_note(

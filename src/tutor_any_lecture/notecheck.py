@@ -25,6 +25,7 @@ from .textstats import (
     _outside_code,
     _short,
     fenced_lines,
+    hide_escaped_dollars,
     is_cjk_language,
     strip_code,
     strip_markup,
@@ -366,6 +367,37 @@ def _list_items(lines: list[str], breaks: list[int]) -> list[list[int]]:
     return items
 
 
+def _inline_places(lines: list[str]) -> list[list[int]]:
+    """The lines of each place outside the '>' lines that its citations cover together: a paragraph,
+    a list item (its bullet line and its indented continuation lines), any other line by itself."""
+    paras, breaks = _split(lines)
+    items = _list_items(lines, breaks)
+    continued = {i for item in items for i in item[1:]}  # read with their list item, not as a paragraph
+    places = [rest for para in paras if (rest := [i for i in para if i not in continued])]
+    bullet_lines = {item[0] for item in items}
+    return places + items + [[i] for i in breaks if i not in bullet_lines and not _is_quote_line(lines[i])]
+
+
+def _blockquote_citations(lines: list[str], a: int, b: int) -> list[Citation]:
+    """The citations of the blockquote ``lines[a:b]``: inside it, or on the next line with text that is no caption."""
+    after = next((x for x in lines[b:] if x.strip() and not x.startswith(CAPTION_MARK)), "")
+    return parse("\n".join(lines[a:b])) or parse(after)
+
+
+def cited_places(prose: str) -> list[tuple[str, list[Citation]]]:
+    """Every place of ``prose`` (its text) with the citations that cover it, as ``cited_quotes`` pairs them:
+    a paragraph, a list item, a table row, a callout, a blockquote."""
+    lines = prose.split("\n")
+    places = []
+    for a, b in _blockquotes(lines):
+        text = "\n".join(lines[a:b])
+        places.append((text, parse(text) if CALLOUT_START_RE.match(lines[a]) else _blockquote_citations(lines, a, b)))
+    for place in _inline_places(lines):
+        text = "\n".join(lines[i] for i in place if not _is_quote_line(lines[i]))
+        places.append((text, parse("\n".join(lines[i] for i in place))))
+    return places
+
+
 def cited_quotes(md: str) -> list[tuple[str, list[Citation]]]:
     """The quotes of the lecture prose that carry a citation, each with the citations that cover it.
 
@@ -414,25 +446,12 @@ def _cited(md: str) -> list[tuple[str, list[Citation], tuple[str, str] | None]]:
             continue
         if _shows_only_pictures(p_lines[a:b]):
             continue
-        block = "\n".join(p_lines[a:b])
-        after = next((x for x in p_lines[b:] if x.strip() and not x.startswith(CAPTION_MARK)), "")
-        cits = parse(block) or parse(after)
+        cits = _blockquote_citations(p_lines, a, b)
         if cits:
             text = " ".join(BLOCKQUOTE_PREFIX_RE.sub("", line) for line in p_lines[a:b])
             out.append((_quoted_words(text), cits, None))
-    paras, breaks = _split(p_lines)
-    items = _list_items(p_lines, breaks)
-    continued = {i for item in items for i in item[1:]}  # read with their list item, not as a paragraph
-    for para in paras:
-        rest = [i for i in para if i not in continued]
-        if rest:
-            add(rest, _inline_contexts)
-    for item in items:
-        add(item, _inline_contexts)
-    item_lines = {item[0] for item in items}
-    for i in breaks:
-        if i not in item_lines:  # '>' lines give no inline quotes here: they are read above
-            add([i], _inline_contexts)
+    for place in _inline_places(p_lines):
+        add(place, _inline_contexts)
     inline.sort(key=lambda t: t[0])  # stable: quotes on one line keep their order
     out.extend((_quoted_words(q), cits, (lead, tail)) for _, (q, lead, tail), cits in inline)
 
@@ -577,7 +596,7 @@ def _math_form_problems(text: str) -> list[str]:
     def keep_newlines(m: re.Match) -> str:
         return "\n" * m.group().count("\n")
 
-    rest = DISPLAY_MATH_RE.sub(keep_newlines, text.replace("\\$", ""))
+    rest = DISPLAY_MATH_RE.sub(keep_newlines, hide_escaped_dollars(text, ""))
     rest = INLINE_MATH_RE.sub(keep_newlines, rest)
     problems: list[str] = []
     for n, left in enumerate(rest.split("\n"), 1):
