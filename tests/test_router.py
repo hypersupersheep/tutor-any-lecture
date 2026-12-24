@@ -552,6 +552,19 @@ def test_a_transcript_stays_one(tmp_path, lines, suffix):
     assert kinds(plan["steps"]) == [["acquire", "import"]]
 
 
+@pytest.mark.parametrize("suffix", [".docx", ".txt"])
+def test_a_zoom_file_with_times_of_day_is_a_transcript(tmp_path, suffix):
+    lines = ["[Alice Smith] 14:02:33", "Welcome to the lecture.", "[iPhone] 14:02:40", "Can you hear me?"]
+    if suffix == ".docx":
+        make_docx(tmp_path, lines, name="zoom.docx")
+    else:
+        (tmp_path / "zoom.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    plan = route(tmp_path)
+    assert plan["files"]["transcript"] == [str(tmp_path.resolve() / f"zoom{suffix}")]
+    assert plan["files"]["other"] == []
+    assert kinds(plan["steps"]) == [["acquire", "import"]]
+
+
 # ---- Task 13: key frames for a video without slides -------------------------------
 
 

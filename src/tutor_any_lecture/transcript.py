@@ -361,11 +361,21 @@ def _header_seconds(line: str) -> float | None:
 
 
 def has_range_or_stamp(lines: list[str]) -> bool:
-    """Whether a line is a range (``<t> --> <t>``) or starts with a ``[m:ss]`` stamp.
+    """Whether a line is a range (``<t> --> <t>``), starts with a ``[m:ss]`` stamp, or is a Zoom header.
 
-    A text that gives segments without one has its times alone on a line or after a name.
+    A text that gives segments without one has its times alone on a line, or after a name
+    without brackets, or in brackets but without seconds: "[Bob Jones] 11:00".
     """
-    return any(_TIMING.fullmatch(line) or _RANGE.fullmatch(line.strip()) or _STAMP.match(line) for line in lines)
+    return any(
+        _TIMING.fullmatch(line) or _RANGE.fullmatch(line.strip()) or _STAMP.match(line) or _is_zoom_header(line.strip())
+        for line in lines
+    )
+
+
+def _is_zoom_header(line: str) -> bool:
+    """A name in square brackets and a time with its seconds (``[Alice Smith] 14:02:33``), as no timetable has."""
+    m = _HEADER.fullmatch(line)
+    return m is not None and m.group(2).count(":") == 2 and _is_name_in_brackets(m.group(1) or "")
 
 
 def parse_meeting_export(lines: list[str], duration: float | None) -> list[Segment]:
