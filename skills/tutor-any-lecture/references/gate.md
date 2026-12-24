@@ -70,7 +70,7 @@ Exit 0 on PASS, 1 on FAIL. The exit codes of every command, and what each prints
 
 **What is a quotation.** Every span inside marks of one of these pairs: `"…"`, `“…”`, `„…“`, `„…”`, `«…»`, `»…«`, `‘…’`, `‚…‘`, `‹…›`, `「…」`, `『…』`, `＂…＂`, from 15 characters on, or from 6 when it holds a CJK character. Marks pair left to right on one line, never nested; an `’` followed by a letter or digit is an apostrophe. A blockquote that is no callout is one quotation.
 
-**It needs a citation** (`uncited_quote`, `uncited_blockquote`, FAIL): in its paragraph, box, list item or table row, or in the paragraph that this belongs to.
+**It needs a citation** (`uncited_quote`, `uncited_blockquote`, FAIL): in its paragraph, box, caption, list item or table row, or in the paragraph that this belongs to (a caption belongs to none).
 
 **It is held against its own citation** (`quote_source`): the first one after it in the same place, else the last one before it; for a place without one, the last before it and the first after it in the same paragraph with its blocks. When none of these names a slide, the page that the section named last is looked at too: on a handout a section names its page once and then cites times alone. A cited time reaches 60 seconds to either side.
 

@@ -599,6 +599,10 @@ LONG = '"the rate applies to the balance"'
     (f"<details><summary>A</summary>It says {LONG}</details>\nYes (0:42).",
      "paragraph '<details><summary>A</summary>It says \"the rate applies to t…'"),
     (f"It says {LONG}.\n\nSo it is (0:42).", "paragraph 'It says \"the rate applies to the balance\".'"),
+    (f"![Two lines](figures/a.png)\n*It says {LONG} (tutor).*\n\nSo it is (0:42).",
+     "caption '*It says \"the rate applies to the balance\" (tutor).*'"),
+    (f"![两条线](figures/a.png)\n\n*老师说{LONG}（助教）。*",
+     "caption '*老师说\"the rate applies to the balance\"（助教）。*'"),
 ])
 def test_a_quotation_needs_a_citation_wherever_it_stands(text, place):
     def uncited_quote(md):

@@ -381,7 +381,7 @@ def _uncited_quotes(note: CutNote) -> tuple[list[str], list[str]]:
         if place.kind == "blockquote":
             if not note.cited_by(place, place.start, 0, 0) and not shows_only_pictures(note.text(place.start, place.end)):
                 blocks.append(f"blockquote {shown}")
-        elif place.kind in ("paragraph", "box", "list item", "table row"):
+        elif place.kind in ("paragraph", "box", "list item", "table row", "caption"):
             if not note.groups(*place.passage) and _quotes_in(note, place):
                 inline.append(f"quote in {place.kind} {shown}")
     return blocks, inline
