@@ -76,7 +76,7 @@ Exit 0 on PASS, 1 on FAIL. The exit codes of every command, and what each prints
 
 **What is compared.** The quotation is cut at `…` (or `...`) and `[ ]`, and each run of three words or six CJK characters must be at the cited place; an insertion inside a word (`[T]he`) is read with the word. Letter case and punctuation do not matter, words do. Copy a slide's equation with its `$` signs; pages.json doubles each backslash of its LaTeX, so write one. What each line asks for:
 
-- `… cited (0:42) is not in the transcript or the slides` (FAIL): copy the words again, or paraphrase and drop the quotation marks.
+- `… cited (0:42) is not in the transcript or the slides` (FAIL): copy the words again, or paraphrase and drop the quotation marks. The text of a PDF page is read straight across: on a slide with two columns look at the page's picture, and quote from one line, or join the lines of one column with `…`.
 - `… is not at (0:42); found at 2:30` (WARN): correct the citation next to the quotation.
 - `… has no part of three words or six CJK characters to check` (WARN): quote a whole clause, or paraphrase.
 - `… is LECTURER's words at 1:45` (WARN, from the transcript's speaker labels, in an English or Chinese note): give them to the speaker the label names.

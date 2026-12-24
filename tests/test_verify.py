@@ -484,6 +484,24 @@ def test_quote_with_ellipsis_and_brackets_passes(tmp_path):
     assert entry(r, "citations") == {"name": "citations", "status": "PASS", "details": []}
 
 
+def test_a_column_can_be_quoted_line_by_line(tmp_path):
+    # Two columns on a slide, as a PDF page is read: straight across.
+    columns = (
+        "Marginal cost is the cost of Average cost is the total cost\n"
+        "producing one more unit of the divided by the number of units\n"
+        "good in the short run that the firm produces"
+    )
+    lines = ["Marginal cost is the cost of", "producing one more unit of the", "good in the short run"]
+    not_found = ["quote 'Marginal cost is the cost of producing o…' cited (slide 1) is not in the transcript or the slides"]
+    for name, joint, status, details in (("cut", " … ", "PASS", []), ("whole", " ", "FAIL", not_found)):
+        u = copy_fixture("ok", tmp_path / name)
+        change_page(u, 1, text=columns)
+        append_to_note(u, f'\n\nThe slide says "{joint.join(lines)}" (slide 1).\n')
+        r = run_verify(u)
+        assert entry(r, "citations")["status"] == status
+        assert quote_source_details(r) == details
+
+
 def test_quote_punctuation_and_case_do_not_matter(tmp_path):
     u = copy_fixture("ok", tmp_path)
     append_to_note(

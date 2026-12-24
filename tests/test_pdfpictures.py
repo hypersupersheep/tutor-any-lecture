@@ -637,10 +637,21 @@ def test_documents_say_how_picture_pages_are_read():
     local = read(references / "adapters" / "local.md")
     for s in ("has_picture", "words_in_picture", "before the transcription starts", "handwritten notes"):
         assert s in local, s
+    bullets = {line.split("`")[1]: line for line in local.splitlines() if line.startswith("   - **`")}
+    assert bullets["has_picture"].endswith(
+        " In a deck where nearly every page is a chart the list can be empty: a page whose text is rows of bare "
+        "numbers is a chart too, so look at its picture.")
+    assert (
+        "whose words stand only in a picture, or in a font that does not say which letters it prints"
+        in bullets["words_in_picture"])
     photos = read(references / "adapters" / "photos.md")
     for s in ("Look first at the last page of each build", "--page 12-17", "cannot view images"):
         assert s in photos, s
     gate = read(references / "gate.md")
     (coverage_row,) = [line for line in gate.splitlines() if line.startswith("| `coverage` |")]
     assert "words_in_picture" in coverage_row and "cannot view images" in gate
+    (compared,) = [line for line in gate.splitlines() if line.startswith("- `… cited (0:42) is not in the transcript")]
+    assert compared.endswith(
+        " The text of a PDF page is read straight across: on a slide with two columns look at the page's picture, "
+        "and quote from one line, or join the lines of one column with `…`.")
     assert "page-NNN.png" in read(references / "output-targets" / "markdown.md")
