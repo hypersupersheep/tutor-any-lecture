@@ -85,6 +85,20 @@ def _markup_warnings(doc: Handout, problems: list[Problem]) -> Iterator[Problem]
             yield Problem(corrected[0], "this page corrects a slip and no red note (>>) says where the slip stands")
 
 
+# Marks of other files that an agent brings along: a list, a heading, code, a line break, TeX outside a formula.
+# In "C:\Users" and "\n" the backslash begins no TeX.
+_TYPED_RE = re.compile(r"^(?:[-*]|#{3,})(?=\s)|`|<br\s*/?>|\\[(\[]|(?<![A-Za-z:\\])\\[A-Za-z]{2,}")
+
+
+def _typed_marks(doc: Handout, problems: list[Problem]) -> Iterator[Problem]:
+    """The first mark of each text that the pages print as it is typed; a line with one of ``problems`` is left out."""
+    faulty = {problem.line for problem in problems}
+    for text in (text for texts in text_fields(doc) for text in texts):
+        if text.line not in faulty and (mark := _TYPED_RE.search(mask_formulas(text.raw))):
+            instead = "a formula stands in $...$" if mark[0].startswith("\\") else "a handout has no such mark"
+            yield Problem(text.line, f"'{mark[0]}' is printed as typed; {instead}")
+
+
 # ---- the map ----------------------------------------------------------------------------
 
 
@@ -475,7 +489,7 @@ def validate_unit(unit: Path) -> list[CheckResult]:
     text = read_text(paths.handout, HANDOUT)
     doc, problems = read_handout(text)
     found = {name: ([], []) for name in CHECKS}
-    found["markup"] = (problems, list(_markup_warnings(doc, problems)))
+    found["markup"] = (problems, [*_markup_warnings(doc, problems), *_typed_marks(doc, problems)])
     if text.strip():  # of an empty file nothing more can be said
         m, unusable = _read_map(paths.map)
         found["map"] = _check_map(doc, m, unusable)

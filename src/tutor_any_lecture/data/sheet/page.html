@@ -42,8 +42,8 @@ body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .row { min-height: calc(2 * var(--sq)); }
 .h2 { font-size: 1.25em; font-weight: bold; }
 .boxtitle { font-weight: bold; }
-.li { padding-left: var(--sq); }
-.li::after { content: "–"; position: absolute; top: 0; left: 0.2em; color: var(--pen); }
+.li { padding-inline-start: var(--sq); }
+.li::after { content: "–"; position: absolute; top: 0; inset-inline-start: 0.2em; color: var(--pen); }
 .star::before { content: "★"; position: absolute; left: calc(-2 * var(--sq)); color: var(--pen); font-family: "KaTeX_AMS"; }
 .pencil { color: var(--pencil); }
 .red { color: var(--red); font-family: "Nanum Pen Script", "Patrick Hand", "LXGW WenKai"; }
@@ -62,6 +62,9 @@ body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .bn { display: inline-block; margin-left: calc(0.15em / 0.62); color: var(--pen); font-family: "Patrick Hand"; font-size: 0.62em; line-height: 0; }
 .katex .bn { font-size: calc(0.62em / 1.21); }  /* KaTeX sets a formula at 1.21 em; the number is as large as in text */
 .katex .rule { min-height: 0; }  /* KaTeX's 1px would double the line of a blank, which is the rule's border */
+/* A language written from right to left turns the text, not the page; a formula never turns. */
+:is(:lang(ar), :lang(fa), :lang(he), :lang(ps), :lang(sd), :lang(ug), :lang(ur), :lang(yi)) :is(.title, .row, .fbox, .dash) { direction: rtl; }
+.katex { direction: ltr; unicode-bidi: isolate; }
 .probe { display: inline-block; white-space: nowrap; }
 
 .fbox { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sq); min-height: calc(3 * var(--sq)); padding: 0.2em 0; }
@@ -145,8 +148,10 @@ window.addEventListener("unhandledrejection", (event) => wrong(event.reason));
   // An inline formula breaks between its terms; one that has a longer piece stands out of its line.
   for (const el of all(".m:not(.d)")) {
     const block = el.closest("div");
-    const end = block.getBoundingClientRect().right - parseFloat(getComputedStyle(block).paddingRight);
-    if ([...el.getClientRects()].some((piece) => piece.right > end + 1)) overflow += 1;
+    const box = block.getBoundingClientRect(), css = getComputedStyle(block);
+    const start = box.left + parseFloat(css.paddingLeft), end = box.right - parseFloat(css.paddingRight);
+    const out = (piece) => (css.direction === "rtl" ? piece.left < start - 1 : piece.right > end + 1);
+    if ([...el.getClientRects()].some(out)) overflow += 1;
   }
 
   // Heights in squares, rounded up, so that every block starts on a line of the paper.

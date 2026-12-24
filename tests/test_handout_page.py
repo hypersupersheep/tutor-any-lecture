@@ -242,6 +242,20 @@ def test_the_pen_is_asked_for_by_a_correction(line, pen):
     assert pages_of(in_block(line)).pen is pen
 
 
+@pytest.mark.parametrize("tex, shown", [
+    (r"\fix{\sigma}{\mu}", r"\fixsymbol{\sigma}{\mu}"), (r"a\fix{x_1}{x_2}b", r"a\fixsymbol{x_1}{x_2}b"),
+    (r"\fix{\le}{\ge}", r"\fixsymbol{\le}{\ge}"), (r"\fix{3}{b^2}", r"\fixsymbol{3}{b^2}"), (r"\fix{≤}{≥}", r"\fixsymbol{≤}{≥}"),
+    (r"\why{by $\fix{a}{\mu}$}{=}", r"\why{by $\scriptstyle \fixsymbol{a}{\mu}$}{=}"),
+    *((tex, tex) for tex in (r"\fix{3}{4}", r"\fix{\sigma}{s}", r"\fix{5\%}{6\%}", r"\fix{\sigma}{$\mu$}", r"\\fix{a}{\mu}",
+                             r"\fixed{a}{\mu}")),
+])
+def test_the_right_part_of_a_fix_is_a_formula_when_it_is_a_symbol(tex, shown):
+    """The pen's font has letters and digits only, and KaTeX sets no symbol as text."""
+    pages = pages_of(in_block(f"$${tex}$$"))
+    assert f">{html.escape(shown, quote=False)}</div>" in pages.html
+    assert pages.pen is (r"{" in shown and not shown.startswith((r"\\", r"\fixed")))
+
+
 def test_decomposed_letters_are_composed():
     pages = pages_of(in_block("Erdo\u030bs $o\u030b$ \u0338")).html
     assert "Erdős" in pages and '<span class="math">ő</span>' in pages and "\u0338" in pages
@@ -799,6 +813,14 @@ def test_an_overfull_page_is_one_problem(measured):
     assert line == 4
     assert text.startswith('page 1 "A page" is ')
     assert text.endswith(" mm too tall: start a new page (## TITLE) before line 30, or cut text")
+
+
+def test_a_block_that_is_taller_than_a_page_is_split(measured):
+    """A new page before the first block would be an empty one, and the same message again."""
+    [(line, text)] = measured(TOP + "::: definition Set\n" + "A line.\n" * 40 + ":::\n" + definitions(1)).problems
+    assert line == 4
+    assert text.endswith(" mm too tall: what starts at line 6 is taller than a page; split it in two, "
+                         "the second part on a new page (## TITLE), or cut text")
 
 
 def test_what_leaves_an_overfull_page_at_the_right_is_still_said(measured):

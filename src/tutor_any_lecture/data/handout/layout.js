@@ -34,6 +34,7 @@
     noteGap: 2.2,     // between the side notes of two blocks
     noteDrop: 4,      // a note pushed further than this below its block is a problem
     textMin: 70,      // least width of the text beside a right element
+    qedGap: 1,        // least room between the last word of a proof and its square
     tol: 0.3,         // tolerance of every "sticks out" test
   };
   Object.keys(G).forEach((k) => { if (typeof G[k] === "number") G[k] *= MM; });
@@ -61,8 +62,8 @@
     return [u * u * u * p0[0] + 3 * u * u * t * c0[0] + 3 * u * t * t * c1[0] + t * t * t * p1[0],
             u * u * u * p0[1] + 3 * u * u * t * c0[1] + 3 * u * t * t * c1[1] + t * t * t * p1[1]];
   }
-  function ink(el) {                  // the ink of an element (its text and formulas), not its box
-    let rects = [];
+  function inked(el) {                // where the ink of an element stands: a box for each run of text and each part of a formula
+    const rects = [];
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let t = walk.nextNode(); t; t = walk.nextNode()) {
       if (!t.nodeValue.trim() || t.parentElement.closest(".katex")) continue;
@@ -70,7 +71,10 @@
     }
     // a formula is measured by its KaTeX bases: helper spans inside them have boxes that hold no ink
     (el.matches(".katex-html") ? [...el.children] : [...el.querySelectorAll(".katex-html > *")]).forEach((b) => rects.push(b.getBoundingClientRect()));
-    rects = rects.filter((q) => q.width > 0.2 && q.height > 0.2);
+    return rects.filter((q) => q.width > 0.2 && q.height > 0.2);
+  }
+  function ink(el) {                  // the ink of an element (its text and formulas), not its box
+    const rects = inked(el);
     if (!rects.length) return null;
     return { left: Math.min(...rects.map((q) => q.left)), right: Math.max(...rects.map((q) => q.right)),
              top: Math.min(...rects.map((q) => q.top)), bottom: Math.max(...rects.map((q) => q.bottom)) };
@@ -94,13 +98,17 @@
     const macros = {
       "\\why": "\\mathrel{\\overset{\\htmlClass{why}{\\textsf{#1}}\\rule[-0.28em]{0em}{0.28em}}{#2}}",
       "\\fix": "\\htmlClass{wrong}{#1}\\htmlClass{pen}{\\text{#2}}",
+      "\\fixsymbol": "\\htmlClass{wrong}{#1}\\htmlClass{symbol}{#2}",
     };
     document.querySelectorAll(".math").forEach((el) => {
       const tex = el.textContent;
       try {
         katex.render(tex, el, { displayMode: el.classList.contains("display"), throwOnError: true,
           trust: (c) => c.command === "\\htmlClass", strict: false, macros: Object.assign({}, macros) });
-      } catch (e) { problem(lineOf(el), "formula " + tex.slice(0, 40) + ": " + String(e.message || e).replace(/^KaTeX parse error: /, "")); }
+      } catch (e) {
+        const written = (t) => t.replaceAll("\\fixsymbol", "\\fix");   // as handout.md has it
+        problem(lineOf(el), "formula " + written(tex).slice(0, 40) + ": " + written(String(e.message || e)).replace(/^KaTeX parse error: /, ""));
+      }
     });
 
     // ---------- 2. fonts ----------
@@ -163,7 +171,8 @@
           el.querySelectorAll("." + cls).forEach((part) => {
             const k = cls === "nfig" ? part.firstElementChild.getBoundingClientRect() : ink(part);
             if (!k) return;
-            if (k.right - c.right > G.tol) bad(`node ${n.id}: its ${word} is ${mm(k.right - c.right)} mm wider than a node may be with ${ncol} columns; ${cure}`);
+            const over = getComputedStyle(part).direction === "rtl" ? c.left - k.left : k.right - c.right;
+            if (over > G.tol) bad(`node ${n.id}: its ${word} is ${mm(over)} mm wider than a node may be with ${ncol} columns; ${cure}`);
             if ((cls === "lab" || cls === "det") && linesOf(part) > 2) bad(`node ${n.id}: its ${word} takes ${linesOf(part)} lines; two is the limit`);
           });
         });
@@ -375,6 +384,12 @@
       let tooLow = false;                 // the page's content or its notes end below it, which is said once
       const col = pg.querySelector(".col");
       if (col) {
+        // the square that ends a proof moves below what stands in its place
+        col.querySelectorAll(".qed").forEach((square) => {
+          const text = square.parentElement, q = square.getBoundingClientRect();
+          const taken = [...inked(text), ...[...text.querySelectorAll(".figure > svg, .code")].map((el) => el.getBoundingClientRect())];
+          if (taken.some((r) => r.right > q.left - G.qedGap && r.left < q.right && r.bottom > q.top && r.top < q.bottom)) text.classList.add("below");
+        });
         const room = pg.querySelector(".body").clientHeight, top = col.getBoundingClientRect().top;
         const blocks = [...col.children];
         // side notes: level with their block, never above the end of the notes before
@@ -399,7 +414,9 @@
         tooLow = used > room + 1 || notesEnd > room + 1;
         if (used > room + 1) {
           const first = blocks.find((b) => b.getBoundingClientRect().bottom - top > room + 1);
-          problem(pline, `page ${row.page} "${title}" is ${mm(used - room)} mm too tall: start a new page (## TITLE) before line ${lineOf(first)}, or cut text`);
+          const cure = first === blocks[0] ? `what starts at line ${lineOf(first)} is taller than a page; split it in two, the second part on a new page (## TITLE)`
+            : `start a new page (## TITLE) before line ${lineOf(first)}`;
+          problem(pline, `page ${row.page} "${title}" is ${mm(used - room)} mm too tall: ${cure}, or cut text`);
         } else if (notesEnd > room + 1) {
           const last = notes.find((n) => n.top + n.h > room + 1);
           problem(last.line, `the side notes of page ${row.page} end ${mm(notesEnd - room)} mm below the page; shorten the notes from this line on`);
@@ -424,7 +441,9 @@
         const host = el.nodeType === 1 ? el : el.parentElement, box = host.closest(BOXES);
         if (!box || !k) return;
         const c = content(box), over = Math.max(k.right - c.right, c.left - k.left);
-        if (over > G.tol) problem(lineOf(host), `${what} is ${mm(over)} mm wider than the place it stands in; ${what === "this formula" ? "split it, shorten it or set it on its own line ($$...$$)" : "shorten it"}`);
+        // a formula can have a line of its own in the text of a block, and nowhere else
+        const cure = what !== "this formula" ? "shorten it" : host.closest(".blk p, .proof p") ? "split it, shorten it or set it on its own line ($$...$$)" : "split it or shorten it";
+        if (over > G.tol) problem(lineOf(host), `${what} is ${mm(over)} mm wider than the place it stands in; ${cure}`);
         if (k.right > pr.right + G.tol || (!tooLow && k.bottom > pr.bottom + G.tol)) problem(lineOf(host), `${what} runs off the page`);
       };
       pg.querySelectorAll(".katex-html").forEach((el) => { if (!el.closest(".node")) stick(el, ink(el), "this formula"); });

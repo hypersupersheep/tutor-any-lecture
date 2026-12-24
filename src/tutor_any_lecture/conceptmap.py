@@ -167,7 +167,7 @@ def validate_map(m) -> list[CheckResult]:
         if not (isinstance(node.get("type"), str) and node["type"] in NODE_TYPES)
     ]
 
-    bad_edges = []
+    bad_edges, sound_edges = [], []
     for edge in edges:
         reasons = []
         verb = edge.get("verb")
@@ -179,6 +179,8 @@ def validate_map(m) -> list[CheckResult]:
                 reasons.append(f"{end} is not a node id")
         if reasons:
             bad_edges.append(f"{_edge_name(edge)}: {', '.join(reasons)}")
+        else:
+            sound_edges.append(edge)
 
     if views:
         too_big = [
@@ -187,9 +189,15 @@ def validate_map(m) -> list[CheckResult]:
         ]
         in_views = {node_id for view in views for node_id in view["nodes"]}
         orphans = [node["id"] for node in nodes if node["id"] not in in_views]
+        together = [set(view["nodes"]) for view in views]
+        apart = [  # every output shows one view, so nobody would ever see such an edge
+            f"{_edge_name(edge)}: no view holds both nodes, so no drawing shows this edge; "
+            "put one of the two into the other's view as well"
+            for edge in sound_edges if not any({edge["from"], edge["to"]} <= view for view in together)
+        ]
     else:
         too_big = [f"map: {len(nodes)} nodes and no views"] if len(nodes) > MAX_VIEW_NODES else []
-        orphans = []
+        orphans, apart = [], []
 
     return [
         _result("schema", []),
@@ -197,6 +205,7 @@ def validate_map(m) -> list[CheckResult]:
         _result("edges", bad_edges),
         _result("view_size", too_big),
         _result("orphans", orphans),
+        CheckResult("view_edges", "WARN" if apart else "PASS", apart),
     ]
 
 

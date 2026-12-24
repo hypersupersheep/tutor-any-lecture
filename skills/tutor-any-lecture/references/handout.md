@@ -106,7 +106,7 @@ On the pages:
 - `::: definition TITLE {#id}`: opens a block; a line `:::` closes it. `{#id}` is left out when no map node or link needs it.
 - `::: theorem NAME | TITLE {#id}`: a theorem, or a claim.
 - `::: example PRINCIPLE | TITLE {#id}`: an example. A line `---` in it starts the solution, once.
-- `::: algorithm TITLE {#id}`: steps as `1. TEXT`, two spaces deeper for a step inside a step. The tool counts them.
+- `::: algorithm TITLE {#id}`: steps as `1. TEXT`, two spaces deeper for a step inside a step. The tool counts them all in one row of numbers, the steps inside a step too: look at the page before you write "step 3".
 - `::: proof` or `::: proof LABEL`: a proof, or with a word of its own such as Idea or Evidence. It takes no id.
 - `$$...$$`: a formula on a line of its own, inside a block.
 - `> side note`, and `>> red pen note` for a correction: after the `:::` of the block it belongs to, or after a remark, table, figure or code.
@@ -117,13 +117,13 @@ On the pages:
 - `{right}` sets one table, figure or code block at the right of its block: on the line below the table, at the end of the figure's line, or after the language of the code.
 
 Inside a line:
-- `$...$`: a formula. Write Greek letters, and signs such as ≤, as formulas.
+- `$...$`: a formula, with no space just inside the signs. Write Greek letters, and signs such as ≤, as formulas, and a percent sign in a formula as `\%`.
 - `\why{reason}{=}`: in a formula, a relation sign with its reason above it.
-- `\fix{wrong}{right}` in a formula, `~~wrong~~{{right}}` in text: a corrected slip. Each part is one word or one number.
-- `*term*`: italics, for the term being defined. `**strong**`: bold. `==highlight==`: the marker, once a page. `\$`: a dollar sign.
+- `\fix{wrong}{right}` in a formula, `~~wrong~~{{right}}` in text: a corrected slip. Each part is one word or one number, and in a formula also one symbol, such as `\fix{\sigma}{\mu}` or `\fix{x_1}{x_2}`.
+- `*term*`: italics, for the term being defined. `**strong**`: bold. `==highlight==`: the marker, once a page. `\$`: a dollar sign, also of a price: `\$5`.
 - `(slide 8)`, `(slides 3-9)`, `(06:12)`, `(slide 8, 06:12-07:30)`: citations. `[text](#id)`: the text with the page of the block that carries the id.
 
-Refused: `===` and `[[...]]`, which belong to the review sheet, and text outside a block.
+Refused: `===` and `[[...]]`, which belong to the review sheet, and text outside a block. Any other mark is printed as typed: `- ` for a list, backticks inside a line, `<br>`, a TeX command outside `$...$`.
 
 ## Example
 
@@ -188,7 +188,7 @@ A whole handout with formulas and figures is in the unit that `tutor-any-lecture
 
 ## Render and look
 
-1. Run `tutor-any-lecture handout validate --unit DIR`. A FAIL names what to change, with its line. A WARN does not stop the render: too many words, highlights or pages, a claim without its proof or evidence, an example without its solution, a correction without its red note. Correct these all the same before you render.
+1. Run `tutor-any-lecture handout validate --unit DIR`. A FAIL names what to change, with its line. A WARN does not stop the render: too many words, highlights or pages, a claim without its proof or evidence, an example without its solution, a correction without its red note, a mark that is printed as typed. Correct these all the same before you render.
 2. Run `tutor-any-lecture handout render --unit DIR`. The theme is the profile's `handout_theme`; `--theme ink|pens` chooses another for one render, as in `tutor-any-lecture handout render --unit DIR --theme pens`. It prints one JSON object with `path`, `pages`, `theme` and `warnings`, their number; the warnings themselves are on stderr.
    - On exit 1, stderr names the line to change, or says what went wrong in the browser. A page that is too tall, or a map edge that crosses a node, shows only here, and it can differ between the themes.
    - On exit 3, handout.pdf exists already, or there is no browser (Chrome, Chromium or Edge), or the fonts are neither on this computer nor reachable over the network. Tell the learner what is missing. The fonts are fetched once. `--force` replaces an existing PDF: never use it once the learner has written on the PDF.

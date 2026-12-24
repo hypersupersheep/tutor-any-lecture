@@ -592,19 +592,63 @@ def measured(unit, theme):
     return handout_render.measure(headless.find_browser(), page, unit, 60)
 
 
-@pytest.mark.parametrize("theme", ["ink", "pens"])
-def test_a_red_note_is_level_in_chinese(unit, real_browser, theme):
-    write_handout(unit, "@lang zh\n" + CLEAN + ">> 8:12 应为 9\n")
-    script = """<script>document.fonts.ready.then(() => { const note = document.querySelector(".s .penote");
-        document.body.dataset.probe = [getComputedStyle(note).fontSize, note.getBoundingClientRect().height].join(" ");
-    });</script></body>"""
+def probed(unit, theme, script):
+    """The words of the text that the JavaScript function body ``script`` returns on the finished page."""
+    script = f"""<script>document.fonts.ready.then(() => {{
+        document.body.dataset.probe = (() => {{ {script} }})(); }});</script></body>"""
     file = unit / "probe.html"
     file.write_text(headless.static_page(measured(unit, theme).dom).replace("</body>", script),
                     encoding="utf-8", newline="\n")
     dom = headless.load_page(headless.find_browser(), file.as_uri(), ["--dump-dom"], 60)
-    size, height = (float(px.removesuffix("px")) * 72 / 96 for px in re.search(r'data-probe="([^"]*)"', dom)[1].split())
+    return re.search(r'data-probe="([^"]*)"', dom)[1].split()
+
+
+@pytest.mark.parametrize("theme", ["ink", "pens"])
+def test_a_red_note_is_level_in_chinese(unit, real_browser, theme):
+    write_handout(unit, "@lang zh\n" + CLEAN + ">> 8:12 应为 9\n")
+    found = probed(unit, theme, """const note = document.querySelector(".s .penote");
+        return [getComputedStyle(note).fontSize, note.getBoundingClientRect().height].join(" ");""")
+    size, height = (float(px.removesuffix("px")) * 72 / 96 for px in found)
     assert size == pytest.approx(10.56, abs=0.01)
     assert height == pytest.approx(10.56 * 1.449, abs=0.1)  # one line
+
+
+ARABIC = """@lang ar
+@label المحاضرة 6
+# المقاومة (slides 1-3)
+
+## المقاومة ثم الفيروس (slide 1)
+
+::: definition خلية
+DNA هو الحامل $x+y$ للجين.
+:::
+> ملاحظة DNA أخيرا
+"""
+
+
+@pytest.mark.parametrize("tag, turned", [("ar", True), ("he-IL", True), ("en", False)])
+def test_a_language_from_right_to_left_starts_at_the_right(unit, real_browser, tag, turned):
+    write_handout(unit, ARABIC.replace("@lang ar", f"@lang {tag}"))
+    order = probed(unit, "ink", """const at = (el, from, to) => {
+            const r = document.createRange(); r.setStart(el, from); r.setEnd(el, to); return r.getBoundingClientRect(); };
+        return [...document.querySelectorAll(".blk p, .s p")].map((p) => {
+            const end = p.lastChild.length;
+            return at(p.firstChild, 0, 3).left > at(p.lastChild, end - 5, end).left; }).join(" ")
+            + " " + getComputedStyle(document.querySelector(".blk p .math").parentElement).direction;""")
+    assert order == [str(turned).lower()] * 2 + ["rtl" if turned else "ltr"]
+
+
+def test_a_formula_between_two_steps_does_not_start_the_count_again(unit, real_browser, capsys):
+    import pypdfium2
+
+    steps = "1. First.\n1. Second.\n$$x=y$$\n1. Third.\n  1. Fourth.\nSome words.\n1. Fifth.\n"
+    block = "::: algorithm Count\n" + steps + ":::\n"
+    write_handout(unit, CLEAN + block + block)  # a second block starts at 1
+    assert render(unit) == 0
+    with closing(pypdfium2.PdfDocument(unit / "handout.pdf")) as doc:
+        text = doc[0].get_textpage().get_text_range()
+    assert re.findall(r"(\d)\s+(First|Second|Third|Fourth|Fifth)", text) == [
+        ("1", "First"), ("2", "Second"), ("3", "Third"), ("4", "Fourth"), ("5", "Fifth")] * 2
 
 
 def test_the_source_line_message_names_its_line(unit, real_browser):
@@ -664,6 +708,61 @@ def test_the_samples_print_in_both_themes(tmp_path, pinned, sample, theme):
     printed, err = pinned(unit, theme)
     assert err == ""
     assert printed == {"path": str(unit / "handout.pdf"), "pages": 4, "theme": theme, "warnings": 0}
+
+
+WIDE = "+".join("abcdefghijklmnopqrstuvwxyz" * 3)
+
+
+def test_a_formula_is_sent_to_its_own_line_only_from_a_text_of_a_block(unit, pinned, capsys):
+    write_handout(unit, CLEAN)
+    pinned(unit, "ink")  # skips without the fonts
+    write_handout(unit, CLEAN + f"> ${WIDE}$\n\n::: definition Wide\n$${WIDE}$$\n${WIDE}$\n:::\n\n!! key ${WIDE}$\n")
+    assert render(unit, "--force") == 1
+    told = {line.split(":")[0].strip(): line.rpartition("; ")[2] for line in capsys.readouterr().err.splitlines()
+            if "wider than the place" in line}
+    first = CLEAN.count("\n") + 1
+    assert told == {f"line {first}": "split it or shorten it", f"line {first + 3}": "split it or shorten it",
+                    f"line {first + 4}": "split it, shorten it or set it on its own line ($$...$$)",
+                    f"line {first + 7}": "split it or shorten it"}
+
+
+@pytest.mark.parametrize("theme", ["ink", "pens"])
+def test_a_symbol_is_corrected_in_a_formula(unit, pinned, theme):
+    slips = r"$\fix{\sigma}{\mu}$, $a\fix{\le}{\ge}b$, $\fix{x_1}{x_2}$, $\fix{≤}{≥}$ and $\fix{3}{4}$"
+    write_handout(unit, CLEAN + f"::: definition Slips\n{slips}\n$$a\\why{{by $\\fix{{a}}{{\\mu}}$}}{{=}}b$$\n:::\n>> 8:12 a slip\n")
+    printed, err = pinned(unit, theme)  # nothing is refused, and no font of this computer prints a symbol
+    assert err == "" and printed["warnings"] == 0
+
+
+def test_a_message_names_a_fix_as_it_is_written(unit, pinned, capsys):
+    write_handout(unit, CLEAN)
+    pinned(unit, "ink")
+    write_handout(unit, CLEAN + "::: definition Slip\n$\\fix{a}{\\nosuch}$\n:::\n>> 8:12 a slip\n")
+    assert render(unit, "--force") == 1
+    err = capsys.readouterr().err
+    assert r"formula \fix{a}{\nosuch}: Undefined control sequence" in err and "fixsymbol" not in err
+
+
+LAST_LINES = ["The last line of this proof is made to run over the whole width of the column so that the square at",
+              "It holds.\n```python\nx = 1\n```", "It holds.\n$$" + "abcdefghijklmnopqrstuvwxyz" * 3 + "abcdef$$"]
+
+
+def test_the_square_of_a_proof_stands_clear_of_its_last_line(unit, pinned):
+    """It moves below a last line that reaches it, and stands level with any other."""
+    text = "".join(f"::: proof\n{last}\n:::\n" for last in [*LAST_LINES, "It holds."])
+    write_handout(unit, CLEAN + text)
+    pinned(unit, "ink")
+    script = """<script>Promise.all([...document.fonts].map((face) => face.load())).then(() => {
+        document.body.dataset.probe = JSON.stringify([...document.querySelectorAll(".qed")].map((square) => {
+            const last = square.previousElementSibling, r = document.createRange(); r.selectNodeContents(last);
+            return square.getBoundingClientRect().top - (last.matches("p") ? r : last).getBoundingClientRect().bottom; }));
+    });</script></body>"""
+    file = unit / "probe.html"
+    file.write_text(headless.static_page(measured(unit, "ink").dom).replace("</body>", script), encoding="utf-8",
+                    newline="\n")
+    dom = headless.load_page(headless.find_browser(), file.as_uri(), ["--dump-dom"], 60)
+    *full, short = json.loads(html.unescape(re.search(r'data-probe="([^"]*)"', dom)[1]))
+    assert len(full) == 3 and all(gap >= 0 for gap in full) and short < 0
 
 
 def fonts_in(path):

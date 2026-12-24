@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from conftest import fx
-from tutor_any_lecture import citations, headless, render_assets, sheet
+from tutor_any_lecture import citations, headless, markup, render_assets, sheet
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.palette import load_palette
 from tutor_any_lecture.unit import UnitPaths
@@ -68,6 +68,14 @@ def test_unit_paths_of_the_review_sheet(tmp_path):
     ("$$$$", "line 1: a display formula is one line: $$...$$, optionally followed by << note"),
     ("$x", "line 1: an inline formula $...$ is not closed"),
     ("$x$ and $y", "line 1: an inline formula $...$ is not closed"),
+    ("A machine costs $5 and earns $3 a year.", f"line 1: {markup.PRICE}"),
+    ("A $100 deposit and a $50 one.", f"line 1: {markup.PRICE}"),
+    ("between $5–$10", f"line 1: {markup.PRICE}"),
+    ("5 $ and 3 $", f"line 1: {markup.PRICE}"),
+    ("pays $r=5%$ a year", f"line 1: {markup.PERCENT}"),
+    ("$$100\\cdot 5% = 5$$ << note", f"line 1: {markup.PERCENT}"),
+    ("$$x$$ << at $5%$", f"line 1: {markup.PERCENT}"),
+    (r"$$a \\% b$$", f"line 1: {markup.PERCENT}"),  # a line break, then a comment
     ("==a", "line 1: a highlight ==...== is not closed"),
     ("**a ==b** c==", "line 1: a highlight ==...== is not closed"),
     ("++x++", "line 1: ++...++ is not markup; use one ==...== per section"),
@@ -122,6 +130,8 @@ def test_markup_details_come_in_line_order():
     "costs \\$5",
     "$\\text{\\$5}$",
     "$$5\\$$$",
+    "$5\\%$ of 5% and $x$, $y$: $x$",
+    "costs \\$5 and earns \\$3 a year",
     "$$a$$ << see $b$",
     "f(x) = x**2",
     "[[E[X]]] and $[[E[X]]]$",
@@ -944,14 +954,14 @@ def test_real_browser_counts_a_formula_that_stays_too_wide(unit, real_browser, c
 # ---- what the finished page looks like: positions read from it, not from its source ---------------------
 
 
-def look(tmp_path, files, text, script, cloze=False):
+def look(tmp_path, files, text, script, cloze=False, lang="en"):
     """The value of the JavaScript function body ``script`` on the finished page, the one that is printed."""
     def dump(name, page):
         path = tmp_path / name
         path.write_text(page, encoding="utf-8", newline="\n")
         return sheet.browser_pass(headless.find_browser(), path.as_uri(), ["--dump-dom"], 60)
 
-    page, _ = sheet.build_html(text, cloze=cloze, palette=load_palette(), assets=files, lang="en")
+    page, _ = sheet.build_html(text, cloze=cloze, palette=load_palette(), assets=files, lang=lang)
     dom = dump("look-1.html", page)
     assert '<div id="status">done ' in dom
     probe = """<script>
@@ -964,6 +974,15 @@ Promise.all([...document.fonts].map((face) => face.load())).then(() => {
 </script></body>""" % script
     dom = dump("look-2.html", sheet._print_page(dom).replace("</body>", probe))
     return json.loads(html.unescape(re.search(r'<div id="status">(.*?)</div>', dom, re.DOTALL)[1]))
+
+
+@pytest.mark.parametrize("lang, turned", [("ar", True), ("en", False)])
+def test_a_language_from_right_to_left_starts_at_the_right(tmp_path, real_browser, lang, turned):
+    rows = look(tmp_path, real_browser, "- DNA هو الحامل، و $x+y$ هي النتيجة\n", """
+        const at = (el, from, to) => {
+            const r = document.createRange(); r.setStart(el, from); r.setEnd(el, to); return r.getBoundingClientRect(); };
+        return all(".li").map((li) => at(li.firstChild, 0, 3).left > at(li.lastChild, 4, 11).left);""", lang=lang)
+    assert rows == [turned]
 
 
 def shifted(tail, count=60):

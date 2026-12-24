@@ -308,6 +308,26 @@ def test_what_only_looks_like_a_correction_needs_no_red_note(unit):
     assert marked_up(unit, block) == [("PASS", [])]
 
 
+NO_MARK, TEX = "a handout has no such mark", "a formula stands in $...$"
+
+
+@pytest.mark.parametrize("line, mark, instead", [
+    ("the method `append`", "`", NO_MARK), ("- first item", "-", NO_MARK), ("* first item", "*", NO_MARK),
+    ("### a heading", "###", NO_MARK), ("a<br>b", "<br>", NO_MARK), (r"so \(a+b\)", r"\(", TEX),
+    (r"then \frac{a}{b} and \sigma", r"\frac", TEX), (r"$x$ is 2\sigma", r"\sigma", TEX),
+])
+def test_a_mark_that_is_printed_as_typed_is_a_warning(unit, line, mark, instead):
+    warned = f"'{mark}' is printed as typed; {instead}"
+    assert marked_up(unit, f"::: definition A\n{line}\n:::\n") == [("WARN", [f"line 4: {warned}"])]
+    assert marked_up(unit, f"!! key One.\n> {line}\n") == [("WARN", [f"line 4: {warned}"])]
+
+
+@pytest.mark.parametrize("line", [
+    "*term* first", "-5 and 3 - 2", r"C:\Users\bob and \n", r"$\sigma$ and \$5", "3 * 4 < 13", "```\n- `x` \\frac\n```"])
+def test_what_is_no_mark_is_not_warned_of(unit, line):
+    assert marked_up(unit, f"::: definition A\n{line}\n:::\n") == [("PASS", [])]
+
+
 def test_problems_and_warnings_of_the_markup_stand_apart(unit):
     assert marked_up(unit, claim(1) + "## Q (slide 2)\nstray\n") == [
         ("FAIL", ["line 7: text stands in a block (::: ... :::), in a !! line or in a side note (> )"]),

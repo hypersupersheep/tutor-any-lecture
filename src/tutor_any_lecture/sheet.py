@@ -67,6 +67,8 @@ _MARKUP = {  # in the order the details of one line are given
     "title": "the title (# ) may appear once; use ## for a section",
     "display": "a display formula is one line: $$...$$, optionally followed by << note",
     "formula": markup.FORMULA_OPEN,
+    "price": markup.PRICE,
+    "percent": markup.PERCENT,
     "highlight": markup.HIGHLIGHT_OPEN,
     "plus": "++...++ is not markup; use one ==...== per section",
     "answer": "an answer [[...]] is empty, nested or not closed",
@@ -146,6 +148,7 @@ def _atom(s: str, i: int, problems: set[str]) -> tuple[list[Node], int] | None:
     if shared := markup.atom(s, i):
         return shared
     if s[i] == "$" and (m := FORMULA_RE.match(s, i)):
+        problems |= markup.formula_problems(m)
         return [Node("formula", m[1], _tex(m[1], problems))], m.end()
     if s.startswith("[[", i):
         found = _answer_at(s, i, in_tex=False)
@@ -198,6 +201,7 @@ def _read(text: str) -> list[_Line]:
                 line.nodes = [Node("text", s)]
                 continue
             line.tex = _tex(m[1].strip(), line.problems)
+            line.problems |= markup.percent_problems(m[1])
             line.text = m[2] or ""
         line.nodes = _inline(line.text, line.problems)
         line.problems |= _text_problems(line.text)

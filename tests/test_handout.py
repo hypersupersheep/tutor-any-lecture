@@ -400,7 +400,7 @@ def test_a_page_link_keeps_its_block_and_its_text():
 
 
 FIX = "~~wrong~~{{right}} takes one word or one number in each part"
-TEX_FIX = r"\fix{wrong}{right} takes one word or one number in each part"
+TEX_FIX = r"\fix{wrong}{right} takes one word, number or symbol in each part, without spaces or braces inside"
 WHY = r"\why{reason}{sign} is not closed"
 STACKED = ("a reason above a relation sign cannot hold a stacked fraction; "
            "move it into the sentence before the formula")
@@ -409,6 +409,12 @@ STACKED = ("a reason above a relation sign cannot hold a stacked fraction; "
 @pytest.mark.parametrize("line, message", [
     ("a ==b", "a highlight ==...== is not closed"),
     ("a $b", "an inline formula $...$ is not closed"),
+    ("costs $5 and earns $3 a year", markup.PRICE),
+    ("a $100 deposit and a $50 one", markup.PRICE),
+    ("5 $ and 3 $", markup.PRICE),
+    ("pays $r=5%$ a year", markup.PERCENT),
+    ("$$5% = x$$", markup.PERCENT),
+    (r"so $a\why{add 5%}{=}b$", markup.PERCENT),
     ("a [[b]]", "[[...]] is the review sheet's answer mark; a handout has no blanks"),
     ("$a=[[b]]$", "[[...]] is the review sheet's answer mark; a handout has no blanks"),
     ("$$a=[[b]]$$", "[[...]] is the review sheet's answer mark; a handout has no blanks"),
@@ -440,6 +446,11 @@ def test_inline_problems(line, message):
 ])
 def test_reasons_and_corrections_of_a_formula(line):
     assert problems(HEAD + f"::: definition A\n{line}\n:::\n") == []
+
+
+def test_percent_signs_and_prices_that_are_written_as_they_should_be():
+    line = r"It pays $5\%$ of 100% or \$5 and earns \$3: $x$, $y$ and $\$5$."
+    assert problems(HEAD + f"::: definition A\n{line}\n$$5\\% = x$$\n:::\n") == []
 
 
 def test_inline_problems_of_a_side_note():

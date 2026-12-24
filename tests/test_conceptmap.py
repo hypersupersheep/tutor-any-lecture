@@ -63,7 +63,7 @@ def test_unknown_edge_endpoint():
 
 def test_valid_map_passes():
     results = validate_map(map_with_view(nodes=12))
-    assert [r.name for r in results] == ["schema", "node_types", "edges", "view_size", "orphans"]
+    assert [r.name for r in results] == ["schema", "node_types", "edges", "view_size", "orphans", "view_edges"]
     assert {r.status for r in results} == {"PASS"}
 
 
@@ -76,6 +76,23 @@ def test_orphan_and_total_cap():
     results = validate_map(m)
     assert status_of(results, "view_size") == "FAIL"
     assert status_of(results, "orphans") == "PASS"
+
+
+def test_an_edge_between_two_views_is_named():
+    m = map_with_edge(verb="uses")
+    m["nodes"].append({"id": "c", "label": "C", "type": "example"})
+    m["edges"].append({"from": "b", "to": "c", "verb": "is shown by"})
+    m["views"] = [{"id": "one", "nodes": ["a", "b"]}, {"id": "two", "nodes": ["c"]}]
+    assert "is shown by" not in to_mermaid(m, "one") + to_mermaid(m, "two")
+    results = validate_map(m)
+    assert {r.name: r.details for r in results if r.status != "PASS"} == {"view_edges": [
+        "b -> c: no view holds both nodes, so no drawing shows this edge; "
+        "put one of the two into the other's view as well"]}
+    assert status_of(results, "view_edges") == "WARN"  # two views may both be full: it stops nothing
+    m["views"][1]["nodes"].append("b")
+    assert {r.status for r in validate_map(m)} == {"PASS"}
+    del m["views"]
+    assert {r.status for r in validate_map(m)} == {"PASS"}
 
 
 def test_schema_failure_returns_only_schema():

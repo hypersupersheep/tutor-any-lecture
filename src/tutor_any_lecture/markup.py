@@ -18,11 +18,15 @@ _LINE_END_RE = re.compile(r"\r\n|\r|\n")  # not splitlines(): N must be the line
 FORMULA_RE = re.compile(r"\$((?:\\.|[^$\\])+)\$")
 DISPLAY_RE = re.compile(r"\$\$((?:\\.|(?!\$\$)[^\\])+)\$\$")  # applied with fullmatch
 LINK_RE = re.compile(r"\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))*)\)")
+_PERCENT_RE = re.compile(r"(?:\\.|[^\\%])*%", re.DOTALL)
 MASK = "\ue000"  # stands for each character of a formula or of \$ while a line is searched
 
 # The details that both checks give for a mark that is not closed.
 FORMULA_OPEN = "an inline formula $...$ is not closed"
 HIGHLIGHT_OPEN = "a highlight ==...== is not closed"
+# The details that both give for a formula that would print something else than what is written.
+PRICE = r"write \$ for a dollar sign; a formula has no space inside its two $ signs and no digit after them"
+PERCENT = r"write \% for a percent sign in a formula"
 
 
 @dataclass
@@ -50,6 +54,19 @@ def mask_formulas(s: str) -> str:
 
     A ``$`` that is left opens nothing."""
     return FORMULA_RE.sub(lambda m: MASK * len(m[0]), s.replace("\\$", MASK * 2))
+
+
+def formula_problems(m: re.Match) -> set[str]:
+    """What makes ``m``, a match of ``FORMULA_RE``, print something else than what is written: "price" when its
+    signs are those of two amounts, as in "$5 and $3" (the rule by which Pandoc reads them), or "percent"."""
+    if m[1][0].isspace() or m[1][-1].isspace() or m.string[m.end():m.end() + 1].isdigit():
+        return {"price"}
+    return percent_problems(m[1])
+
+
+def percent_problems(tex: str) -> set[str]:
+    r"""{"percent"} for a % without its backslash: TeX reads it, and all that follows, as a comment."""
+    return {"percent"} if _PERCENT_RE.match(tex) else set()
 
 
 def code_points(ranges: str) -> set[int]:

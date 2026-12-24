@@ -240,10 +240,12 @@ def all_parts(doc: Handout) -> Iterator[Item | Part]:
 
 _INLINE = {  # in the order the problems of one line are given
     "formula": markup.FORMULA_OPEN,
+    "price": markup.PRICE,
+    "percent": markup.PERCENT,
     "highlight": markup.HIGHLIGHT_OPEN,
     "blank": "[[...]] is the review sheet's answer mark; a handout has no blanks",
     "fix": "~~wrong~~{{right}} takes one word or one number in each part",
-    "tex fix": r"\fix{wrong}{right} takes one word or one number in each part",
+    "tex fix": r"\fix{wrong}{right} takes one word, number or symbol in each part, without spaces or braces inside",
     "why": r"\why{reason}{sign} is not closed",
     "stacked": "a reason above a relation sign cannot hold a stacked fraction; "
                "move it into the sentence before the formula",
@@ -322,7 +324,7 @@ def _atom(s: str, i: int, problems: set[str]) -> tuple[list[Node], int] | None:
     if shared := markup.atom(s, i):
         return shared
     if s[i] == "$" and (m := FORMULA_RE.match(s, i)):
-        problems |= _tex_problems(m[1])
+        problems |= _tex_problems(m[1]) | markup.formula_problems(m)
         return [Node("formula", m[1])], m.end()
     if s.startswith("~~", i):
         m = _FIX_RE.match(mask_formulas(s), i)
@@ -703,7 +705,8 @@ class _Reader:
                 self._bad(n, "a display formula is one line: $$...$$")
                 self._skip_formula(s)
                 return
-            self._bad_inline(n, _tex_problems(formula[1]) | ({"blank"} if "[[" in formula[1] else set()))
+            self._bad_inline(n, _tex_problems(formula[1]) | markup.percent_problems(formula[1])
+                             | ({"blank"} if "[[" in formula[1] else set()))
             self._add(Display(n, formula[1].strip()))
         elif block.kind == "algorithm" and (m := _STEP_RE.fullmatch(raw.rstrip())):
             self._add(Step(n, min(len(m[1]) // 2, 2), self._text(m[2], n)))

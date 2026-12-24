@@ -42,11 +42,11 @@ Each line of the file is one block. The last five rows of the table go inside a 
 | `::: TITLE` | the start of a dashed box, for a worked example; a line `:::` closes it |
 | `★` | at the start of a line, a star in the left column, for what matters most |
 | `===` | a new page |
-| `$TEX$` | a formula inside a line, in a heading and after `<<` too |
+| `$TEX$` | a formula inside a line, in a heading and after `<<` too, with no space just inside the signs; a percent sign in any formula is `\%` |
 | `==TEXT==` | the highlighter, at most once per section |
 | `**TEXT**` | an underline in pen |
 | `[[ANSWER]]` | an answer, in text or in a formula: a blank with `--cloze`, as written without it |
-| `\$` | a dollar sign |
+| `\$` | a dollar sign, also of a price: `\$5` |
 
 Any other line prints as plain text, and an empty line leaves an empty row. A whole sheet, made from the bundled sample's note: [examples/review-sheet.md](examples/review-sheet.md).
 
