@@ -1178,7 +1178,8 @@ def _terms_text(note_text: str) -> str:
 def _terms(text: str, in_lower_case: set[str]) -> list[tuple[int, str, str]]:
     """(where it stands first, term, what of it must be in a source): runs of 2+ Capitalized words joined by
     one space or hyphen, one such word and the one that is its own ("Mendel's Law"), and words with an internal
-    capital that lie in no such term, in document order. A Roman number alone is no term.
+    capital that lie in no such term, in document order. A Roman number alone is no term, and an abbreviation
+    stands alone behind its owner: "Canada's GDP" asks for "GDP".
 
     The first word of a sentence has its capital from there. When it is one of the words
     ``in_lower_case``, it need not belong to the name after it: "When Friedman" asks for "Friedman".
@@ -1207,6 +1208,7 @@ def _terms(text: str, in_lower_case: set[str]) -> list[tuple[int, str, str]]:
         owner, own = words[k], words[k + 2]
         if (owner.group()[0].isupper() and own.group()[0].isupper() and in_run.isdisjoint((k, k + 2))
                 and owner.group().lower() not in in_lower_case
+                and not any(ch.isupper() or ch.isdigit() for ch in own.group()[1:])
                 and _OWNED_RE.fullmatch(text, owner.end(), own.start())):
             term = text[owner.start() : own.end()]
             found.append((owner.start(), term, term))
@@ -1252,13 +1254,24 @@ def _check_terms(note_text: str, sources: str, lang: str) -> dict:
         return _entry("terms", "WARN", [NOT_APPLIED])
     haystack, words = _normalise(sources), _quote_norm(sources)
 
-    def is_there(term: str, asked: str) -> bool:
+    def is_as_written(term: str, asked: str) -> bool:
         if _OWNED_RE.search(asked):  # "Mendel's Law", with either apostrophe or none
             return any(_quote_norm(_OWNED_RE.sub(joint, asked)) in words for joint in (" s ", " "))
         if asked == term or not TERM_WORD_RE.fullmatch(asked):
             return _normalise(asked) in haystack
         # One word is left of a name: it is no part of another word ("Ito" in "monitoring"), but may end in ’s or s.
         return re.search(f"{WORD_EDGE_BEFORE}{re.escape(_quote_norm(asked))}(?: ?s)?{WORD_EDGE_AFTER}", words) is not None
+
+    def is_there(term: str, asked: str) -> bool:
+        if is_as_written(term, asked):
+            return True
+        # The text of a PDF parts a subscript from its letters ("CO 2") or puts it on another line ("CO").
+        letters_and_digits = re.findall("[0-9]+|[^0-9]+", _quote_norm(asked))
+        if len(letters_and_digits) == 1:
+            return False
+        apart = " ?".join(map(re.escape, letters_and_digits))
+        without = re.escape(" ".join(re.sub("[0-9]+", " ", _quote_norm(asked)).split()))
+        return re.search(f"{WORD_EDGE_BEFORE}(?:{apart}|{without}){WORD_EDGE_AFTER}", words) is not None
 
     in_lower_case = {word for word in LATIN_WORD_RE.findall(f"{text}\n{sources}") if word.islower()}
     in_lower_case |= SENTENCE_OPENERS

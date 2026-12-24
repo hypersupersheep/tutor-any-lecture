@@ -2483,6 +2483,8 @@ def test_the_words_round_a_term_are_at_most_60_characters(tmp_path):
     ("It is Newton's method, and Today's Lecture is here; today's.", []),
     ("Keynes's General Theory is long.", ["General Theory"]),
     ("So the second Mendel’s Law holds.", ["Mendel’s Law"]),
+    ("We look at Canada's GDP and at OPEC's CO2 in 2008.", ["GDP", "OPEC", "CO2"]),  # an abbreviation stands alone
+    ("We look at Canada's M2 in 2008.", []),
 ])
 def test_what_is_a_term(tmp_path, text, terms):
     details = terms_of(tmp_path, text)
@@ -2496,3 +2498,31 @@ def test_a_law_by_its_owner_is_found_however_it_is_written(tmp_path, said):
 
 def test_a_term_with_a_digit_is_found_in_the_sources(tmp_path):
     assert terms_of(tmp_path, "The cross gives La F1 seeds.", "we call it la F1") == []
+
+
+@pytest.mark.parametrize("text, said", [
+    ("We look at Canada's GDP in 2008.", "the GDP of Canada fell"),
+    ("We hear Apple’s CEO speak.", "the CEO of Apple"),
+])
+def test_an_owner_before_an_abbreviation_makes_no_term(tmp_path, text, said):
+    assert terms_of(tmp_path, text, said) == []
+
+
+@pytest.mark.parametrize("said", [
+    "Emissions of CO rose in H O too\n2 2",  # a PDF puts the subscripts on a line of their own
+    "Emissions of CO 2 rose in H 2O too",
+    "Emissions of CO 2, and H 2 O too",
+    "Emissions of CO2 rose in H2O too",
+])
+def test_a_term_is_found_when_its_digits_stand_apart(tmp_path, said):
+    assert terms_of(tmp_path, "The share of CO2 rose, and so did H2O and the CO2 Emissions.", said + ", CO emissions") == []
+
+
+@pytest.mark.parametrize("text, said, term", [
+    ("The cross gives La F1 seeds.", "la falla, la F2", "La F1"),
+    ("The share of CO2 rose.", "the disco 2 and the cost", "CO2"),
+    ("The share of H2O rose.", "with other words", "H2O"),
+])
+def test_a_term_with_digits_that_no_source_holds_is_named_whole(tmp_path, text, said, term):
+    [detail] = terms_of(tmp_path, text, said)
+    assert detail.startswith(f"not in the transcript or slides: {term} (")
