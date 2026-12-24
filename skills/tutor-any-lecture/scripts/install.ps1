@@ -222,7 +222,8 @@ function Get-UvFolder([string[]]$Arguments, [switch]$ShowErrors) {
     if ($LASTEXITCODE -ne 0) {
         return ''
     }
-    return ([string](@($answer) | Select-Object -Last 1)).Trim()
+    $last = @($answer) | Select-Object -Last 1
+    return "$last".Trim()  # quotes make '' of nothing; [string] makes $null of it
 }
 
 # True when speech recognition is installed in an environment. It looks for the folders
@@ -364,7 +365,8 @@ function Get-PythonAnswer([string]$Exe, [string[]]$Prefix, [string]$Code) {
     if ($LASTEXITCODE -ne 0) {
         return ''
     }
-    return ([string](@($answer) | Select-Object -Last 1)).Trim()
+    $last = @($answer) | Select-Object -Last 1
+    return "$last".Trim()  # as in Get-UvFolder
 }
 
 # True when a Python starts and its version meets the condition.

@@ -1635,6 +1635,17 @@ def test_ps1_the_range_reaches_a_uv_cmd(tmp_path):
 
 
 @needs_ps
+@pytest.mark.parametrize("said, answer", [("", "[]"), ("one\\n two ", "[two]")], ids=["nothing", "two lines"])
+def test_ps1_reads_what_a_python_says(tmp_path, said, answer):
+    driver = tmp_path / "driver.ps1"
+    ask = f"'[' + (Get-PythonAnswer '{sys.executable}' @() 'import sys; sys.stdout.write(''{said}'')') + ']'\n"
+    source = shell_functions("install.ps1", r"^function %s\b.*?^\}$", ["Get-PythonAnswer"])
+    driver.write_text("\ufeff" + source + ask, encoding="utf-8", newline="\n")
+    proc = run_rc(ps(script=driver), ps_env(tmp_path))
+    assert (proc.returncode, proc.stdout.strip(), proc.stderr) == (0, answer, "")
+
+
+@needs_ps
 @pytest.mark.parametrize("code, last", [(1, "failed (exit code 1)."), (0, "named no folder.")], ids=["fails", "empty"])
 def test_ps1_uv_says_itself_why_it_names_no_bin_folder(tmp_path, code, last):
     fake_tool(
