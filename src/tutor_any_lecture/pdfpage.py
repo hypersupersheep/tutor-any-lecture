@@ -21,8 +21,8 @@ from typing import NamedTuple
 from .pagenumbers import NumberWord, number_words
 from .pdfpictures import has_no_letters, is_unknown_sign, visible_chars
 
-# A footer such as "3/12" or " 3 / 12 " on the last non-empty line of a page.
-FOOTER_RE = re.compile(r"^\s*(\d+)\s*/\s*\d+\s*$")
+# A footer such as "3/12" or " 3 / 12 " on the last non-empty line of a page: the number and the total.
+FOOTER_RE = re.compile(r"^\s*(\d+)\s*/\s*(\d+)\s*$")
 
 # How pdfplumber reads turned letters: the direction of the lines, then that of the letters in a line.
 _UPWARD = {"line_dir": "ltr", "line_dir_rotated": "ltr", "char_dir": "btt", "char_dir_rotated": "btt",

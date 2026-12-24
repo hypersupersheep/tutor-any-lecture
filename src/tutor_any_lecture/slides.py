@@ -50,26 +50,35 @@ def _last_nonempty_line(text: str) -> str | None:
     return None
 
 
-def _footer_label(text: str) -> str | None:
-    last = _last_nonempty_line(text)
-    if last is None:
-        return None
-    m = FOOTER_RE.match(last)
-    return m.group(1) if m else None
+def _footer_labels(read: list[PageText]) -> list[str | None]:
+    """The label of each page by its last line, "3/12" and nothing else; all ``None`` when these lines count no pages.
+
+    They do when half the pages or more have one, all with the same total and none with a number
+    above it, and at least half of the numbers are different. So a date ("12/11") on the title
+    page, a fraction in a formula or a chapter's number on every page gives no label.
+    """
+    found = [FOOTER_RE.match(_last_nonempty_line(page.number_text) or "") for page in read]
+    numbers = [int(footer[1]) for footer in found if footer]
+    totals = {int(footer[2]) for footer in found if footer}
+    if (2 * len(numbers) < len(read) or len(totals) != 1 or max(numbers) > max(totals)
+            or 2 * len(set(numbers)) < len(numbers)):
+        return [None] * len(read)
+    return [footer[1] if footer else None for footer in found]
 
 
 def _page_labels(read: list[PageText]) -> list[str | None]:
     """The label of each page of a PDF: the page's own number, never that of a slide inside a handout.
 
     In a deck whose numbers are found by their place (``pagenumbers``) every page has one, printed
-    or counted on. In any other deck a page has a label when the last line of its text is "3/12"
-    and nothing else. There, when half the pages or more hold several slides and one of these has
-    no number, no page gets a label: the numbers of the other pages would count something else.
+    or counted on. In any other deck the last lines of the text give the labels, where they count
+    the pages (``_footer_labels``). There, when half the pages or more hold several slides and one
+    of these has no number, no page gets a label: the numbers of the other pages would count
+    something else.
     """
     printed = printed_numbers([page.numbers for page in read])
     if any(number is not None for number in printed):
         return [str(number) for number in number_every_page(printed)]
-    labels = [_footer_label(page.number_text) for page in read]
+    labels = _footer_labels(read)
     handout = [label for page, label in zip(read, labels) if page.slides > 1]
     if None in handout and 2 * len(handout) >= len(read):
         return [None] * len(read)

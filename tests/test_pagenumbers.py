@@ -54,6 +54,39 @@ def test_places_are_shares_of_the_page():
     assert found == (7, 0.5, 0.525, 0.55, 0.9)
 
 
+def sized(text, x0, size, bottom=100):
+    # local helper: a word ``size`` high, each letter half as wide
+    return {"text": text, "x0": x0, "x1": x0 + size / 2 * len(text), "top": bottom - size, "bottom": bottom}
+
+
+@pytest.mark.parametrize("words, expected", [
+    ([sized("Problem", 50, 60), sized("5", 275, 60)], []),
+    ([sized("5", 50, 60), sized("Introduction", 95, 60)], []),
+    ([sized("5", 50, 60), sized("Introduction", 95, 60), sized("7", 950, 20, bottom=980)], [7]),
+    ([sized("5", 50, 60)], [5]),
+    ([sized("5", 50, 60), sized("Introduction", 280, 60)], [5]),
+    ([sized("Slide", 50, 25, bottom=980), sized("5", 125, 25, bottom=980)], [5]),
+], ids=["behind", "before", "corner", "alone", "far", "small"])
+def test_a_number_in_a_title_counts_no_pages(words, expected):
+    assert [found.number for found in number_words(iter(words), PAGE)] == expected
+
+
+@pytest.mark.parametrize("size, gap, height, bottom, counts", [
+    (41, 15, 41, 100, False), (40, 15, 40, 100, True),  # higher than 0.04 of the page
+    (60, 59, 60, 100, False), (60, 61, 60, 100, True),  # no further away than the number is high
+    (60, 15, 65, 100, False), (60, 15, 67, 100, True),  # as high as the number, within a tenth
+    (60, 15, 60, 105, False), (60, 15, 60, 107, True),  # on its line
+])
+def test_the_bounds_of_a_title(size, gap, height, bottom, counts):
+    number = sized("5", 50, size)
+    words = [number, sized("Trade", number["x1"] + gap, height, bottom)]
+    assert len(number_words(words, PAGE)) == counts
+    # The page may start anywhere.
+    moved = [{**w, "x0": w["x0"] + 100, "x1": w["x1"] + 100, "top": w["top"] + 700, "bottom": w["bottom"] + 700}
+             for w in words]
+    assert len(number_words(moved, (100, 700, 1100, 1700))) == counts
+
+
 # ---- the numbering ---------------------------------------------------------------
 
 

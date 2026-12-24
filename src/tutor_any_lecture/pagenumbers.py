@@ -22,6 +22,11 @@ _MARGIN = 0.2
 # Two words stand at one place when they are no further apart than this share of the page's width
 # and height: about 3 points on a slide, less than the width of a digit.
 _ONE_PLACE = 0.004
+# A number higher than this share of the page, with a word as high beside it, belongs to a title:
+# "Problem 5". A footer such as "Slide 5" is smaller.
+_TITLE_HEIGHT = 0.04
+# Two words of one line are as high as each other, and stand as low, within this share of their height.
+_ONE_LINE = 0.1
 
 # From one page to the next a number rises by 1. Hidden slides leave gaps: 1 + 3 is allowed there, and
 # 3 more for each page passed over.
@@ -61,20 +66,36 @@ class _Chain(NamedTuple):
 def number_words(words: Iterable[dict], page_box: tuple[float, float, float, float]) -> list[NumberWord]:
     """The number words among ``words``, as pdfplumber's ``extract_words()`` gives them, near the page's edges.
 
-    ``page_box`` is ``page.bbox``: left, top, right, bottom. A page need not start at 0.
+    The number in a title is none of them. ``page_box`` is ``page.bbox``: left, top, right, bottom.
+    A page need not start at 0.
     """
+    words = list(words)
     page_left, page_top, page_right, page_bottom = page_box
     width, height = page_right - page_left, page_bottom - page_top
     found = []
     for word in words:
         match = _NUMBER_WORD_RE.fullmatch(word["text"])
-        if match is None:
+        if match is None or _is_in_a_title(word, words, height):
             continue
         top, bottom = (word["top"] - page_top) / height, (word["bottom"] - page_top) / height
         if bottom < _MARGIN or top > 1 - _MARGIN:
             left, right = (word["x0"] - page_left) / width, (word["x1"] - page_left) / width
             found.append(NumberWord(int(match[1] or match[2]), left, (left + right) / 2, right, bottom))
     return found
+
+
+def _is_in_a_title(number: dict, words: list[dict], page_height: float) -> bool:
+    """Whether ``number``, one of ``words``, is large and has another word directly beside it on its line."""
+    height = number["bottom"] - number["top"]
+    if height <= _TITLE_HEIGHT * page_height:
+        return False
+    return any(
+        word is not number
+        and abs(word["bottom"] - word["top"] - height) <= _ONE_LINE * height
+        and abs(word["bottom"] - number["bottom"]) <= _ONE_LINE * height
+        and max(word["x0"] - number["x1"], number["x0"] - word["x1"]) <= height
+        for word in words
+    )
 
 
 def printed_numbers(pages: list[list[NumberWord]]) -> list[int | None]:

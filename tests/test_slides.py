@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from fixtures.make_pdf import make_pdf
+from fixtures.make_pdf import make_pdf, make_pdf_from_streams
 from tutor_any_lecture.acquire.importer import import_transcript
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.slides import (
@@ -25,6 +25,51 @@ def test_labels_from_footer(tmp_path):
     pdf = make_pdf(tmp_path, ["Compound interest\n1/3", "Discounting\n2/3", "Summary\n3/3"])
     pages = extract_pdf(pdf, tmp_path)
     assert [p.label for p in pages] == ["1", "2", "3"] and max_label(pages) == 3
+
+
+def line(y, size, text):
+    # local helper: one line of a page's content stream, y from the bottom
+    return f"BT /F1 {size} Tf 1 0 0 1 40 {y} Tm ({text}) Tj ET"
+
+
+def labels_in(tmp_path, pages):
+    return [p.label for p in extract_pdf(make_pdf(tmp_path, pages), tmp_path / "unit")]
+
+
+def test_numbered_titles_number_no_slides(tmp_path):
+    titles = ["Problem class"]
+    for k in range(1, 9):
+        titles += [f"Problem {k}", f"Problem {k} solution"]
+    pdf = make_pdf_from_streams(tmp_path, [f"{line(300, 32, title)}\n{line(200, 18, 'Show')}" for title in titles])
+    assert [p.label for p in extract_pdf(pdf, tmp_path / "unit")] == [None] * 17
+
+
+def test_a_date_or_a_fraction_numbers_no_deck(tmp_path):
+    body = "Gains from trade\nA country sells what it makes best"
+    assert labels_in(tmp_path / "date", [f"{body}\n12/11"] + [body] * 8) == [None] * 9
+    assert labels_in(tmp_path / "fraction", [body] * 6 + [f"{body}\n3/4"] + [body] * 3) == [None] * 10
+    assert labels_in(tmp_path / "chapter", [f"{body}\n3/12"] * 9) == [None] * 9
+
+
+# The last lines stand at another height on each page, so no number is found by its place.
+def moving(footers):
+    return ["Gains\n" * (1 + n % 3) + (footer or "from trade") for n, footer in enumerate(footers)]
+
+
+def test_a_footer_that_moves_still_numbers(tmp_path):
+    footers = [None] + [f"{n}/9" for n in range(2, 10)]
+    assert labels_in(tmp_path, moving(footers)) == [None, "2", "3", "4", "5", "6", "7", "8", "9"]
+
+
+@pytest.mark.parametrize("footers, numbered", [
+    (["1/4", None, "3/4", None], True), (["1/5", None, "3/5", None, None], False),  # half of the pages
+    (["1/4", "2/4", "3/4", "4/4"], True), (["1/4", "2/4", "3/4", "4/5"], False),  # one total
+    (["1/4", "2/4", "3/4", "5/4"], False),  # no number above it
+    (["1/4", "1/4", "2/4", "2/4"], True), (["1/5", "1/5", "1/5", "2/5", "2/5"], False),  # half are different
+])
+def test_when_the_last_lines_number_a_deck(tmp_path, footers, numbered):
+    expected = [footer and footer[0] for footer in footers] if numbered else [None] * len(footers)
+    assert labels_in(tmp_path, moving(footers)) == expected
 
 
 def test_no_labels_falls_back_to_count(tmp_path):
