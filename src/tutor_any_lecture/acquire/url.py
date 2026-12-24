@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -107,6 +108,18 @@ class NeedsUserFile(Exception):
         )
 
 
+# When several manual tracks exist and nothing says which language is spoken: the line for a
+# track that was taken all the same, and the message when none was.
+_TOOK_A_GUESS = (
+    "the video does not say its language: took the {taken} captions of {tracks}; if another language is spoken, "
+    "run tutor-any-lecture profile set lecture_language CODE, then this command again with --force"
+)
+_NAME_THE_LANGUAGE = (
+    "This video does not say its language, and it has captions in several: {tracks}. Ways forward: name the "
+    "language that is spoken with tutor-any-lecture profile set lecture_language CODE and rerun; or provide "
+    "the video or audio file, or a transcript file."
+)
+
 # The ways forward when the audio download itself failed: the switch is already on.
 _FILE_WAYS = "Ways forward: provide the video or audio file, or provide a transcript file."
 
@@ -115,14 +128,17 @@ _FILE_WAYS = "Ways forward: provide the video or audio file, or provide a transc
 
 
 def _match(wanted: str, keys) -> str | None:
-    """The key equal to ``wanted``, else the first key (sorted) with the same primary subtag."""
+    """The key equal to ``wanted``, else the first key (sorted) with the same primary subtag.
+
+    A track the site made itself ("ai-zh") comes after the others.
+    """
     keys = list(keys)
     if wanted in keys:
         return wanted
     tag = primary_subtag(wanted)
     if tag is None:
         return None
-    for key in sorted(keys):
+    for key in sorted(keys, key=lambda k: (k.lower().startswith("ai-"), k)):
         if primary_subtag(key) == tag:
             return key
     return None
@@ -141,26 +157,39 @@ def _track_url(entries) -> str:
     return (entries[0].get("url") or "") if entries else ""
 
 
+# What yt-dlp lists among a video's subtitles although viewers wrote it.
+_VIEWER_COMMENTS = ("danmaku", "live_chat", "comments")
+
+
+def _manual_tracks(info: dict) -> dict:
+    """The owner's caption tracks: ``subtitles`` without viewers' comments."""
+    return {k: v for k, v in (info.get("subtitles") or {}).items() if k not in _VIEWER_COMMENTS}
+
+
+def _named_language(info: dict, lecture_language: str) -> str | None:
+    """The language the profile names, else the video, else its only original automatic track; or None."""
+    if lecture_language != "auto":
+        return lecture_language
+    if info.get("language"):
+        return info["language"]
+    origs = [k for k in info.get("automatic_captions") or {} if k.endswith("-orig")]
+    return origs[0][: -len("-orig")] if len(origs) == 1 else None
+
+
 def pick_caption(info: dict, lecture_language: str) -> tuple[str, str, str] | None:
     """Choose a caption track as ``(kind, lang, url)``; ``None`` when nothing fits.
 
-    A manual track ("cc") must match the target language; when none matches, the video
+    A manual track ("cc") must match the target language (English when nothing names one,
+    see ``_named_language``); when none matches, the video
     declares no language and there is exactly one manual track, that track is used
     whatever its language. An automatic track ("auto") must not be
     a translation; the original-language track wins even when it differs from
     ``lecture_language``.
     """
-    subs = info.get("subtitles") or {}
+    subs = _manual_tracks(info)
     auto = info.get("automatic_captions") or {}
     info_lang = info.get("language")
-
-    if lecture_language != "auto":
-        target = lecture_language
-    elif info_lang:
-        target = info_lang
-    else:
-        origs = [k for k in auto if k.endswith("-orig")]
-        target = origs[0][: -len("-orig")] if len(origs) == 1 else "en"
+    target = _named_language(info, lecture_language) or "en"
 
     key = _match(target, subs.keys())
     if key is None and not info_lang and len(subs) == 1:
@@ -262,7 +291,9 @@ def _metadata(url: str) -> dict:
     try:
         # "in_playlist": a playlist page comes back with its entries unresolved, so the
         # refusal below costs one request. Only this call; the downloads never list entries.
-        with yt_dlp.YoutubeDL(_opts(extract_flat="in_playlist")) as ydl:
+        # "writesubtitles": many extractors (Bilibili, Panopto, PeerTube) list the owner's
+        # caption tracks only when asked to; with download=False nothing is written.
+        with yt_dlp.YoutubeDL(_opts(extract_flat="in_playlist", writesubtitles=True)) as ydl:
             info = ydl.extract_info(url, download=False)
     except yt_dlp.utils.DownloadError as e:
         raise AcquireError(f"could not read the video page: {_reason(e)}") from e
@@ -283,7 +314,7 @@ def url_info(url: str) -> dict:
         "title": info.get("title"),
         "duration": info.get("duration"),
         "uploader": info.get("uploader"),
-        "manual_captions": sorted(info.get("subtitles") or {}),
+        "manual_captions": sorted(_manual_tracks(info)),
         "automatic_captions": bool(info.get("automatic_captions")),
     }
 
@@ -305,6 +336,11 @@ def acquire_url(
     # original-language automatic track. Each tried track is (kind, lang, segments, health).
     tried: list[tuple[str, str, list[Segment], Health]] = []
     pick = pick_caption(info, profile.lecture_language)
+    # Several manual tracks, and nothing says which language is spoken: the learner is told.
+    manual = sorted(_manual_tracks(info))
+    guessing = len(manual) > 1 and _named_language(info, profile.lecture_language) is None
+    tracks = ", ".join(manual)
+    no_captions = NeedsUserFile(_NAME_THE_LANGUAGE.format(tracks=tracks) if guessing and pick is None else None)
     if pick is not None:
         result = _try_caption(url, pick[0], pick[1], duration)
         if result is not None:
@@ -314,21 +350,25 @@ def acquire_url(
             result = _try_caption(url, pick[0], pick[1], duration) if pick is not None else None
             if result is not None:
                 tried.append((pick[0], pick[1], *result))
+
+    def keep(track: tuple[str, str, list[Segment], Health]) -> Health:
+        kind, lang, segments, h = track
+        _write(paths, info, stored_url, duration, Transcript(segments, primary_subtag(lang)), kind, h)
+        if guessing and kind == "cc":
+            print(_TOOK_A_GUESS.format(taken=lang, tracks=tracks), file=sys.stderr)
+        return h
+
     healthy = [t for t in tried if t[3].ok]
     if healthy:
-        kind, lang, segments, h = healthy[0]
-        _write(paths, info, stored_url, duration, Transcript(segments, primary_subtag(lang)), kind, h)
-        return h
+        return keep(healthy[0])
 
     # The audio rung, when the learner switched it on; no platform is refused. Otherwise the
     # best unhealthy track is kept and reported (the command exits 1); with no track at all
     # the learner must bring a file.
     if profile.public_video_audio != "on":
         if tried:
-            kind, lang, segments, h = max(tried, key=lambda t: t[3].coverage)
-            _write(paths, info, stored_url, duration, Transcript(segments, primary_subtag(lang)), kind, h)
-            return h
-        raise NeedsUserFile()
+            return keep(max(tried, key=lambda t: t[3].coverage))
+        raise no_captions
     if not has_audio_consent(profile):
         # Switched on by hand in profile.yaml, without the notice: show it now.
         raise ConsentRequired(PUBLIC_VIDEO_AUDIO_NOTICE)

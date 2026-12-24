@@ -13,7 +13,7 @@ The address of one video, for example `https://www.youtube.com/watch?v=<id>`, `h
 ## Where transcripts/captions live
 
 In the site's caption tracks: manual ones uploaded by the owner, and automatic ones made by the site. The order of fallback:
-1. a manual track in the lecture language (the profile's `lecture_language`; when auto, the video's declared language);
+1. a manual track in the lecture language (the profile's `lecture_language`; when auto, the video's declared language); when the page names no language and has several manual tracks, the English one is taken and a line on stderr says so: ask the learner which language is spoken when that is in doubt;
 2. the original-language automatic track, never a machine-translated one, also when the manual track turns out unusable;
 3. only when the profile has `public_video_audio: on` with a recorded consent (`public_video_audio_consent`, see [profile](../profile.md)), whatever the address: the audio stream alone is downloaded to a temporary folder, transcribed locally (as in [local](local.md)) and deleted;
 4. otherwise (the switch off), when a caption track was found but none was healthy, the best one (by coverage) is kept and reported as `unhealthy`; with no readable track the command stops with `needs_user_file` (below). With the switch on and no recorded consent, the command exits 3 with the notice instead, even when unhealthy caption tracks were read.
@@ -31,7 +31,7 @@ A healthy track is used at once. Rolling repeats in automatic captions are remov
    - `{"status": "error", "message": …}`, exit 1, nothing written: the video page could not be read (private, removed, region- or login-locked), the URL is a playlist, the audio could not be decoded, or the ASR backend failed. Show `message` to the learner;
    - `{"status": "needs_user_file", "message": …}`, exit 3: no caption track could be read, and audio may not or cannot be downloaded (the switch is off, or the audio download failed, for example behind a login);
    - other exit-3 cases, one line on stderr and no JSON: the transcript already exists (rerun with `--force` to replace it); speech recognition is needed and not installed (with the learner's agreement, run the installer again with `--with-asr`, Windows `-WithAsr`; see SKILL.md, Step 0); it ran out of time budget (rerun with a larger `--budget-minutes`); or `public_video_audio` is on without a recorded consent (the notice is printed on stderr; see below).
-5. On `needs_user_file`, offer the learner the ways forward the message names (the third only when the switch is off):
+5. On `needs_user_file`, offer the learner the ways forward the message names (the third only when the switch is off). When the page does not say which language is spoken, the message may name the languages of the captions and `tutor-any-lecture profile set lecture_language CODE` first: ask the learner which one is spoken, set it and rerun. The other ways:
    - provide the video or audio file: use [local](local.md);
    - provide a transcript or caption file: use [import](import.md);
    - enable `public_video_audio` in the profile: show the consent notice through `tutor-any-lecture profile set public_video_audio on` (see [profile](../profile.md)); only after the learner agrees, rerun it with `--i-understand`, then rerun `acquire url`. Never turn it on for them.

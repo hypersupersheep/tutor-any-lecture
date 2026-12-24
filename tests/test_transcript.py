@@ -180,6 +180,8 @@ def test_primary_subtag():
     assert primary_subtag("zh-Hans") == "zh"
     assert primary_subtag("ZH_hant") == "zh"
     assert primary_subtag("ja") == "ja"
+    # Bilibili marks the captions it made itself with a leading "ai-".
+    assert primary_subtag("ai-zh") == "zh"
     assert primary_subtag(None) is None and primary_subtag("") is None and primary_subtag("auto") is None
 
 

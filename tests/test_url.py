@@ -835,3 +835,136 @@ def test_cli_url_result_carries_title_and_acquisition(tmp_cfg, monkeypatch, tmp_
     assert main(["acquire", "url", "--url", "https://y/x", "--unit", str(unit), "--force"]) == 1
     out = json.loads(capsys.readouterr().out)
     assert (out["status"], out["title"], out["acquisition"]) == ("unhealthy", "Synthetic lecture", "auto")
+
+
+# ---- the owner's captions, and a video that names no language (Task 20b) ----------
+
+
+def test_metadata_call_asks_for_the_manual_tracks(fake_ydl, tmp_path, profile_off):
+    # Many extractors list the owner's tracks only when they are asked to.
+    acquire_url("https://y/x", tmp_path, profile_off, False)
+    metadata_opts = fake_ydl.all_opts[0]
+    assert metadata_opts["writesubtitles"] is True
+    assert "writeautomaticsub" not in metadata_opts and "listsubtitles" not in metadata_opts
+
+
+def test_the_bilibili_extractor_lists_its_captions_under_these_options(monkeypatch):
+    # The real extractor class; only its page download is replaced, so nothing is contacted.
+    from yt_dlp.extractor.bilibili import BiliBiliIE
+
+    real_ydl = yt_dlp.YoutubeDL
+    fake = _install(monkeypatch, info())
+    url_module.url_info("https://y/x")
+
+    def page(self, url, *args, **kwargs):
+        if url == "https://sub.example/zh":
+            return {"body": [{"from": 0.0, "to": 2.0, "content": "synthetic line"}]}
+        return {"data": {"subtitle": {"subtitles": [{"lan": "zh-CN", "subtitle_url": "https://sub.example/zh"}]}}}
+
+    monkeypatch.setattr(BiliBiliIE, "_download_json", page)
+    with real_ydl(fake.all_opts[0]) as ydl:
+        tracks = BiliBiliIE(ydl).extract_subtitles("BV1", 1)
+    assert sorted(tracks) == ["danmaku", "zh-CN"]
+    assert pick_caption(info(subs=tracks), "auto")[:2] == ("cc", "zh-CN")
+
+
+@pytest.mark.parametrize("name", ["danmaku", "live_chat", "comments"])
+def test_viewer_comments_are_no_captions(tmp_cfg, monkeypatch, tmp_path, profile_off, capsys, name):
+    fake = _install(monkeypatch, info(subs={name: [orig()]}), {("cc", name): GOOD_VTT})
+    assert main(["acquire", "url", "--url", "https://y/x", "--info"]) == 0
+    assert json.loads(capsys.readouterr().out)["manual_captions"] == []
+    with pytest.raises(NeedsUserFile):
+        acquire_url("https://y/x", tmp_path, profile_off, False)
+    assert fake.caption_requests == []
+    # Beside one caption track, that track is still the only one.
+    assert pick_caption(info(subs={name: [orig()], "zh-CN": [orig()]}), "auto")[:2] == ("cc", "zh-CN")
+
+
+UNDECLARED_LINE = (
+    "the video does not say its language: took the en captions of de, en; if another language is spoken, "
+    "run tutor-any-lecture profile set lecture_language CODE, then this command again with --force\n"
+)
+
+
+def test_an_undeclared_language_is_said(tmp_cfg, monkeypatch, tmp_path, capsys):
+    captions = {("cc", "de"): GOOD_VTT, ("cc", "en"): GOOD_VTT}
+    both = {"de": [orig()], "en": [orig()]}
+
+    def acquire(unit, meta):
+        _install(monkeypatch, meta, captions)
+        code = main(["acquire", "url", "--url", "https://y/x", "--unit", str(tmp_path / unit)])
+        return code, read_source(tmp_path / unit)["lecture_language"], capsys.readouterr().err
+
+    code, language, err = acquire("both", info(subs=both))
+    assert (code, language) == (0, "en")
+    assert "de, en" in err and "lecture_language" in err
+    assert err == UNDECLARED_LINE
+    # No choice that could be wrong: one track, a language the video declares, or an original
+    # automatic track that tells which one is spoken.
+    assert acquire("alone", info(subs={"en": [orig()]})) == (0, "en", "")
+    assert acquire("declared", info(subs=both, lang="de")) == (0, "de", "")
+    assert acquire("original", info(subs=both, auto={"de-orig": [orig()]})) == (0, "de", "")
+    # Nor when the learner named the language.
+    assert main(["profile", "set", "lecture_language", "en"]) == 0
+    capsys.readouterr()
+    assert acquire("named", info(subs=both)) == (0, "en", "")
+
+
+def test_the_undeclared_line_is_for_a_track_that_was_taken(monkeypatch, tmp_path, profile_off, capsys):
+    meta = info(subs={"de": [orig()], "en": [orig()]})
+    _install(monkeypatch, meta, {("cc", "en"): GOOD_VTT}, caption_errors={("cc", "en")})
+    with pytest.raises(NeedsUserFile) as exc:
+        acquire_url("https://y/x", tmp_path, profile_off, False)
+    assert str(exc.value) == str(NeedsUserFile())   # a track did fit; it could not be read
+    assert capsys.readouterr().err == ""
+    # An unhealthy track that is kept was taken as well.
+    _install(monkeypatch, meta, {("cc", "en"): SHORT_VTT})
+    assert not acquire_url("https://y/x", tmp_path, profile_off, False).ok
+    assert capsys.readouterr().err == UNDECLARED_LINE
+
+
+SEVERAL_TRACKS_TEXT = (
+    "This video does not say its language, and it has captions in several: de, fr. Ways forward: name the "
+    "language that is spoken with tutor-any-lecture profile set lecture_language CODE and rerun; or provide "
+    "the video or audio file, or a transcript file."
+)
+
+
+def test_several_tracks_and_no_language_names_them(tmp_cfg, monkeypatch, tmp_path, capsys):
+    subs = {"fr": [orig()], "de": [orig()]}
+    command = ["acquire", "url", "--url", "https://y/x", "--unit", str(tmp_path / "unit")]
+    fake = _install(monkeypatch, info(subs=subs))
+    assert main(command) == 3
+    captured = capsys.readouterr()
+    message = json.loads(captured.out)["message"]
+    assert "de, fr" in message and "profile set lecture_language" in message
+    assert message == SEVERAL_TRACKS_TEXT and captured.err == ""
+    assert fake.caption_requests == []
+    # With a declared language the other tracks are translations: the message stays as it was.
+    _install(monkeypatch, info(subs=subs, lang="it"))
+    assert main(command) == 3
+    assert json.loads(capsys.readouterr().out)["message"] == str(NeedsUserFile())
+    # The command that the message names leads out of it.
+    assert main(["profile", "set", "lecture_language", "de"]) == 0
+    capsys.readouterr()
+    fake = _install(monkeypatch, info(subs=subs), {("cc", "de"): GOOD_VTT})
+    assert main(command) == 0
+    assert fake.caption_requests == [("cc", "de")]
+
+
+def test_a_machine_made_track_comes_after_the_owners():
+    subs = {"ai-zh": [orig()], "zh-CN": [orig()]}
+    assert pick_caption(info(subs=subs), "zh")[:2] == ("cc", "zh-CN")
+    assert pick_caption(info(subs={"ai-zh": [orig()], "en": [orig()]}), "zh")[:2] == ("cc", "ai-zh")
+
+
+def test_url_adapter_says_what_happens_without_a_language():
+    adapters = Path(__file__).resolve().parents[1] / "skills" / "tutor-any-lecture" / "references" / "adapters"
+    doc = (adapters / "url.md").read_text(encoding="utf-8")
+    first = next(line for line in doc.splitlines() if line.startswith("1. a manual track"))
+    assert (
+        "when the page names no language and has several manual tracks, the English one is taken and a line on "
+        "stderr says so: ask the learner which language is spoken when that is in doubt"
+    ) in first
+    step = next(line for line in doc.splitlines() if line.startswith("5. On `needs_user_file`"))
+    assert "languages of the captions" in step and "`tutor-any-lecture profile set lecture_language CODE`" in step

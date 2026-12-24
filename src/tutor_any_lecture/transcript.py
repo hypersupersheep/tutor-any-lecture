@@ -100,10 +100,11 @@ def _segment(d, n: int) -> Segment:
 
 
 def primary_subtag(code: str | None) -> str | None:
-    """"en-orig" -> "en", "zh-Hans" -> "zh"; None, "" and "auto" -> None."""
+    """"en-orig" -> "en", "zh-Hans" -> "zh", "ai-zh" -> "zh"; None, "" and "auto" -> None."""
     if not code:
         return None
-    tag = code.strip().lower().replace("_", "-").split("-")[0]
+    # "ai-": how Bilibili marks the captions it made itself.
+    tag = code.strip().lower().replace("_", "-").removeprefix("ai-").split("-")[0]
     if not tag or tag == "auto":
         return None
     return tag
