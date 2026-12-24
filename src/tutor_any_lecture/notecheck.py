@@ -77,7 +77,9 @@ THRESHOLDS = {
     "cross_language_quote_ratio": {"light": 0.2, "standard": 0.6, "dense": 1.2},
     "same_language_quote_share": {"light": 0.10, "standard": 0.25, "dense": 0.40},
     # A stretch of the recording of this many seconds or more is cited, or listed as not covered.
-    "uncited_stretch_s": 90,
+    "uncited_stretch_s": 45,
+    # A range longer than this says nothing about where the words stand: it reaches nothing.
+    "cited_range_s": 300,
 }
 
 GOALS = ("deep", "exam", "quick")

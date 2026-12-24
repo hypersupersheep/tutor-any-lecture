@@ -1385,6 +1385,7 @@ def coverage_with(u, text=""):
     return entry(run_verify(u), "coverage")
 
 
+ALL_OF_IT = "(3:00–8:00, 8:00–10:00)"  # no range is longer than five minutes
 COVERED = {"name": "coverage", "status": "PASS", "details": []}
 
 
@@ -1399,10 +1400,73 @@ def test_a_stretch_that_no_citation_reaches_warns(tmp_path):
     assert coverage_with(u, "\n\nThe rate is fixed (5:00).\n") == left_out("3:00–5:00, 5:30–10:00")
 
 
-def test_a_stretch_counts_from_90_seconds(tmp_path):
-    assert coverage_with(long_unit(tmp_path / "a"), "\n\nThe rate is fixed (3:00–3:30, 5:00–10:00).\n") == left_out(
-        "3:30–5:00")
-    assert coverage_with(long_unit(tmp_path / "b"), "\n\nThe rate is fixed (3:00–3:31, 5:00–10:00).\n") == COVERED
+def test_a_stretch_counts_from_45_seconds(tmp_path):
+    assert coverage_with(
+        long_unit(tmp_path / "a"), "\n\nThe rate is fixed (3:00–3:15, 4:00–8:00, 8:00–10:00).\n") == left_out("3:15–4:00")
+    assert coverage_with(
+        long_unit(tmp_path / "b"), "\n\nThe rate is fixed (3:00–3:16, 4:00–8:00, 8:00–10:00).\n") == COVERED
+
+
+LIST = "The rates are\n- fixed\n- not fixed"
+TOO_LONG = "ranges over five minutes reach nothing: {}; cite the places the text uses"
+
+
+@pytest.mark.parametrize("text, reached", [
+    (f"The rate is fixed {ALL_OF_IT}.", True),
+    (f"> The rate is fixed. {ALL_OF_IT}", True),
+    (f"{LIST}\n\n{ALL_OF_IT}", True),
+    (f"{LIST}\n{ALL_OF_IT}", True),
+    (f"The rate is\n\n$$x = 1$$\n\n{ALL_OF_IT}.", True),
+    (f"The rate is fixed.\n\n{ALL_OF_IT}", False),
+    (f"The rate is fixed.\n\n*{ALL_OF_IT}.*\n\nIt is.", False),
+    (f"The rate is fixed.\n\n**{ALL_OF_IT}**; (slide 1)", False),
+])
+def test_what_reaches_the_recording(tmp_path, text, reached):
+    u = long_unit(tmp_path)
+    assert coverage_with(u, f"\n\n{text}\n") == (COVERED if reached else left_out("3:00–10:00"))
+
+
+def test_in_short_and_long_ranges_reach_nothing(tmp_path):
+    u = long_unit(tmp_path / "a")
+    in_head(u, f"**In short.** The rate is fixed {ALL_OF_IT}.")
+    assert coverage_with(u) == left_out("3:00–10:00")
+    u = long_unit(tmp_path / "b")
+    c = coverage_with(u, "\n\nThe rate is fixed (3:00–8:01, 8:01–10:00).\n")
+    assert c == {"name": "coverage", "status": "WARN", "details": [
+        TOO_LONG.format("3:00–8:01"), *left_out("3:00–8:01")["details"]]}
+    # Each is named once, in time order; those of the head and of bare lines are no part of the text.
+    in_head(u, "**In short.** The rate is fixed (0:00–9:00).")
+    c = coverage_with(u, "\n\nIt is (4:00–10:00) and is (3:00–8:01).\n\n(1:00–9:30)\n")
+    assert c["details"] == [TOO_LONG.format("3:00–8:01, 4:00–10:00"), *left_out("3:00–8:01")["details"]]
+
+
+def test_slides_named_only_in_short_or_on_a_bare_line(tmp_path):
+    def details(name, not_covered="", n=3, **parts):
+        u = copy_fixture("ok", tmp_path / name)
+        pages = _read_json(UnitPaths(u).pages)
+        _write_json(UnitPaths(u).pages, [{**pages[0], "n": k, "label": str(k)} for k in range(1, n + 1)])
+        replace_in_note(u, "- slide 3\n", not_covered)
+        if "head" in parts:
+            in_head(u, parts["head"])
+        return coverage_with(u, parts.get("text", ""))["details"]
+
+    one = ("slide 3 is named only in In short or on a line of its own: cite it where the text uses it, "
+           "or list it as not covered")
+    several = ("slides 3–5 are named only in In short or on a line of their own: cite them where the text uses them, "
+               "or list them as not covered")
+    assert details("head", head="**In short.** It grows (slide 3).") == [one]
+    assert details("bare", text="\n\nIt grows.\n\n*(slide 3)*\n") == [one]
+    assert details("several", n=5, head="**In short.** It grows (slides 3–4).", text="\n\n(slide 5)\n") == [several]
+    assert details("apart", n=6, not_covered="- slide 4\n", head="**In short.** It grows (slides 3–6).") == [
+        several.replace("3–5", "3, 5–6")]
+    assert details("used", head="**In short.** It grows (slide 3).", text="\n\nIt grows (slide 3).\n") == []
+    assert details("listed", "- slide 3\n", head="**In short.** It grows (slide 3).") == []
+    # The answer of a question counts for the slides.
+    answer = "\n\n<!-- tal:check -->\n1. Why?\n<details><summary>A</summary>So (slide 3).</details>\n<!-- /tal:check -->\n"
+    assert details("answer", text=answer) == []
+    # The slides that nothing names come first, and they fail.
+    assert details("order", n=4, head="**In short.** It grows (slide 3).", text="\n\nIt is (3:00–8:01).\n") == [
+        "slide 4 is neither cited nor listed in the not-covered section", one, TOO_LONG.format("3:00–8:01")]
 
 
 def test_the_eight_longest_stretches_are_named(tmp_path):
@@ -1410,7 +1474,7 @@ def test_the_eight_longest_stretches_are_named(tmp_path):
     starts = range(180, 48 * 60 + 1, 300)
     left = [(start, start + 100 + 10 * k) for k, start in enumerate(starts)]
     assert len(left) == 10 and left[-1] == (2880, 3070)
-    edges = [180, *(t for span in left for t in span), 3600]
+    edges = [180, *(t for span in left for t in span), 3330, 3330, 3600]
     cited = [(a, b) for a, b in zip(edges[::2], edges[1::2]) if a < b]
     text = "\n".join(f"The rate is fixed ({a // 60}:{a % 60:02d}–{b // 60}:{b % 60:02d})." for a, b in cited)
     c = coverage_with(u, f"\n\n{text}\n")
@@ -1445,7 +1509,7 @@ def test_nothing_is_missing_before_the_first_word(tmp_path):
     u = long_unit(tmp_path / "b")
     path = UnitPaths(u).plan
     _write_json(path, {**_read_json(path), "duration_s": 1200})
-    assert coverage_with(u, "\n\nThe rate is fixed (3:00–10:00).\n") == COVERED
+    assert coverage_with(u, f"\n\nThe rate is fixed {ALL_OF_IT}.\n") == COVERED
 
 
 def test_the_stretch_line_comes_after_the_slides(tmp_path):
@@ -1468,8 +1532,7 @@ def test_a_slides_only_unit_has_no_stretch(tmp_path):
     assert coverage_with(u) == COVERED
 
 
-ALL_OF_IT = "(3:00–10:00)"
-LINKED = "[3:00](https://www.youtube.com/watch?v=x&t=180s)–10:00"
+LINKED = "[3:00](https://www.youtube.com/watch?v=x&t=180s)–8:00, 8:00–10:00"
 PICTURE = "![A chart](figures/a.png)"
 
 
@@ -1479,9 +1542,9 @@ PICTURE = "![A chart](figures/a.png)"
     (f"| Rate | Where |\n|---|---|\n| fixed | {ALL_OF_IT} |", True),
     (f"<details><summary>Answer</summary>\n\nThe rate is fixed {ALL_OF_IT}.\n\n</details>", True),
     (f"{PICTURE}\n\n*The rate is fixed {ALL_OF_IT}.*", True),
-    ("The rate is fixed (~3:00–10:00).", True),
+    ("The rate is fixed (~3:00–8:00, 8:00–10:00).", True),
     (f"The rate is fixed ({LINKED}).", True),
-    ("The rate is fixed (10:00–3:00).", True),
+    ("The rate is fixed (8:00–3:00, 10:00–8:00).", True),
     (f"`{ALL_OF_IT}`", False),
     (f"<!-- tal:pretest -->\n1. Why?\n\n<details><summary>Answer</summary>\n\nSo {ALL_OF_IT}.\n\n</details>\n"
      "<!-- /tal:pretest -->", False),
@@ -1502,17 +1565,17 @@ def test_which_citations_reach_the_recording(tmp_path, text, reached):
 
 def test_anchor_lines_and_quiz_answers_reach_nothing(tmp_path):
     missing = left_out("3:00–10:00")
-    anchor = "\n\n## Rates\n\n*(slide 1, 3:00–10:00)*\n\nThe rate is fixed.\n"
+    anchor = f"\n\n## Rates\n\n*(slide 1, {ALL_OF_IT[1:]}*\n\nThe rate is fixed.\n"
     assert coverage_with(long_unit(tmp_path / "a"), anchor) == missing
     assert coverage_with(long_unit(tmp_path / "b"), anchor.replace("## Rates", "### Worked example: rates")) == missing
-    check = ("\n\n<!-- tal:check -->\n1. Why?\n\n<details><summary>Answer</summary>\n\nSo (3:00–10:00).\n\n"
+    check = (f"\n\n<!-- tal:check -->\n1. Why?\n\n<details><summary>Answer</summary>\n\nSo {ALL_OF_IT}.\n\n"
              "</details>\n<!-- /tal:check -->\n")
     assert coverage_with(long_unit(tmp_path / "c"), check) == missing
-    sentence = "\n\n## Rates\n\nThe rate is fixed (slide 1, 3:00–10:00).\n"
+    sentence = f"\n\n## Rates\n\nThe rate is fixed (slide 1, {ALL_OF_IT[1:]}.\n"
     assert coverage_with(long_unit(tmp_path / "d"), sentence) == COVERED
-    # Only the first line below a heading is an anchor line.
-    second = "\n\n## Rates\n\nThe rate is fixed.\n\n*(slide 1, 3:00–10:00)*\n"
-    assert coverage_with(long_unit(tmp_path / "e"), second) == COVERED
+    # A line of nothing but citations below a paragraph is none either.
+    second = f"\n\n## Rates\n\nThe rate is fixed.\n\n*(slide 1, {ALL_OF_IT[1:]}*\n"
+    assert coverage_with(long_unit(tmp_path / "e"), second) == missing
 
 
 def test_a_time_belongs_to_the_segment_that_starts_in_its_second(tmp_path):

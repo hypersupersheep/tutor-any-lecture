@@ -36,7 +36,6 @@ from .items import load_items, validate_items
 from .notecheck import (
     CALLOUT_START_RE,
     CALLOUT_TYPES,
-    HEADING_RE,
     INLINE_QUOTE_RE,
     THRESHOLDS,
     check_note,
@@ -804,34 +803,32 @@ def _sections_without_a_picture(md: str, pages: list[Page], target: str, listed:
     return warnings
 
 
-def _without_anchor_lines(prose: str) -> str:
-    """``prose`` without its anchor lines: the first line with text after a heading, when it
-    holds nothing but citation groups and the marks of italics or bold."""
-    kept: list[str] = []
-    follows_heading = False
-    for line in prose.split("\n"):
-        if HEADING_RE.match(line):
-            follows_heading = True
-        elif follows_heading and line.strip():
-            follows_heading = False
-            groups = {c.raw for c in parse(line)}
-            rest = line
-            for raw in groups:
-                rest = rest.replace(raw, "")
-            if groups and not re.sub(r"[*_\s]", "", rest):
-                continue
-        kept.append(line)
-    return "\n".join(kept)
+def _citations_in_the_text(note: CutNote) -> list[Citation]:
+    """The citations of the body: not of the head, of the marker sections or of a line of nothing but citations."""
+    left_out = note.marked | note.bare_lines()
+    return [c for i in range(note.body, len(note.lines)) if i not in left_out for c in parse(note.lines[i])]
 
 
-def _cited_times(md: str) -> list[tuple[float, float | None]]:
-    """The times that the lecture prose cites and the not-covered section lists, as (start, end or None)."""
-    prose = _without_anchor_lines(strip_marker_sections(strip_code(md)))
-    times = [(c.start, c.end) for c in parse(prose) if c.kind == "time"]
-    listed = MD_LINK_URL_RE.sub(_link_text, "\n".join(marker_sections(md)["not-covered"]))
+def _is_too_long(c: Citation) -> bool:
+    return c.kind == "time" and c.end is not None and abs(c.end - c.start) > THRESHOLDS["cited_range_s"]
+
+
+def _cited_times(note: CutNote) -> list[tuple[float, float | None]]:
+    """The times that the text cites and the not-covered section lists, as (start, end or None)."""
+    times = [(c.start, c.end) for c in _citations_in_the_text(note) if c.kind == "time" and not _is_too_long(c)]
+    listed = MD_LINK_URL_RE.sub(_link_text, "\n".join(marker_sections("\n".join(note.raw))["not-covered"]))
     for m in NOT_COVERED_TIME_RE.finditer(listed):
         times.append((clock_seconds(m.group(1)), clock_seconds(m.group(2)) if m.group(2) else None))
     return times
+
+
+def _long_range_warnings(note: CutNote) -> list[str]:
+    """One line that names the ranges of the text that are too long to reach anything, in time order."""
+    ranges = sorted({(min(c.start, c.end), max(c.start, c.end)) for c in _citations_in_the_text(note) if _is_too_long(c)})
+    if not ranges:
+        return []
+    named = ", ".join(f"{format_seconds(a)}–{format_seconds(b)}" for a, b in ranges)
+    return [f"ranges over five minutes reach nothing: {named}; cite the places the text uses"]
 
 
 def _reach(start: float, end: float | None, segments: list[Segment]) -> tuple[int, int]:
@@ -847,7 +844,7 @@ def _reach(start: float, end: float | None, segments: list[Segment]) -> tuple[in
     return int(start), int(max(held)[1]) if held else int(start)
 
 
-def _uncited_stretches(md: str, segments: list[Segment]) -> list[tuple[int, int]]:
+def _uncited_stretches(note: CutNote, segments: list[Segment]) -> list[tuple[int, int]]:
     """The stretches of the recording of ``uncited_stretch_s`` or longer that nothing reaches, in time order.
 
     All in whole seconds, as a note writes them: the times that name a stretch are then the
@@ -856,7 +853,7 @@ def _uncited_stretches(md: str, segments: list[Segment]) -> list[tuple[int, int]
     spoken = [(int(s.start), int(s.end)) for s in segments]
     stretches: list[tuple[int, int]] = []
     after = -math.inf  # nothing between this second and ``start`` is reached
-    for start, end in [*sorted(_reach(a, b, segments) for a, b in _cited_times(md)), (math.inf, math.inf)]:
+    for start, end in [*sorted(_reach(a, b, segments) for a, b in _cited_times(note)), (math.inf, math.inf)]:
         said = [(a, b) for a, b in spoken if b > after and a < start]
         if said:
             first, last = max(after, min(a for a, _ in said)), min(start, max(b for _, b in said))
@@ -866,9 +863,9 @@ def _uncited_stretches(md: str, segments: list[Segment]) -> list[tuple[int, int]
     return stretches
 
 
-def _stretch_warnings(md: str, transcript: Transcript | None) -> list[str]:
+def _stretch_warnings(note: CutNote, transcript: Transcript | None) -> list[str]:
     """One line that names the longest stretches of the recording the note leaves out; none without any."""
-    stretches = _uncited_stretches(md, transcript.segments) if transcript is not None else []
+    stretches = _uncited_stretches(note, transcript.segments) if transcript is not None else []
     if not stretches:
         return []
     longest = sorted(stretches, key=lambda s: (s[0] - s[1], s[0]))[:STRETCHES_NAMED]
@@ -878,7 +875,21 @@ def _stretch_warnings(md: str, transcript: Transcript | None) -> list[str]:
     return [f"the recording at {named}{more} is neither cited nor listed in the not-covered section"]
 
 
-def _check_coverage(cits, pages, md, target: str, transcript: Transcript | None) -> dict:
+def _named_only_apart(note: CutNote, numbers: list[int]) -> list[str]:
+    """One line for those of the slides ``numbers`` that only the head or a line of nothing but citations names."""
+    spans = _slide_spans(_citations_in_the_text(note))
+    spans += _slide_spans(c for i in note.marked for c in parse(note.lines[i]))  # the answers of the questions
+    apart = [n for n in numbers if not _is_in(n, spans)]
+    if not apart:
+        return []
+    if len(apart) == 1:
+        return [f"slide {apart[0]} is named only in In short or on a line of its own: cite it where the text uses it, "
+                "or list it as not covered"]
+    return [f"slides {page_ranges(apart).replace('-', '–')} are named only in In short or on a line of their own: "
+            "cite them where the text uses them, or list them as not covered"]
+
+
+def _check_coverage(cits, pages, md, note: CutNote, target: str, transcript: Transcript | None) -> dict:
     cited = _slide_spans(cits)
     listed: list[tuple[int, int]] = []
     not_covered = "\n".join(marker_sections(md)["not-covered"])
@@ -888,15 +899,14 @@ def _check_coverage(cits, pages, md, target: str, transcript: Transcript | None)
         else:
             # "slides 5–3" is not a range: it lists slide 5.
             listed.append(_span(first, last) if int(first) <= int(last) else _span(first, None))
-    details = [
-        f"slide {n} is neither cited nor listed in the not-covered section"
-        for n in sorted({_slide_number(p) for p in pages})
-        if not _is_in(n, cited + listed)
-    ]
+    numbers = [n for n in sorted({_slide_number(p) for p in pages}) if not _is_in(n, listed)]
+    details = [f"slide {n} is neither cited nor listed in the not-covered section" for n in numbers if not _is_in(n, cited)]
     # Photo copies and pages of a PDF that are pictures, as long as no one has read them. One
     # that is listed as not covered warns too: its text is still missing.
     not_yet = [_not_yet_transcribed(run) for run in _waiting_runs(pages)]
-    warnings = not_yet + _sections_without_a_picture(md, pages, target, listed) + _stretch_warnings(md, transcript)
+    warnings = _named_only_apart(note, [n for n in numbers if _is_in(n, cited)])
+    warnings += not_yet + _sections_without_a_picture(md, pages, target, listed)
+    warnings += _long_range_warnings(note) + _stretch_warnings(note, transcript)
     status = "FAIL" if details else "WARN" if warnings else "PASS"
     return _entry("coverage", status, details + warnings)
 
@@ -1234,7 +1244,7 @@ def run_verify(unit: Path) -> dict:
     numbers, read_off_pictures = _check_numbers(note, md, transcript_text, pages)
     checks = [
         _check_citations(cits, pages, duration, transcript, facts.slides_only, md, source, lang),
-        _check_coverage(cits, pages, md, plan.output_target, transcript),
+        _check_coverage(cits, pages, md, note, plan.output_target, transcript),
         _check_terms(_own_words(note, note.without_tutor_words()), sources, lang),
         numbers,
         _fold(
