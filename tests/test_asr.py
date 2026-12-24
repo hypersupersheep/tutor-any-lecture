@@ -602,6 +602,49 @@ def test_the_library_is_set_up_before_the_device_is_asked_for(
     assert capsys.readouterr().err.splitlines()[0].endswith(f"from {cleaned or 'https://huggingface.co'}")
 
 
+def test_the_device_alone_sets_the_library_up_too(monkeypatch, tmp_path):
+    # doctor asks for the device before anything else.
+    (tmp_path / "ctranslate2.py").write_text(CTRANSLATE2, encoding="utf-8", newline="\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setitem(sys.modules, "ctranslate2", None)
+    monkeypatch.delitem(sys.modules, "ctranslate2")
+    monkeypatch.setenv("HF_HUB_DISABLE_TELEMETRY", "0")
+    monkeypatch.delenv("HF_HUB_DISABLE_TELEMETRY")
+    monkeypatch.setenv("HF_ENDPOINT", " https://mirror.example/ ")
+    assert asr.select_device("faster") == "cpu"
+    assert sys.modules["ctranslate2"].at_import == ("1", "https://mirror.example")
+
+
+# Stands in for huggingface_hub, with an empty cache.
+HUB = """
+import os
+
+at_import = tuple(os.environ.get(n) for n in ("HF_HUB_VERBOSITY", "HF_HUB_DISABLE_TELEMETRY", "HF_ENDPOINT"))
+
+
+def snapshot_download(model, local_files_only=False):
+    raise FileNotFoundError("not in the cache")
+"""
+
+
+@pytest.mark.parametrize("given, seen", [(None, "error"), ("info", "info")])
+def test_the_library_does_not_ask_for_a_token(monkeypatch, tmp_path, given, seen):
+    # Its warning advises to set HF_TOKEN; this tool never asks for credentials.
+    (tmp_path / "huggingface_hub.py").write_text(HUB, encoding="utf-8", newline="\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setitem(sys.modules, "huggingface_hub", None)
+    monkeypatch.delitem(sys.modules, "huggingface_hub")
+    for name in ("HF_HUB_VERBOSITY", "HF_HUB_DISABLE_TELEMETRY"):
+        monkeypatch.setenv(name, "x")
+        monkeypatch.delenv(name)
+    if given is not None:
+        monkeypatch.setenv("HF_HUB_VERBOSITY", given)
+    monkeypatch.setenv("HF_ENDPOINT", " https://mirror.example/ ")
+    # The lookup alone, as doctor makes it: the library is set up before it is imported there too.
+    assert asr.model_cached("mlx", TURBO) is False
+    assert sys.modules["huggingface_hub"].at_import == (seen, "1", "https://mirror.example")
+
+
 def test_fetch_model_has_nothing_to_do(monkeypatch, tmp_path, capsys):
     hub = install_hub(monkeypatch, tmp_path / "snapshot")
     own = tmp_path / "课程 资料" / "own model"
@@ -681,11 +724,11 @@ UNAVAILABLE = (
 )
 
 
-def fetch_error(monkeypatch, tmp_path, error, model=TURBO, kind=None):
+def fetch_error(monkeypatch, tmp_path, error, model=TURBO, kind=None, backend="mlx"):
     """Local helper: the message of the exception that a fetch ends in when the library raises ``error``."""
     install_hub(monkeypatch, tmp_path / "snapshot", error=error)
     with pytest.raises(kind or asr.ModelUnavailable) as exc:
-        asr.fetch_model("mlx", model)
+        asr.fetch_model(backend, model)
     return str(exc.value)
 
 
@@ -723,13 +766,20 @@ def test_a_library_that_cannot_be_imported_is_one_line_too(monkeypatch):
 
 
 def test_a_fetch_that_leaves_no_weights_is_no_success(monkeypatch, tmp_path):
-    # An older library returns the folder of an interrupted download when the server is out of reach.
+    # A model made for another program; or an older library, which returns the folder of an
+    # interrupted download when the server is out of reach.
     folder = tmp_path / "snapshot"
     install_hub(monkeypatch, folder)
     monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(
         snapshot_download=lambda model, local_files_only=False: str(folder)))
-    with pytest.raises(asr.ModelUnavailable, match="no weights file"):
-        asr.fetch_model("mlx", TURBO)
+    monkeypatch.setenv("HF_ENDPOINT", "https://mirror.example")
+    with pytest.raises(asr.ModelUnavailable) as exc:
+        asr.fetch_model("mlx", "other/model")
+    assert str(exc.value) == (
+        "the speech model other/model came from https://mirror.example without a weights file that this computer can "
+        "use: run this command again if the download was cut off; otherwise the model is made for another program: "
+        "leave --model out, or name another one"
+    )
 
 
 class RepositoryNotFoundError(OSError):
@@ -744,8 +794,16 @@ class NotFoundAndValue(FileNotFoundError, ValueError):
     pass
 
 
+class LocalEntryNotFoundError(FileNotFoundError, ValueError):
+    pass
+
+
+# faster-whisper's own words for a size it does not know.
+UNKNOWN_SIZE = "Invalid model size 'no/such', expected one of: tiny.en, tiny, base.en, base, small.en, small"
+
+
 def test_an_unknown_model_is_no_connection_problem(monkeypatch, tmp_path):
-    for error in (RepositoryNotFoundError("401 Client Error"), GatedRepo("401"), ValueError("Invalid model size")):
+    for error in (RepositoryNotFoundError("401 Client Error"), GatedRepo("401"), ValueError(UNKNOWN_SIZE)):
         message = fetch_error(monkeypatch, tmp_path, error, model="no/such", kind=AcquireError)
         assert message == "there is no speech model no/such on https://huggingface.co"
     for name in ("RevisionNotFoundError", "HFValidationError"):
@@ -754,6 +812,48 @@ def test_an_unknown_model_is_no_connection_problem(monkeypatch, tmp_path):
     # The library's connection error is a ValueError too in some versions.
     message = fetch_error(monkeypatch, tmp_path, NotFoundAndValue("offline"))
     assert "(NotFoundAndValue: offline)" in message and "HF_ENDPOINT" in message
+
+
+@pytest.mark.parametrize("backend", ["mlx", "faster"])
+def test_a_proxy_the_library_cannot_read_is_no_unknown_model(monkeypatch, tmp_path, backend):
+    # ALL_PROXY=socks://…, as Linux desktops write it: the HTTP library raises a bare ValueError.
+    reason = "Unknown scheme for proxy URL URL('socks://127.0.0.1:9')"
+    message = fetch_error(monkeypatch, tmp_path, ValueError(reason), backend=backend)
+    assert f"(ValueError: {reason})" in message and len(message.splitlines()) == 1
+
+
+def test_an_unknown_repository_behind_a_cache_error(monkeypatch, tmp_path):
+    # faster-whisper 1.1.0 to 1.2.0 looks in the cache after the server's answer; that error comes out.
+    def fetched(first):
+        def download_model(model, local_files_only=False):
+            if local_files_only:
+                raise LocalEntryNotFoundError("not in the cache")
+            try:
+                raise first
+            except Exception:
+                raise LocalEntryNotFoundError("no snapshot folder on the local disk")
+
+        install_hub(monkeypatch, tmp_path / "snapshot")
+        monkeypatch.setitem(sys.modules, "faster_whisper.utils", types.SimpleNamespace(download_model=download_model))
+        asr.fetch_model("faster", "no/such")
+
+    with pytest.raises(AcquireError) as exc:
+        fetched(RepositoryNotFoundError("401 Client Error"))
+    assert str(exc.value) == "there is no speech model no/such on https://huggingface.co"
+    # One raised "from" another is found as well, and a server out of reach stays what it is.
+    with pytest.raises(AcquireError):
+        fetched(with_cause(OSError("x"), GatedRepo("401")))
+    with pytest.raises(asr.ModelUnavailable):
+        fetched(ConnectTimeout("timed out"))
+    # The words of an unknown size count on the error itself only.
+    with pytest.raises(asr.ModelUnavailable):
+        fetched(ValueError(UNKNOWN_SIZE))
+
+
+def test_a_ring_of_errors_ends(monkeypatch, tmp_path):
+    first, second = OSError("one"), OSError("two")
+    first.__cause__, second.__cause__ = second, first
+    assert "(OSError: two)" in fetch_error(monkeypatch, tmp_path, first)
 
 
 @pytest.mark.parametrize("name", ["RepositoryNotFoundError", "RevisionNotFoundError", "HFValidationError"])

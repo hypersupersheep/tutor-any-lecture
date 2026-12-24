@@ -207,7 +207,7 @@ _ADDRESS_TESTS = {"youtube": _is_youtube, "bilibili": _is_bilibili, "vimeo": _is
 
 # Outside China Bilibili's address bar shows a language before the path: /zh-Hans/video/BV….
 _BILIBILI_LANGUAGE_RE = re.compile(
-    r"(\s*(?i:https?://(?:(?:www|m)\.)?bilibili\.com(?::[0-9]+)?)/)"
+    r"(\s*(?i:(?:https?://)?(?:(?:www|m)\.)?bilibili\.com(?::[0-9]+)?)/)"
     r"[a-z]{2}(?:-[A-Za-z]{2,4})?/(?=(?:video|bangumi)/)"
 )
 

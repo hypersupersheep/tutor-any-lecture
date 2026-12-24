@@ -9,6 +9,7 @@ public_video_audio switch and its recorded consent are the only gate, for every 
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import re
 import sys
 from pathlib import Path
@@ -63,9 +64,28 @@ CAPTURE_ADDRESS_WORDS = ("panopto", "kaltura", "mediasite", "echo360", "yuja", "
 ZOOM_HOSTS = ("zoom.us", "zoom.com", "zoomgov.com")
 
 
+class _Warnings:
+    """A logger for yt-dlp that keeps its warnings, which ``no_warnings`` would swallow, and prints nothing."""
+
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+
+    def warning(self, message: str) -> None:
+        self.warnings.append(message)
+
+    def debug(self, message: str) -> None:
+        pass
+
+    def error(self, message: str) -> None:
+        pass  # raised as well
+
+
 def _opts(**extra) -> dict:
-    """A fresh options dict for one yt-dlp call (yt-dlp may edit the runtimes dict in place)."""
-    return {**_BASE_OPTS, "js_runtimes": {name: {} for name in _JS_RUNTIMES}, **extra}
+    """A fresh options dict for one yt-dlp call (yt-dlp may edit the runtimes dict in place).
+
+    Every call has a logger, so yt-dlp never prints its errors itself: they may advise cookies.
+    """
+    return {**_BASE_OPTS, "js_runtimes": {name: {} for name in _JS_RUNTIMES}, "logger": _Warnings(), **extra}
 
 
 def _is_capture_address(address) -> bool:
@@ -97,6 +117,8 @@ def is_capture_platform(url: str, info: dict) -> bool:
 
 # Colour codes yt-dlp may put around "ERROR:" when stderr is a terminal.
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# yt-dlp's advice to hand over cookies or a login, which this tool never takes.
+_LOGIN_ADVICE = re.compile(r"--username|--netrc|\bcookies\b", re.IGNORECASE)
 
 
 class NeedsUserFile(Exception):
@@ -110,8 +132,8 @@ class NeedsUserFile(Exception):
         )
 
 
-# When several manual tracks exist and nothing says which language is spoken: the line for a
-# track that was taken all the same, and the message when none was.
+# When there are manual tracks in several languages and nothing says which one is spoken: the
+# line for a track that was taken all the same, and the message when none was.
 _TOOK_A_GUESS = (
     "the video does not say its language: took the {taken} captions of {tracks}; if another language is spoken, "
     "run tutor-any-lecture profile set lecture_language CODE, then this command again with --force"
@@ -181,13 +203,19 @@ def _manual_tracks(info: dict) -> dict:
 
 
 def _named_language(info: dict, lecture_language: str) -> str | None:
-    """The language the profile names, else the video, else its only original automatic track; or None."""
+    """The language the profile names, else the video, else its only original automatic track,
+    else the one language that all its manual tracks are variants of (zh-Hans, zh-Hant); or None.
+    """
     if lecture_language != "auto":
         return lecture_language
     if info.get("language"):
         return info["language"]
     origs = [k for k in info.get("automatic_captions") or {} if k.endswith("-orig")]
-    return origs[0][: -len("-orig")] if len(origs) == 1 else None
+    if len(origs) == 1:
+        return origs[0][: -len("-orig")]
+    # A track without a language counts as None, which leaves the question open.
+    tags = {primary_subtag(k) for k in _manual_tracks(info)}
+    return tags.pop() if len(tags) == 1 else None
 
 
 def pick_caption(info: dict, lecture_language: str) -> tuple[str, str, str] | None:
@@ -226,9 +254,14 @@ def pick_caption(info: dict, lecture_language: str) -> tuple[str, str, str] | No
 
 
 def _reason(error: Exception) -> str:
-    """yt-dlp's message on one line, without colour codes or a leading "ERROR: "."""
-    text = " ".join(_ANSI.sub("", str(error)).split())
-    return text[len("ERROR: "):] if text.startswith("ERROR: ") else text
+    """yt-dlp's message on one line, without colour codes or a leading "ERROR: ".
+
+    It ends before the first sentence that advises cookies or a password; the error's class
+    name when nothing is left.
+    """
+    text = " ".join(_ANSI.sub("", str(error)).split()).removeprefix("ERROR: ")
+    kept = itertools.takewhile(lambda s: not _LOGIN_ADVICE.search(s), re.split(r"(?<=\.) ", text))
+    return " ".join(kept) or type(error).__name__
 
 
 def _try_caption(url: str, kind: str, lang: str, duration: float | None) -> tuple[list[Segment], Health] | None:
@@ -301,22 +334,6 @@ def _asr_from_audio(
 
 
 # --- the adapter -------------------------------------------------------------
-
-
-class _Warnings:
-    """A logger for yt-dlp that keeps its warnings, which ``no_warnings`` would swallow, and prints nothing."""
-
-    def __init__(self) -> None:
-        self.warnings: list[str] = []
-
-    def warning(self, message: str) -> None:
-        self.warnings.append(message)
-
-    def debug(self, message: str) -> None:
-        pass
-
-    def error(self, message: str) -> None:
-        pass  # raised as well
 
 
 def _metadata(url: str) -> tuple[dict, list[str]]:
@@ -404,9 +421,10 @@ def acquire_url(
     # original-language automatic track. Each tried track is (kind, lang, segments, health).
     tried: list[tuple[str, str, list[Segment], Health]] = []
     pick = pick_caption(info, profile.lecture_language)
-    # Several manual tracks, and nothing says which language is spoken: the learner is told.
+    # Manual tracks in several languages, and nothing says which one is spoken: the learner is told.
     manual = sorted(_manual_tracks(info))
-    guessing = len(manual) > 1 and _named_language(info, profile.lecture_language) is None
+    named = _named_language(info, profile.lecture_language)
+    guessing = len(manual) > 1 and named is None
     tracks = ", ".join(manual)
     no_captions = NeedsUserFile()
     if guessing and pick is None:
@@ -418,7 +436,8 @@ def acquire_url(
         if result is not None:
             tried.append((pick[0], pick[1], *result))
         if pick[0] == "cc" and not (tried and tried[-1][3].ok):
-            pick = pick_caption({**info, "subtitles": {}}, profile.lecture_language)
+            # The language goes along: it may be known from the manual tracks alone.
+            pick = pick_caption({**info, "subtitles": {}}, named or profile.lecture_language)
             result = _try_caption(url, pick[0], pick[1], duration) if pick is not None else None
             if result is not None:
                 tried.append((pick[0], pick[1], *result))

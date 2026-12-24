@@ -250,6 +250,9 @@ def test_addresses_without_a_time_form(url):
     ("https://m.bilibili.com/pt-BR/video/BV1/#reply", "https://m.bilibili.com/video/BV1/#reply"),
     ("http://bilibili.com/en/video/BV1", "http://bilibili.com/video/BV1"),
     ("HTTPS://WWW.Bilibili.com/en/video/BV1?q=%E8%AF%BE a", "HTTPS://WWW.Bilibili.com/video/BV1?q=%E8%AF%BE a"),
+    # As a browser shows it, without the scheme.
+    ("www.bilibili.com/zh-Hans/video/BV1", "www.bilibili.com/video/BV1"),
+    ("bilibili.com/en/bangumi/play/ep1", "bilibili.com/bangumi/play/ep1"),
     # Only the first part goes.
     ("https://www.bilibili.com/en/video/BV1?u=/en/video/", "https://www.bilibili.com/video/BV1?u=/en/video/"),
 ])
@@ -272,6 +275,9 @@ def test_plain_address(url, plain):
     "https://space.bilibili.com/en/video/1",
     "https://www.bilibili.com.example.com/en/video/BV1",
     "https://www.example.com/?u=https://www.bilibili.com/en/video/BV1",
+    "notbilibili.com/zh-Hans/video/BV1",
+    "https://example.org/?u=www.bilibili.com/zh-Hans/video/BV1",
+    "www.bilibili.com/zh-Hans/list/1",
 ])
 def test_plain_address_leaves_every_other_address_alone(url):
     assert plain_address(url) == url

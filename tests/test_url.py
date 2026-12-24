@@ -1,6 +1,7 @@
 import copy
 import json
 import shutil
+import sys
 import types
 import wave
 from pathlib import Path
@@ -105,7 +106,7 @@ class _FakeYDL:
     captions = {}          # {(kind, key): vtt text}; kind is "cc" or "auto"
     caption_errors = set() # (kind, key) whose download raises DownloadError
     caption_ext = {}       # {(kind, key): "srt"}: the file extension written, "vtt" when absent
-    audio_error = False
+    audio_error = False    # True, or the words of the error that the audio download ends in
     all_opts = []          # the options dict of every instance, in creation order
     last_opts = None       # == all_opts[-1]
     downloads = []         # paths of audio files written
@@ -117,6 +118,14 @@ class _FakeYDL:
         self.params = dict(params or {})
         type(self).all_opts.append(self.params)
         type(self).last_opts = self.params
+
+    def _fail(self, message):
+        """What the real one does: tell the logger, or stderr when there is none, and raise."""
+        if self.params.get("logger") is not None:
+            self.params["logger"].error(message)
+        else:
+            print(message, file=sys.stderr)
+        raise yt_dlp.utils.DownloadError(message)
 
     def __enter__(self):
         return self
@@ -150,14 +159,14 @@ class _FakeYDL:
             for key in self.params["subtitleslangs"]:
                 cls.caption_requests.append((kind, key))
                 if (kind, key) in cls.caption_errors:
-                    raise yt_dlp.utils.DownloadError(f"ERROR: Unable to download video subtitles for {key!r}")
+                    self._fail(f"ERROR: Unable to download video subtitles for {key!r}")
                 text = cls.captions.get((kind, key))
                 if text is not None:
                     ext = cls.caption_ext.get((kind, key), "vtt")
                     (folder / f"vid.{key}.{ext}").write_text(text, encoding="utf-8", newline="\n")
             return 0
         if cls.audio_error:
-            raise yt_dlp.utils.DownloadError("Requested format is not available")
+            self._fail("Requested format is not available" if cls.audio_error is True else cls.audio_error)
         path = folder / "vid.wav"
         with wave.open(str(path), "wb") as w:  # a real WAV, so the real extract_audio can read it
             w.setnchannels(1)
@@ -954,6 +963,46 @@ def test_an_undeclared_language_is_said(tmp_cfg, monkeypatch, tmp_path, capsys):
     assert acquire("named", info(subs=both)) == (0, "en", "")
 
 
+@pytest.mark.parametrize("subs, taken, language", [
+    (("zh-Hant", "zh-Hans"), "zh-Hans", "zh"),
+    (("en-GB", "en"), "en", "en"),
+    (("ai-zh", "zh-Hant", "danmaku"), "zh-Hant", "zh"),     # the site's own last, viewers' comments apart
+])
+def test_variants_of_one_language_are_one_language(tmp_cfg, monkeypatch, tmp_path, capsys, subs, taken, language):
+    fake = _install(monkeypatch, info(subs={k: [orig()] for k in subs}), {("cc", k): GOOD_VTT for k in subs})
+    assert main(["acquire", "url", "--url", "https://y/x", "--unit", str(tmp_path / "unit")]) == 0
+    assert capsys.readouterr().err == ""
+    assert fake.caption_requests == [("cc", taken)]
+    assert Transcript.from_json(UnitPaths(tmp_path / "unit").transcript).language == language
+    assert read_source(tmp_path / "unit")["lecture_language"] == language
+
+
+@pytest.mark.parametrize("other", ["zh-Hans", "default", "und"])
+def test_another_language_or_none_beside_english_stays_a_guess(tmp_cfg, monkeypatch, tmp_path, capsys, other):
+    subs = {other: [orig()], "en": [orig()]}
+    fake = _install(monkeypatch, info(subs=subs), {("cc", k): GOOD_VTT for k in subs})
+    assert main(["acquire", "url", "--url", "https://y/x", "--unit", str(tmp_path / "unit")]) == 0
+    assert f"took the en captions of {', '.join(sorted(subs))};" in capsys.readouterr().err
+    assert fake.caption_requests == [("cc", "en")]
+
+
+def test_a_track_without_a_language_leaves_the_others_open(monkeypatch, tmp_path, profile_off):
+    _install(monkeypatch, info(subs={"default": [orig()], "zh-Hans": [orig()]}))
+    with pytest.raises(NeedsUserFile, match="captions in several: default, zh-Hans"):
+        acquire_url("https://y/x", tmp_path, profile_off, False)
+
+
+def test_the_language_of_a_broken_manual_track_still_counts(monkeypatch, tmp_path, profile_off):
+    # Two automatic tracks call themselves original: the manual ones say which language is spoken.
+    fake = _install(
+        monkeypatch,
+        info(subs={"zh-Hans": [orig()], "zh-Hant": [orig()]}, auto={"en-orig": [orig()], "zh-orig": [orig()]}),
+        {("cc", "zh-Hans"): SHORT_VTT, ("auto", "en-orig"): GOOD_VTT, ("auto", "zh-orig"): GOOD_VTT},
+    )
+    assert acquire_url("https://y/x", tmp_path, profile_off, False).ok
+    assert fake.caption_requests == [("cc", "zh-Hans"), ("auto", "zh-orig")]
+
+
 def test_the_undeclared_line_is_for_a_track_that_was_taken(monkeypatch, tmp_path, profile_off, capsys):
     meta = info(subs={"de": [orig()], "en": [orig()]})
     _install(monkeypatch, meta, {("cc", "en"): GOOD_VTT}, caption_errors={("cc", "en")})
@@ -1118,11 +1167,13 @@ def test_url_adapter_says_what_happens_without_a_language():
     doc = (adapters / "url.md").read_text(encoding="utf-8")
     first = next(line for line in doc.splitlines() if line.startswith("1. a manual track"))
     assert (
-        "when the page names no language and has several manual tracks, the English one is taken and a line on "
-        "stderr says so: ask the learner which language is spoken when that is in doubt"
+        "when the page names no language and has manual tracks in several languages, the owner's English one is taken "
+        "and a line on stderr says so: ask the learner which language is spoken when that is in doubt"
     ) in first
     step = next(line for line in doc.splitlines() if line.startswith("5. On `needs_user_file`"))
     assert "languages of the captions" in step and "`tutor-any-lecture profile set lecture_language CODE`" in step
+    # The setting holds for every later lecture, and goes before the language a video declares.
+    assert "set it and rerun; afterwards set it back to `auto`, unless all their lectures are in that language." in step
 
 
 # ---- Bilibili's address, captions behind a sign-in, a track without a language (Task 20j) ----
@@ -1181,8 +1232,7 @@ def test_captions_behind_a_sign_in_are_said(tmp_cfg, monkeypatch, fake_asr, tmp_
     assert json.loads(captured.out)["acquisition"] == "asr"
     assert "cookies" not in captured.out and "cookies" not in captured.err
     assert len(fake.downloads) == 1 and len(fake_asr.calls) == 1
-    # The metadata call alone has a logger, and no call gets anything of a sign-in.
-    assert ["logger" in o for o in fake.all_opts] == ["skip_download" not in o and "format" not in o for o in fake.all_opts]
+    # No call gets anything of a sign-in.
     assert sum("format" in o for o in fake.all_opts) == 1
     assert all(not (BANNED & set(o)) for o in fake.all_opts)
 
@@ -1226,6 +1276,56 @@ def test_the_real_bilibili_warning_reaches_the_logger(monkeypatch, capsys):
     with real_ydl(fake.all_opts[0]) as ydl:
         tracks = BiliBiliIE(ydl).extract_subtitles("BV1", 1)
     assert url_module._captions_need_sign_in({"subtitles": tracks}, fake.all_opts[0]["logger"].warnings) is True
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == ""
+
+
+COOKIE_ADVICE = (
+    "[youtube] abc: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the "
+    "authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to "
+    "manually pass cookies"
+)
+PASSWORD_ADVICE = (
+    "This video is only available for registered users. Use --username and --password, --netrc-cmd, or --netrc (x) "
+    "to provide account credentials"
+)
+
+
+@pytest.mark.parametrize("error, kept", [
+    (COOKIE_ADVICE, "[youtube] abc: Sign in to confirm you’re not a bot."),
+    (PASSWORD_ADVICE, "This video is only available for registered users."),
+    ("Fresh cookies are needed", "DownloadError"),
+], ids=["cookies", "password", "nothing-else"])
+def test_no_error_text_advises_cookies(tmp_cfg, monkeypatch, fake_asr, tmp_path, capsys, error, kept):
+    def said(code, *flags):
+        assert main(["acquire", "url", "--url", "https://y/x", *flags]) == code
+        captured = capsys.readouterr()
+        assert captured.err == ""
+        for word in ("cookies", "--username", "--password", "--netrc"):
+            assert word not in captured.out, word
+        return json.loads(captured.out)["message"]
+
+    _install(monkeypatch, info(), info_error=yt_dlp.utils.DownloadError(f"ERROR: {error}"))
+    assert said(1, "--info") == f"could not read the video page: {kept}"
+    assert main(["profile", "set", "public_video_audio", "on", "--i-understand"]) == 0
+    capsys.readouterr()
+    _install(monkeypatch, info(lang="en"), audio_error=f"ERROR: {error}")
+    assert said(3, "--unit", str(tmp_path / "unit")) == (
+        f"The audio download failed ({kept}). Ways forward: provide the video or audio file, or provide a transcript file."
+    )
+
+
+def test_ytdlp_prints_no_error_itself(monkeypatch, fake_asr, tmp_path, profile_on, capsys):
+    # The real library with the options of all three calls; an error is reported, nothing is contacted.
+    real_ydl = yt_dlp.YoutubeDL
+    fake = _install(monkeypatch, info(subs={"en": [orig()]}, lang="en"), caption_errors={("cc", "en")})
+    acquire_url("https://y/x", tmp_path, profile_on, False)
+    assert ["skip_download" in o for o in fake.all_opts] == [False, True, False] and "format" in fake.all_opts[2]
+    for opts in fake.all_opts:
+        with real_ydl(opts) as ydl:
+            with pytest.raises(yt_dlp.utils.DownloadError):
+                ydl.report_error(COOKIE_ADVICE)
+            ydl.report_warning(COOKIE_ADVICE)
     captured = capsys.readouterr()
     assert captured.out == "" and captured.err == ""
 

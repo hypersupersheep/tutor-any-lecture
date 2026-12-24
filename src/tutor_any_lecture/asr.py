@@ -191,6 +191,7 @@ _FASTER_COMPUTE = {"cuda": "float16", "cpu": "int8"}
 
 def select_device(backend: str) -> str | None:
     """The device ``backend`` runs on here: "mlx", "cuda" or "cpu"; None for another backend."""
+    _prepare_model_library()  # asking for the device imports ctranslate2, and doctor asks for it first
     if backend == "mlx":
         return "mlx"
     if backend == "faster":
@@ -244,9 +245,11 @@ def _has_weights(folder) -> bool:
 def model_cached(backend: str, model: str) -> bool:
     """Whether ``model`` is already in the local cache. Never downloads (local_files_only).
 
-    A folder without weights, which an interrupted download leaves, is no cached model. An unknown backend gives False, as does a lookup package that is not installed. A
-    package that is installed but fails to import re-raises its error.
+    A folder without weights, which an interrupted download leaves, is no cached model. An
+    unknown backend gives False, as does a lookup package that is not installed. A package
+    that is installed but fails to import re-raises its error.
     """
+    _prepare_model_library()
     if backend not in CACHE_LOOKUP:
         return False
     module = CACHE_LOOKUP[backend][1]
@@ -278,6 +281,9 @@ _MODEL_SIZES = {
 }
 # The library's errors for a model name that the server does not know.
 _UNKNOWN_MODEL_ERRORS = {"RepositoryNotFoundError", "RevisionNotFoundError", "HFValidationError"}
+# How the text of faster-whisper's bare ValueError for an unknown size begins.
+_UNKNOWN_SIZE = "Invalid model size"
+_ERRORS_BEHIND = 10  # how many errors behind the raised one are looked at
 _REASON_LIMIT = 120
 
 
@@ -287,21 +293,36 @@ def _model_server() -> str:
 
 
 def _prepare_model_library() -> None:
-    """Turn huggingface_hub's telemetry off and clean HF_ENDPOINT, before anything imports it.
+    """Set huggingface_hub's telemetry, messages and server up, before anything imports it.
 
-    The library reads both variables once, at its import, and ctranslate2 and faster_whisper
-    import it too. It takes HF_ENDPOINT as it stands: spaces or an empty value would send it
-    to another address than the one ``_model_server`` names.
+    The library reads these variables once, at its import, and ctranslate2 and faster_whisper
+    import it too. Its warnings are turned off because one of them asks for an HF_TOKEN, and
+    this tool never asks for credentials; the progress bar stays. It takes HF_ENDPOINT as it
+    stands: spaces or an empty value would send it to another address than the one
+    ``_model_server`` names.
     """
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+    os.environ.setdefault("HF_HUB_VERBOSITY", "error")
     if "HF_ENDPOINT" in os.environ:
         os.environ["HF_ENDPOINT"] = _model_server()
 
 
-def _is_unknown_model(error: Exception) -> bool:
-    # A bare ValueError is faster-whisper's unknown size. Its subclasses are not taken for one:
-    # in some versions the library's connection error is a ValueError as well.
-    return type(error) is ValueError or any(cls.__name__ in _UNKNOWN_MODEL_ERRORS for cls in type(error).__mro__)
+def _is_unknown_model(error: BaseException) -> bool:
+    """Whether a download ended in ``error`` because the server knows no model of that name."""
+    # Other bare ValueErrors are no unknown name: the HTTP library raises one for a proxy
+    # address that it cannot read.
+    if type(error) is ValueError and str(error).startswith(_UNKNOWN_SIZE):
+        return True
+    # Some versions of faster-whisper look in the cache after the server's answer, and raise
+    # that lookup's error: the answer then stands behind it.
+    behind: BaseException | None = error
+    for _ in range(_ERRORS_BEHIND + 1):
+        if behind is None:
+            return False
+        if any(cls.__name__ in _UNKNOWN_MODEL_ERRORS for cls in type(behind).__mro__):
+            return True
+        behind = behind.__cause__ or behind.__context__
+    return False
 
 
 def _fetch_reason(error: Exception) -> str:
@@ -348,9 +369,14 @@ def fetch_model(backend: str, model: str | None) -> None:
             if _is_unknown_model(e):
                 raise AcquireError(f"there is no speech model {model} on {_model_server()}") from e
             raise _unavailable(model, e) from e
-    # An older library returns the folder of an interrupted download when the server is out of reach.
+    # The model of another program; or an older library, which returns the folder of an
+    # interrupted download when the server is out of reach.
     if not _has_weights(folder):
-        raise _unavailable(model, FileNotFoundError("no weights file came with it"))
+        raise ModelUnavailable(
+            f"the speech model {model} came from {_model_server()} without a weights file that this computer can use: "
+            "run this command again if the download was cut off; otherwise the model is made for another program: "
+            "leave --model out, or name another one"
+        )
 
 
 def _loads_offline(backend: str, model: str | None) -> bool:
