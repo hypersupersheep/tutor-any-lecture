@@ -369,7 +369,8 @@ class _Writer:
 
     def head(self, title: Text, source: Text | None) -> str:
         cited = self.source(source.nodes, self.words["source comma"], linked=False) if source else ""
-        return ('<div class="head"><div class="eyebrow">'
+        line = f' data-line="{source.line}"' if source else ""  # on a map page it is not always the title's
+        return (f'<div class="head"><div class="eyebrow"{line}>'
                 f'<span class="lec" data-line="{self.doc.label.line}">{self.inline(self.doc.label.nodes)}</span>'
                 f'<span class="src">{cited}</span></div>'
                 f'<h1>{self.inline(title.nodes)}</h1><div class="rule"></div></div>')
@@ -573,8 +574,10 @@ def _uri(path: Path) -> str:
 
 def _face_rule(face: Face, file: Path) -> str:
     characters = f" unicode-range: {face.characters};" if face.characters else ""
+    # The pen face draws small in its square, and what it lacks, such as Chinese, comes from a face that does not.
+    size = " size-adjust: 142%;" if face == _PEN else ""
     return (f'@font-face {{ font-family: "{face.family}"; font-weight: {face.weight}; font-style: {face.style}; '
-            f'src: url("{_uri(file)}");{characters} }}')
+            f'src: url("{_uri(file)}");{characters}{size} }}')
 
 
 def build_html(doc: Handout, m: dict | None, unit: Path, theme: str, assets: dict[str, Path]) -> str:

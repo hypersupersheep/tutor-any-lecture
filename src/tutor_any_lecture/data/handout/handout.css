@@ -67,7 +67,8 @@ h1 { font: 600 17pt/1.12 var(--sans); margin: 2.6mm 0 0; letter-spacing: -.006em
 .s { position: absolute; left: 0; top: 0; width: 85mm; font: 400 8.7pt/1.44 var(--sans); color: var(--side); overflow-wrap: anywhere; }
 .s p { margin: 0 0 1.7mm; }
 .s p:last-child { margin-bottom: 0; }
-.s .penote { font: 400 15pt/1.02 var(--hand); color: var(--pen); margin-top: .4mm; }
+/* The pen face's rule enlarges it to 142%, so the sizes meant for it are divided by 1.42. */
+.s .penote { font: 400 10.56pt/1.449 var(--hand); color: var(--pen); margin-top: .4mm; }
 .s .katex { font-size: 1.08em; }
 
 /* ---------- inline pieces ---------- */
@@ -82,10 +83,10 @@ a.pl { color: inherit; text-decoration: none; font: 600 .82em var(--sans); white
 .fix { white-space: nowrap; }
 .wrong, .katex .wrong { position: relative; display: inline-block; }
 .wrong::after { content: ""; position: absolute; left: -.5mm; right: -.5mm; top: 36%; border-top: .35mm solid var(--pen); transform: rotate(-28deg); }
-.fix .pen { font: 400 1.75em/0 var(--hand); color: var(--pen); margin-left: .8mm; position: relative; top: .1em; }
+.fix .pen { font: 400 1.232em/0 var(--hand); color: var(--pen); margin-left: .8mm; position: relative; top: .142em; }
 .katex .pen { margin-left: .16em; position: relative; top: .12em; }
 .katex .pen, .katex .pen * { font-family: var(--hand) !important; color: var(--pen); }
-.katex .pen > .mord { font-size: 1.75em; }
+.katex .pen > .mord { font-size: 1.232em; }
 .katex .why { color: var(--why); }
 .katex .why .textsf { font-family: var(--sans); }
 .nb { white-space: nowrap; }

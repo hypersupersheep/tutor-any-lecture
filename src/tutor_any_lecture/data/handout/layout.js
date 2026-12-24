@@ -369,8 +369,8 @@
       const row = { page: +pg.dataset.page, title };
       const pr = pg.getBoundingClientRect();
       if (linesOf(h1) > 1) problem(pline, `the page title takes ${linesOf(h1)} lines; shorten it to one`);
-      const lec = pg.querySelector(".lec").getBoundingClientRect(), src = pg.querySelector(".src").getBoundingClientRect();
-      if (src.width && src.left < lec.right + 4 * MM) problem(pline, "the source line runs into the lecture label; shorten one of them");
+      const cited = pg.querySelector(".src"), src = cited.getBoundingClientRect(), lec = pg.querySelector(".lec").getBoundingClientRect();
+      if (src.width && src.left < lec.right + 4 * MM) problem(lineOf(cited), "the source line runs into the lecture label; shorten one of them");
 
       let tooLow = false;                 // the page's content or its notes end below it, which is said once
       const col = pg.querySelector(".col");

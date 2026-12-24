@@ -595,6 +595,15 @@ def test_the_extended_face_has_a_range(theme):
     assert f'<script src="{ASSETS[sheet.KATEX_JS].as_uri()}"></script>' in page
 
 
+@pytest.mark.parametrize("theme", ["ink", "pens"])
+def test_only_the_pen_face_is_enlarged(theme):
+    page = page_of(in_block("Erdős 每 ~~3~~{{4}}"), theme=theme)
+    declared = [body for selector, body in rules(page) if selector == "@font-face"]
+    enlarged = [body for body in declared if "size-adjust" in body]
+    assert [re.match(r'font-family: "([^"]*)";', body)[1] for body in enlarged] == ["Nanum Pen Script"]
+    assert "size-adjust: 142%;" in enlarged[0] and len(declared) == 17
+
+
 # ---- the browser and its report, without a browser (B1, B2) -------------------------------
 
 

@@ -4,6 +4,7 @@ import hashlib
 import html
 import json
 import logging
+import re
 import shutil
 import socket
 import time
@@ -577,6 +578,41 @@ def test_real_browser_refuses_an_overfull_page(unit, real_browser, capsys):
     assert captured.out == "" and name == "FAIL layout"
     assert detail.startswith("  line 4: ") and " too tall" in detail
     assert pdfs(unit) == []
+
+
+def measured(unit, theme):
+    """The first pass over the handout of ``unit``, without the PDF."""
+    paths = UnitPaths(unit)
+    doc, problems = read_handout(paths.handout.read_text(encoding="utf-8"))
+    assert problems == []
+    page = handout_render._build(doc, load_map(paths.map) if paths.map.exists() else None, unit, theme)
+    return handout_render.measure(headless.find_browser(), page, unit, 60)
+
+
+@pytest.mark.parametrize("theme", ["ink", "pens"])
+def test_a_red_note_is_level_in_chinese(unit, real_browser, theme):
+    write_handout(unit, "@lang zh\n" + CLEAN + ">> 8:12 应为 9\n")
+    script = """<script>document.fonts.ready.then(() => { const note = document.querySelector(".s .penote");
+        document.body.dataset.probe = [getComputedStyle(note).fontSize, note.getBoundingClientRect().height].join(" ");
+    });</script></body>"""
+    file = unit / "probe.html"
+    file.write_text(headless.static_page(measured(unit, theme).dom).replace("</body>", script),
+                    encoding="utf-8", newline="\n")
+    dom = headless.load_page(headless.find_browser(), file.as_uri(), ["--dump-dom"], 60)
+    size, height = (float(px.removesuffix("px")) * 72 / 96 for px in re.search(r'data-probe="([^"]*)"', dom)[1].split())
+    assert size == pytest.approx(10.56, abs=0.01)
+    assert height == pytest.approx(10.56 * 1.449, abs=0.1)  # one line
+
+
+def test_the_source_line_message_names_its_line(unit, real_browser):
+    source = f"({', '.join(f'slide {n}' for n in range(1, 100, 2))})"
+    UnitPaths(unit).map.write_text(json.dumps(MAP), encoding="utf-8", newline="\n")
+    text = MAPPED.replace("@map\n", "@map | The map\n")  # the map page's title is line 4, the source is on line 2
+    for written, line in (("(slides 1-9)", 2), ("(slides 5-9)", 13)):
+        write_handout(unit, text.replace(written, source))
+        problems = measured(unit, "ink").problems
+        assert (line, "the source line runs into the lecture label; shorten one of them") in problems
+        assert {problem.line for problem in problems} == {line}  # it also runs off the page, which is said there too
 
 
 # ---- a real browser with the pinned fonts, where this machine has them cached (B2) ------
