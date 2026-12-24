@@ -609,6 +609,26 @@ def test_codex_note_says_the_installer_needs_network():
         assert s in paragraph, s
 
 
+def test_codex_note_says_what_the_sandbox_does_not_write():
+    note = agent_note("codex")
+    for s in ("writes outside the open folder", "config_dir", "~/TutorAnyLecture", "Do not point XDG_CONFIG_HOME"):
+        assert s in note, s
+
+
+def test_powershell_quoting_in_every_note():
+    notes = {path.stem: read(path) for path in agent_notes() if "In PowerShell" in read(path)}
+    assert set(notes) == set(NEW_AGENTS) | {"codex", "generic"}
+    for stem, note in notes.items():
+        for s in ("‘", "’", "‚", "‛", "`'Bayes’’ rule.pdf'`", "--answer", "with `&` in front of it"):
+            assert s in note, (stem, s)
+
+
+def test_cowork_sets_the_workspace():
+    cowork = agent_note("generic").split("\n## Cowork", 1)[1]
+    for s in ("profile set workspace", "in every session"):
+        assert s in cowork, s
+
+
 # B11
 READS_AGENTS = "The agents whose documentation says they read `~/.agents/skills`:"
 NONE_READS_AGENTS = "None of the agents with a note documents `~/.agents/skills`."

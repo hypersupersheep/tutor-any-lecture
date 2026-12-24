@@ -167,6 +167,11 @@ def test_config_dir_check(tmp_cfg):
     assert list(config_dir().iterdir()) == []
 
 
+def test_config_dir_fix_begins_with_the_sandbox():
+    (check,) = [c for c in doctor.CHECKS if c.name == "config_dir"]
+    assert check.fix.startswith("In an agent's sandbox, ask the learner")
+
+
 def test_browser_from_chrome_path(monkeypatch, tmp_path):
     exe = tmp_path / "课程 资料" / "chrome"
     exe.parent.mkdir()

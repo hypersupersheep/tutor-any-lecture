@@ -855,6 +855,18 @@ def test_ps1_never_copies_another_skill_as_ours(tmp_path):
 
 
 @needs_ps
+def test_ps_command_line_takes_doubled_curly_quotes(tmp_path):
+    """The agent notes' form of a file name with a curly apostrophe, which PowerShell reads as a single quote."""
+    command = (
+        "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false); "
+        "[Console]::Out.WriteLine('Bayes’’ rule.pdf')"
+    )
+    proc = run_rc([PS, "-NoProfile", "-Command", command], home(tmp_path))
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.splitlines() == ["Bayes’ rule.pdf"]
+
+
+@needs_ps
 def test_ps1_never_replaces_another_skill(tmp_path):
     skills = one_foreign_skill(tmp_path)
     before = content(skills)

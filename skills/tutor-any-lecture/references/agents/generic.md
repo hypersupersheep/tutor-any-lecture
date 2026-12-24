@@ -8,7 +8,7 @@ For agents that read `~/.agents/skills`, the installer copies the three skills, 
 
 ## Running the command
 
-Pass each `tutor-any-lecture …` call as an argument list when your tool takes one. Otherwise run it as a shell command: put every path in single quotes, and write a single quote inside a path as `'\''`: `it's week 4.mp4` becomes `'it'\''s week 4.mp4'`. Then no file name can run as shell code. In PowerShell, write a single quote inside a single-quoted path as `''` instead. The installer, `acquire local`, `transcribe`, `keyframes`, and `acquire url` when it transcribes audio can run for many minutes: use the longest timeout your shell tool allows, or run them in the background.
+Pass each `tutor-any-lecture …` call as an argument list when your tool takes one. Otherwise run it as a shell command: put every path in single quotes, and write a single quote inside a path as `'\''`: `it's week 4.mp4` becomes `'it'\''s week 4.mp4'`. Then no file name can run as shell code. In PowerShell, write a single quote inside a single-quoted path or text as `''` instead, and double the curly ones too (‘ ’ ‚ ‛), which PowerShell also reads as single quotes: `Bayes’ rule.pdf` becomes `'Bayes’’ rule.pdf'`. In `--answer`, write “ ” there in place of straight double quotes, which older PowerShell versions drop. PowerShell runs a quoted command path only with `&` in front of it. The installer, `acquire local`, `transcribe`, `keyframes`, and `acquire url` when it transcribes audio can run for many minutes: use the longest timeout your shell tool allows, or run them in the background.
 
 ## No browser tools
 
@@ -31,6 +31,7 @@ The workflow, the writing contract and the guardrails are the same; only the dif
 
 - **Connect folders first.** Cowork cannot see the learner's files until they are connected: request the workspace folder (and the Obsidian vault, if the target is obsidian) with the folder-request tool, for example `mcp__cowork__request_cowork_directory`; skip folders already connected.
 - **Two path views.** Read, Write and Edit use the host's paths. The shell runs in a Linux virtual machine where connected folders appear under other paths (usually `/sessions/<session>/mnt/<folder>/`): run `ls` to find them before using them.
+- **Set the workspace, in every session.** The virtual machine's own home, where the command puts the workspace and its settings, is gone in the next session. So, once the command is installed and before any other step, run `tutor-any-lecture profile set workspace '<the connected folder, as the shell sees it>'`; units and the quiz log then stay in the learner's folder.
 - **Tool mapping.**
 
   | SKILL.md says | in Cowork |

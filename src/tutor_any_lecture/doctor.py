@@ -300,7 +300,8 @@ CHECKS: list[Check] = [
     Check("yt_dlp", True, check_yt_dlp,
           "Reinstall tutor-any-lecture so yt-dlp is installed."),
     Check("config_dir", True, check_config_dir,
-          "Make the tutor-any-lecture config folder writable, "
+          "In an agent's sandbox, ask the learner to allow this command outside the sandbox. "
+          "Otherwise make the tutor-any-lecture config folder writable, "
           "or point XDG_CONFIG_HOME (APPDATA on Windows) at a writable folder."),
     Check("js_runtime", False, check_js_runtime,
           "Optional: install deno 2.3+ or node 22+ if a YouTube extraction asks for a JavaScript runtime."),
