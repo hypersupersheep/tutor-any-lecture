@@ -288,10 +288,11 @@ def test_references_name_the_handout():
     assert "audio" not in members
 
     gate = read(REFERENCES / "gate.md")
-    codes = sections(gate)["Exit codes"]
+    commands = read(REFERENCES / "commands.md")
+    codes = sections(commands)["Exit codes"]
     assert missing(["`handout validate`", "`handout render`"], table_row(codes, "1")) == []
     assert "`handout render`" in table_row(codes, "3")
-    assert '{"path", "pages", "theme", "warnings"}' in line_starting(gate, "**Commands that write a file**")
+    assert '{"path", "pages", "theme", "warnings"}' in line_starting(commands, "**Commands that write a file**")
     assert "every page of a handout or review sheet" in sections(gate)["The visual check"]
 
     markdown = sections(read(REFERENCES / "output-targets" / "markdown.md"))

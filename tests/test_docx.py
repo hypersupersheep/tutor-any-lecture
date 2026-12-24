@@ -271,7 +271,7 @@ def test_documents_name_docx_transcripts(monkeypatch, capsys):
     adapter = _read("skills", "tutor-any-lecture", "references", "adapters", "import.md")
     assert "`.docx`" in adapter and "Teams" in adapter and "Zoom" in adapter
     assert "DOCX is not read" not in adapter and "and any other suffix" not in adapter
-    assert "kind of file it does not read" in _read("skills", "tutor-any-lecture", "references", "gate.md")
+    assert "kind of file it does not read" in _read("skills", "tutor-any-lecture", "references", "commands.md")
     readme = _read("README.md")
     assert "a Teams DOCX export" in readme and "a Zoom transcript TXT" in readme and "Zoom DOCX" not in readme
     readme_zh = _read("README.zh-CN.md")

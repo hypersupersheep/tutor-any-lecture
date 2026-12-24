@@ -19,7 +19,7 @@ Where on the page, or in which export, the timed text is found, and in which for
 ## Read-only steps
 
 Numbered steps the learner or agent can follow without changing anything on the platform: open, read, export what the platform offers. Then the command, and its outcome:
-- for `acquire …` and `transcribe`: one JSON object on stdout, `{"status": "ok", "health": {…}}` (exit 0), `{"status": "unhealthy", "health": {…}}` (exit 1), `{"status": "error", "message": …}` (exit 1), and the exit-3 cases (see [gate](../gate.md));
+- for `acquire …` and `transcribe`: one JSON object on stdout, `{"status": "ok", "health": {…}}` (exit 0), `{"status": "unhealthy", "health": {…}}` (exit 1), `{"status": "error", "message": …}` (exit 1), and the exit-3 cases (see [commands](../commands.md));
 - on exit 1 the agent reads `status`: for `unhealthy` it shows the health numbers and tells the learner before planning on that transcript; for `error` it shows `message`;
 - an existing `sources/transcript.json` is replaced only with `--force` (otherwise exit 3).
 

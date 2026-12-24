@@ -421,6 +421,18 @@ def test_documents_state_how_cjk_is_read():
     ) in writing
 
 
+def test_exit_codes_and_outputs_have_their_own_file():
+    commands = read(REFERENCES / "commands.md")
+    assert commands.startswith("# What the commands print, and their exit codes\n")
+    for title in ("Exit codes", "Acquisition JSON"):
+        assert f"\n## {title}\n" in commands and f"## {title}" not in read(REFERENCES / "gate.md"), title
+    (step5,) = [line for line in read(SKILL).splitlines() if line.startswith("5. Acquisition commands")]
+    assert step5.endswith("Details: [commands](references/commands.md).")
+    (line,) = [line for line in read(SKILL).splitlines() if line.startswith("- [gate](references/gate.md)")]
+    assert "[commands](references/commands.md)" in line
+    assert "(see [commands](../commands.md))" in read(REFERENCES / "adapters" / "TEMPLATE.md")
+
+
 # ---- photos of slides, and the vision probe in Step 0 ----
 
 PHOTOS_ADAPTER = REFERENCES / "adapters" / "photos.md"
@@ -523,8 +535,8 @@ def test_skill_names_the_render_commands():
     assert "the separate companion skill" not in extras
     generic = read(REFERENCES / "agents" / "generic.md")
     assert "tutor-any-lecture sheet render" in generic and "from CDNs" not in generic
-    gate = read(REFERENCES / "gate.md")
-    assert '{"path", "pages", "overflow"}' in gate and "without its fonts and KaTeX cached" in gate
+    commands = read(REFERENCES / "commands.md")
+    assert '{"path", "pages", "overflow"}' in commands and "without its fonts and KaTeX cached" in commands
     markdown = read(REFERENCES / "output-targets" / "markdown.md")
     for s in ("review-sheet.md", "review-sheet.pdf", "review-sheet-cloze.pdf"):
         assert f"| `{s}` |" in markdown, s
@@ -609,11 +621,12 @@ def test_documents_name_the_pictures_of_a_note():
     assert "shows none" in table_row(checks, "`coverage`")
     (prose,) = [line for line in gate.splitlines() if line.startswith("**Lecture prose.**")]
     assert "captions" in prose
-    codes = section(gate, "Exit codes")
+    commands = read(REFERENCES / "commands.md")
+    codes = section(commands, "Exit codes")
     assert "`slides figure`" in table_row(codes, "1")
     for s in ("`slides figure`", "`--box`", "`--name`"):
         assert s in table_row(codes, "2"), s
-    (writers,) = [line for line in gate.splitlines() if line.startswith("**Commands that write a file**")]
+    (writers,) = [line for line in commands.splitlines() if line.startswith("**Commands that write a file**")]
     assert "`slides figure`" in writers
     points = [line for line in section(gate, "The visual check").splitlines() if re.match(r"\d\. ", line)]
     assert len(points) == 8

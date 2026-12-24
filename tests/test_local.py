@@ -882,7 +882,7 @@ def test_documents_name_the_subtitle_rung():
     refs = root / "skills" / "tutor-any-lecture" / "references"
     adapter = (refs / "adapters" / "local.md").read_text(encoding="utf-8")
     assert '"acquisition": "embedded"' in adapter and "PGS" in adapter
-    assert '"embedded"' in (refs / "gate.md").read_text(encoding="utf-8")
+    assert '"embedded"' in (refs / "commands.md").read_text(encoding="utf-8")
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     entry = changelog.split("\n## ", 2)[1]   # the newest version's entry
     assert "subtitle track inside a video file" in entry

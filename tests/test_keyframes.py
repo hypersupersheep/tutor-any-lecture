@@ -822,7 +822,7 @@ def test_documents_name_keyframes():
     assert "tutor-any-lecture keyframes --video F --unit DIR" in local
     assert "slides text" in local
     assert "keyframes --video F --unit DIR" in read(SKILL_DIR / "SKILL.md")
-    assert "`keyframes`" in read(SKILL_DIR / "references" / "gate.md")
+    assert "`keyframes`" in read(SKILL_DIR / "references" / "commands.md")
     assert "sources/keyframes/" in read(SKILL_DIR / "references" / "output-targets" / "markdown.md")
     stale = [p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "skills").rglob("*.md"))
              if "keyframes-deferred" in read(p)]
@@ -845,7 +845,7 @@ def test_documents_say_what_keyframes_keeps():
         "Otherwise leave the text empty",
     ):
         assert phrase not in local
-    assert "`frames`, `candidates`, `held` and `filled`" in read(SKILL_DIR / "references" / "gate.md")
+    assert "`frames`, `candidates`, `held` and `filled`" in read(SKILL_DIR / "references" / "commands.md")
     assert "runs where `slides` would: see [local](references/adapters/local.md), step 3" in read(
         SKILL_DIR / "SKILL.md"
     )

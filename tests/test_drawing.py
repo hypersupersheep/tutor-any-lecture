@@ -867,9 +867,10 @@ def test_documents_describe_map_render():
     assert '"key"?' in text and "map-<view>.excalidraw" in text and "--force" in text
     assert "theorem or result" in text and "the kinds that occur" in text
     text = read("references", "gate.md")
-    assert "for `map mermaid` or `map render`" in text and "an `order` used twice" in text
+    assert "an `order` used twice" in text
     (row,) = [line for line in text.split("\n") if line.startswith("| `map` |")]
     assert "letter case" in row
+    assert "for `map mermaid` or `map render`" in read("references", "commands.md")
     assert "map-<view>.excalidraw" in read("references", "output-targets", "markdown.md")
     assert "tutor-any-lecture map render --unit DIR --obsidian" in read("references", "output-targets", "obsidian.md")
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -883,7 +884,7 @@ def test_documents_describe_the_png():
     expected = {
         "SKILL.md": ["--no-png", "Chromium-family browser"],
         "references/teaching.md": ["map-<view>.png", "SHA-256", "render-assets", "image export"],
-        "references/gate.md": ["rerun with `--no-png`", "each view's editable file then its PNG"],
+        "references/commands.md": ["rerun with `--no-png`", "each view's editable file then its PNG"],
         "references/output-targets/markdown.md": ["map-<view>.png"],
         "references/output-targets/obsidian.md": ["and its `.png` when one was written"],
         "references/agents/generic.md": ["tutor-any-lecture map render --unit DIR --no-png"],

@@ -632,9 +632,11 @@ def test_documents_send_pptx_decks_to_slides():
     for name in ("url.md", "import.md"):
         assert "--pptx F" in (adapters / name).read_text(encoding="utf-8"), name
     gate = (SKILL_DIR / "references" / "gate.md").read_text(encoding="utf-8")
+    commands = (SKILL_DIR / "references" / "commands.md").read_text(encoding="utf-8")
     for text in (
         (SKILL_DIR / "references" / "output-targets" / "markdown.md").read_text(encoding="utf-8"),
         gate,
+        commands,
         (adapters / "TEMPLATE.md").read_text(encoding="utf-8"),
     ):
         assert "`slides --pptx`" in text
@@ -665,8 +667,8 @@ def test_documents_say_what_a_deck_leaves_out():
     skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
     local = (references / "adapters" / "local.md").read_text(encoding="utf-8")
     moodle = (references / "adapters" / "moodle.md").read_text(encoding="utf-8")
-    gate = (references / "gate.md").read_text(encoding="utf-8")
-    for text in (skill, local, moodle, gate):
+    commands = (references / "commands.md").read_text(encoding="utf-8")
+    for text in (skill, local, moodle, commands):
         assert "`unread`" in text or '"unread"' in text
     assert "ask the learner for a PDF export" in skill
     for words in ("SmartArt", "is not counted", "Keep pages.json as the deck gave it"):

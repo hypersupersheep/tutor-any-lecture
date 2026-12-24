@@ -480,8 +480,8 @@ def test_documents_name_the_language_flag_and_the_chart():
     skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
     teaching = (SKILL_DIR / "references" / "teaching.md").read_text(encoding="utf-8")
     markdown = (SKILL_DIR / "references" / "output-targets" / "markdown.md").read_text(encoding="utf-8")
-    gate = (SKILL_DIR / "references" / "gate.md").read_text(encoding="utf-8")
+    commands = (SKILL_DIR / "references" / "commands.md").read_text(encoding="utf-8")
     assert "--lang" in skill and "--lang" in teaching
     assert "<course>.svg" in teaching and "<course>.svg" in markdown
-    (writes,) = [line for line in gate.splitlines() if line.startswith("**Commands that write a file**")]
+    (writes,) = [line for line in commands.splitlines() if line.startswith("**Commands that write a file**")]
     assert "`progress render`, the page and its chart, with `lang`" in writes
