@@ -108,14 +108,14 @@
   },
   "practice": [
     {
-      "id": "first-year",
+      "id": "interest-taken-out",
       "concept": "compound_interest",
       "kind": "transfer",
-      "prompt": "Two accounts pay the same yearly rate on the same deposit, one simple and one compound. Why do they hold the same amount after one year but not after two?",
-      "answer": "In the first year there is no past interest yet, so both pay the rate on the deposit; from the second year the compound account also pays it on the first year's interest (3:06–3:54).",
-      "rubric": "1: no past interest in year one, interest on interest from year two; 0.5: says compounding is faster without saying why the first year is equal.",
-      "citation": "(3:06–3:54)",
-      "difficulty": 1,
+      "prompt": "An account pays compound interest once a year, and its owner takes out and spends each year's interest as soon as it is paid. Over three years, does it pay more interest than a simple account with the same deposit and rate? Why?",
+      "answer": "No, the same: the balance falls back to the deposit every year, so the rate is paid on the deposit only, as under simple interest (2:33–2:54).",
+      "rubric": "1: no, with the reason that the balance stays the deposit; 0.5: no, without the reason; 0: yes, because compound interest pays more.",
+      "citation": "(2:33–2:54)",
+      "difficulty": 2,
       "variant": null
     },
     {

@@ -32,7 +32,7 @@
     "concept": "effective_rate",
     "front": "名义年利率 $r$、一年付息 $m$ 次，实际年利率是多少？",
     "back": "$(1+r/m)^m - 1$，即一年里余额增长的倍数减去 1。",
-    "citation": "(slide 3, 10:45–10:55)"
+    "citation": "(slide 3, 10:45–11:07)"
   },
   {
     "id": "c06",
@@ -46,6 +46,6 @@
     "concept": "growth_formula",
     "front": "复利账户为什么不能写成 $P(1+nr)$？",
     "back": "那是单利：每年只按本金计息，忘了利息还会生息。",
-    "citation": "(6:48–7:12)"
+    "citation": "(6:48–7:24)"
   }
 ]

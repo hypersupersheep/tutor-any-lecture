@@ -28,9 +28,9 @@ The note is written in the language of the `note_language` setting, by default t
 
 This is part of the note of the bundled synthetic sample, a fourteen-minute mini-lecture on compound interest with three slides, which `tutor-any-lecture selftest` runs through the gate. The whole note is [src/tutor_any_lecture/data/sample/explanation.md](src/tutor_any_lecture/data/sample/explanation.md). For a Chinese note of the same lecture, run `tutor-any-lecture selftest --keep DIR --sample zh`.
 
-> The lecturer starts from one idea that "sits under almost every price in finance" (0:40). A bank pays a yearly rate on a deposit, and slide 1 gives two ways to work out the payment, which differ only in what the rate is paid on (1:04, 2:54).
+> What does a bank pay its yearly rate on? There are two ways. Under **simple interest** it pays the rate on the deposit only, every year; the interest it has paid lies to one side and earns nothing. Under **compound interest** it pays the rate on the whole balance, and the balance includes the interest already earned (slide 1, 1:04–2:12).
 >
-> Under compound interest "last year's interest is now part of the balance, and this year it earns interest too": interest on interest (2:02–2:24). So the first year pays the same both ways, and from the second year compound interest also pays on last year's interest: "The rate is the same, the base is bigger" (3:06–3:54, 4:18).
+> Put 100 into each kind of account at 5%. After one year both hold 105, because there is no past interest yet. In the second year the simple account pays 5 again and holds 110. The compound account pays 5% of 105, which is 5.25, and holds 110.25. The extra 0.25 is interest on the first year's interest (slide 2, 3:06–3:54, 8:49–9:11).
 
 ## How it works
 

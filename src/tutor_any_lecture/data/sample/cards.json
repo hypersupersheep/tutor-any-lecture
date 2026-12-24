@@ -32,7 +32,7 @@
     "concept": "effective_rate",
     "front": "Effective annual rate of a quoted rate $r$ paid $m$ times a year?",
     "back": "$(1+r/m)^m - 1$",
-    "citation": "(slide 3, 10:45–10:55)"
+    "citation": "(slide 3, 10:45–11:07)"
   },
   {
     "id": "c06",
@@ -46,6 +46,6 @@
     "concept": "growth_formula",
     "front": "Why is $P(1+nr)$ wrong for an account that compounds?",
     "back": "It is simple interest: it pays $r$ on the deposit only and forgets that the interest earns interest.",
-    "citation": "(6:48–7:12)"
+    "citation": "(6:48–7:24)"
   }
 ]

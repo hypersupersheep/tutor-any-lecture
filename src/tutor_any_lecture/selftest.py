@@ -4,8 +4,9 @@
 items assign → cards export → map mermaid → handout validate → verify on it: ``en``
 (the default), the English note in ``data/sample/``, or ``zh``, a Chinese note of the
 same lecture in ``data/sample-zh/``, which shares the lecture, the slides and the
-handout's figure of ``data/sample/``. It needs no ASR, no network, no profile and no
-config dir, so it also runs from an installed wheel on a fresh machine.
+handout's figure of ``data/sample/``. Each note brings its own figure. It needs no ASR,
+no network, no profile and no config dir, so it also runs from an installed wheel on a
+fresh machine.
 """
 
 from __future__ import annotations
@@ -25,9 +26,13 @@ from .slides import extract_pdf
 from .unit import UnitPaths
 from .verify import run_verify
 
-# Sample files copied to the unit root, the inputs copied to <unit>/sources/, and the
+# Each sample's own files, copied to the same path in the unit: the note's figure is one of them,
+# because its labels are in the note's language. Then the inputs, copied to <unit>/sources/, and the
 # handout's figure, copied to the same path in the unit.
-ROOT_FILES = ("plan.json", "explanation.md", "items.json", "cards.json", "map.json", "handout.md")
+ROOT_FILES = (
+    "plan.json", "explanation.md", "items.json", "cards.json", "map.json", "handout.md",
+    "figures/thirty-years.svg",
+)
 SOURCE_FILES = ("lecture.vtt", "slides.pdf")
 FIGURE_FILES = ("figures/growth.svg",)
 SHARED_FILES = SOURCE_FILES + FIGURE_FILES
@@ -41,7 +46,7 @@ def _check_sample(sample: str) -> None:
 
 
 def _read_sample(sample: str = "en") -> dict[str, bytes]:
-    """Every file of one sample, its bytes by name: the root files from the sample's folder,
+    """Every file of one sample, its bytes by name: its own files from the sample's folder,
     the shared files from data/sample/. Raises ValueError for an unknown sample and
     FileNotFoundError when a file is missing."""
     _check_sample(sample)

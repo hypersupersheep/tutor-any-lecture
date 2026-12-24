@@ -13,7 +13,8 @@ from tutor_any_lecture.selftest import run_selftest
 
 SAMPLE_FILES = [
     "lecture.vtt", "slides.pdf", "plan.json", "explanation.md",
-    "items.json", "cards.json", "map.json", "handout.md", "figures/growth.svg",
+    "items.json", "cards.json", "map.json", "handout.md",
+    "figures/growth.svg", "figures/thirty-years.svg",
 ]
 GATE_ENTRIES = ["citations", "coverage", "items", "cards", "map"]
 
@@ -34,7 +35,7 @@ def test_sample_in_package():
     assert [n for n in SAMPLE_FILES if not data.joinpath("sample", n).is_file()] == []
     zh = data.joinpath("sample-zh")
     assert [n for n in ROOT_NAMES if not zh.joinpath(n).is_file()] == []
-    # the Chinese sample shares the lecture, the slides and the figure with data/sample/
+    # the Chinese sample shares the lecture, the slides and the handout's figure with data/sample/
     assert [n for n in (*SOURCE_NAMES, *FIGURE_NAMES) if zh.joinpath(n).is_file()] == []
 
 
@@ -47,7 +48,7 @@ def test_sample_gate_entries_pass(tmp_path):
     ]
     checks = json.loads((unit / "verify.json").read_text(encoding="utf-8"))["checks"]
     status = {c["name"]: c["status"] for c in checks}
-    assert [n for n in GATE_ENTRIES if status[n] != "PASS"] == ["coverage"]  # see OLD_SAMPLE_WARNINGS
+    assert [status[n] for n in GATE_ENTRIES] == ["PASS"] * 5
 
 
 def test_selftest_refuses_nonempty_dir(tmp_path):
@@ -60,16 +61,20 @@ def test_selftest_refuses_nonempty_dir(tmp_path):
 
 # ---- the sample models good work ----
 
-SAMPLE_TOPICS = ["Simple and compound interest", "Growth over n years", "Compounding frequency"]
+SAMPLE_TOPICS = ["Simple and compound interest", "Growth over n years", "Interest paid several times a year"]
+SAMPLE_CLOSING = ["About the course", "Pretest", "Not covered and errata"]
 # The bundled samples by note language, and each one's folder under data/.
 SAMPLES = {"en": "sample", "zh": "sample-zh"}
 SOURCE_NAMES = ("lecture.vtt", "slides.pdf")
 FIGURE_NAMES = ("figures/growth.svg",)
-ROOT_NAMES = ("plan.json", "explanation.md", "items.json", "cards.json", "map.json", "handout.md")
+ROOT_NAMES = (
+    "plan.json", "explanation.md", "items.json", "cards.json", "map.json", "handout.md",
+    "figures/thirty-years.svg",
+)
 
 
 def sample_text(sample: str, name: str) -> str:
-    """A root file of one sample; lecture.vtt and slides.pdf always come from data/sample/."""
+    """One of a sample's own files; lecture.vtt and slides.pdf always come from data/sample/."""
     folder = "sample" if name in SOURCE_NAMES else SAMPLES[sample]
     return resources.files("tutor_any_lecture").joinpath("data", folder, name).read_text(encoding="utf-8")
 
@@ -98,7 +103,7 @@ def test_sample_note_has_one_h2_per_topic(tmp_path):
     assert run_selftest(unit)["ok"] is True
     md = (unit / "explanation.md").read_text(encoding="utf-8")
     h2 = [line[3:].strip() for line in md.split("\n") if line.startswith("## ")]
-    assert h2 == ["Pretest", *SAMPLE_TOPICS, "Not covered and errata"]
+    assert h2 == [*SAMPLE_TOPICS, *SAMPLE_CLOSING]
     assert [s["title"] for s in sample_json("plan.json")["sections"]] == SAMPLE_TOPICS
 
 
@@ -130,13 +135,14 @@ def test_sample_lecture_is_fourteen_minutes():
 
 
 @pytest.mark.parametrize("sample", SAMPLES)
-def test_samples_sit_inside_the_window(built, sample):
+def test_samples_sit_mid_window(built, sample):
+    """High enough that nothing is missing, and far enough under the top that a small edit keeps the gate quiet."""
     measures = built(sample)[1]["measures"]
-    lo, hi = measures["length"]["window"]
-    assert lo <= measures["length"]["per_min"] <= hi
+    lo, hi = (w * measures["minutes"] for w in measures["length"]["window"])
+    assert lo + 0.3 * (hi - lo) <= measures["length"]["total"] <= hi - 10
 
 
-# ---- S3. the English note shows every element of the contract ----
+# ---- S3. both notes show the elements of the contract ----
 
 
 def h2_sections(md: str) -> dict[str, str]:
@@ -156,19 +162,6 @@ def next_nonblank(lines: list[str], i: int) -> str:
     return next(x for x in lines[i + 1:] if x.strip())
 
 
-def blockquotes(lines: list[str]) -> list[list[str]]:
-    """Maximal runs of '>' lines."""
-    out: list[list[str]] = []
-    run: list[str] = []
-    for line in lines + [""]:
-        if line.startswith(">"):
-            run.append(line)
-        elif run:
-            out.append(run)
-            run = []
-    return out
-
-
 QUOTE_RE = re.compile(r"\"([^\"\n]+)\"|“([^”\n]+)”")
 
 
@@ -176,52 +169,79 @@ def quotes_of(text: str) -> list[str]:
     return [a or b for a, b in QUOTE_RE.findall(text)]
 
 
-def assert_body_elements(prose: str, derivation: str, why: str, answer: str, example: str) -> None:
-    """The body elements that S3 and S9 share, in the note language's forms."""
-    lines = prose.split("\n")
-    for callout in ("> [!NOTE]", "> [!IMPORTANT]", "> [!WARNING]"):
-        assert callout in lines, callout
-    plain = [b for b in blockquotes(lines) if not b[0].startswith("> [!")]
-    assert len(plain) == 1
-    assert citations.parse(plain[0][-1]) != []
-    derivations = [i for i, line in enumerate(lines) if line.startswith("### " + derivation)]
-    assert len(derivations) == 1
-    end = next((i for i in range(derivations[0] + 1, len(lines)) if lines[i].startswith("#")), len(lines))
-    prompts = [i for i in range(derivations[0], end) if re.match(why, lines[i])]
+NOTE_FORMS = {
+    "en": {
+        "in_short": "**In short.** ", "how_to_read": "How to read this note: ", "why": r"\*Why .+\?\*",
+        "answer": "Answer", "mark": " (tutor).", "errata": "Transcript and slide errata",
+        "errata_head": "| Place | As given | Should be |",
+    },
+    "zh": {
+        "in_short": "**本讲概要。** ", "how_to_read": "阅读说明：", "why": r"\*为什么.+？\*",
+        "answer": "答案", "mark": "（助教）。", "errata": "转写稿和课件勘误",
+        "errata_head": "| 位置 | 原文 | 应为 |",
+    },
+}
+
+
+def goes_on_after_its_citation(line: str, mark: str) -> bool:
+    """The line cites the lecture, says something more and ends with the tutor's mark."""
+    cited = citations.parse(line)
+    if not cited or not line.endswith(mark):
+        return False
+    rest = line[line.rindex(cited[-1].raw) + len(cited[-1].raw):]
+    return re.search(r"\w", rest.removesuffix(mark)) is not None
+
+
+def assert_body_elements(sample: str) -> None:
+    """The elements that both notes show, in the forms of the note's language."""
+    md, forms = sample_text(sample, "explanation.md"), NOTE_FORMS[sample]
+    lines = notecheck.strip_marker_sections(md).split("\n")
+    in_short = [line for line in lines if line.startswith(forms["in_short"])]
+    assert len(in_short) == 1
+    assert citations.parse(in_short[0]) != [] and "$" not in in_short[0]
+    assert len([line for line in lines if line.startswith(forms["how_to_read"])]) == 1
+    h2 = [line[3:] for line in lines if line.startswith("## ")]
+    assert re.findall(r"^- \[([^\]]+)\]\(#[^)]+\)$", md, re.MULTILINE) == h2
+    assert [line for line in lines if line.startswith("###")] == []
+    assert sorted(line for line in lines if line.startswith("> [!")) == ["> [!IMPORTANT]", "> [!WARNING]"]
+    prompts = [i for i, line in enumerate(lines) if re.fullmatch(forms["why"], line)]
     assert len(prompts) == 1
-    assert next_nonblank(lines, prompts[0]) == f"<details><summary>{answer}</summary>"
-    assert [line for line in lines if line.startswith("### " + example)] != []
-    assert re.search(r"\$\$[^\n]*\\tag\{1\}[^\n]*\$\$", prose)
-    quotes = quotes_of(prose)
-    assert [q for q in quotes if re.search(r"\[[^\]]+\]", q)] != []
-    assert [q for q in quotes if "…" in q] != []
+    assert next_nonblank(lines, prompts[0]) == f"<details><summary>{forms['answer']}</summary>"
+    assert [md.count(rf"\tag{{{n}}}") for n in (1, 2, 3)] == [1, 1, 0]
+    pictures = [i for i, line in enumerate(lines) if "![" in line]
+    assert len(pictures) == 1
+    assert re.fullmatch(r"!\[[^\]]+\]\(figures/thirty-years\.svg\)", lines[pictures[0]])
+    caption = next_nonblank(lines, pictures[0])
+    assert re.fullmatch(r"\*[^*]+\*", caption) and caption.endswith(forms["mark"] + "*")
+    assert [line for line in lines if goes_on_after_its_citation(line, forms["mark"])] != []
+    quotes = quotes_of(md)
+    assert len(quotes) == 1
+    assert not textstats.CJK_RE.search(quotes[0])
 
 
 def errata_rows(md: str) -> list[list[str]]:
     """The data rows of the tal:errata table, as stripped cells."""
     body = "\n".join(notecheck.marker_sections(md)["errata"])
-    rows = [line.lstrip("> ").strip() for line in body.split("\n") if line.lstrip("> ").startswith("|")]
+    rows = [line.strip() for line in body.split("\n") if line.startswith("|")]
     return [[c.strip() for c in row.strip("|").split("|")] for row in rows[2:]]
 
 
-def test_english_sample_shows_every_contract_element():
-    md = sample_text("en", "explanation.md")
-    h2 = [line[3:].strip() for line in md.split("\n") if line.startswith("## ")]
-    assert h2 == ["Pretest", *SAMPLE_TOPICS, "Not covered and errata"]
-    assert_body_elements(
-        notecheck.strip_marker_sections(md), "Derivation:", r"^\*Why .+\?\*$", "Answer", "Worked example:"
-    )
+def assert_closing_sections(sample: str) -> None:
+    """One stretch left out, and the two slips in a folded table."""
+    md, forms = sample_text(sample, "explanation.md"), NOTE_FORMS[sample]
     bodies = notecheck.marker_sections(md)
     assert len(bodies["not-covered"]) == 1
-    assert re.search(r"^- \d+:\d\d–\d+:\d\d: ", bodies["not-covered"][0], re.MULTILINE)
+    assert re.search(r"^- \d+:\d\d–\d+:\d\d(: |：)", bodies["not-covered"][0], re.MULTILINE)
     assert len(bodies["errata"]) == 1
-    errata = bodies["errata"][0].split("\n")
-    for line in ("> [!CAUTION]", "> Transcript and slide errata", "> | Time | Heard | Should be |"):
-        assert line in errata, line
-    rows = errata_rows(md)
-    assert len(rows) >= 2
-    assert [r for r in rows if r[1] == "effect of annual rate"] != []
-    assert [r for r in rows if r[2].endswith("(lecturer's slip, corrected)")] != []
+    errata = bodies["errata"][0].strip().split("\n")
+    assert (errata[0], errata[-1]) == (f"<details><summary>{forms['errata']}</summary>", "</details>")
+    assert forms["errata_head"] in errata
+    assert [row[0] for row in errata_rows(md)] == ["8:12", "10:55"]
+
+
+def test_english_sample_shows_every_contract_element():
+    assert_body_elements("en")
+    assert_closing_sections("en")
 
 
 # ---- S4. pretest answers state the result and its idea ----
@@ -256,24 +276,39 @@ def test_growth_section_fades_its_worked_example(sample):
     for item in (faded, setup):
         assert (item["kind"], item["concept"]) == ("apply", "growth_formula")
     title = sample_json("plan.json", sample)["sections"][1]["title"]
-    checks = notecheck.marker_sections(h2_sections(sample_text(sample, "explanation.md"))[title])["check"]
+    md = sample_text(sample, "explanation.md")
+    checks = notecheck.marker_sections(h2_sections(md)[title])["check"]
     assert len(checks) == 1
-    assert 0 <= checks[0].find(faded["prompt"]) < checks[0].find(setup["prompt"])
+    assert checks[0].count(faded["prompt"]) == 1
+    assert setup["prompt"] not in md  # it is there for practice in chat
     assert len(faded["prompt"]) > len(setup["prompt"])
+
+
+CHECK_QUESTION_RE = re.compile(
+    r"^\d+\. (?P<prompt>.+)\n\s*<details><summary>.*</summary>(?P<answer>[^<]*)</details>", re.MULTILINE
+)
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_check_questions_are_their_items(sample):
+    practice = {it["id"]: it for it in sample_json("items.json", sample)["practice"]}
+    checks = "\n".join(notecheck.marker_sections(sample_text(sample, "explanation.md"))["check"])
+    printed = [(m["prompt"], m["answer"].strip()) for m in CHECK_QUESTION_RE.finditer(checks)]
+    assert printed == [(practice[i]["prompt"], practice[i]["answer"]) for i in ("interest-taken-out", "faded-growth")]
 
 
 # ---- S6. real paragraphs ----
 
-LAST_H2 = {"en": "Not covered and errata", "zh": "未讲到的内容和勘误"}
+AFTER_THE_TOPICS = {"en": "About the course", "zh": "课程与考试"}
 PARAGRAPH_UNITS = {"en": (40, 150), "zh": (60, 250)}
-NOT_A_PARAGRAPH_RE = re.compile(r"^(#|\*\(|>|<|\$\$|\||- |\d+\. )")
+NOT_A_PARAGRAPH_RE = re.compile(r"^(#|!\[|>|<|\$\$|\||- |\d+\. )")
 
 
 def paragraphs(md: str, sample: str) -> list[list[str]]:
-    """The prose paragraphs from the first topic H2 to the last H2, outside <details> blocks."""
+    """The prose paragraphs of the topics, outside <details> blocks; pictures and lines in italics are none."""
     lines = DETAILS_RE.sub("", notecheck.strip_marker_sections(md)).split("\n")
     first = lines.index("## " + sample_json("plan.json", sample)["sections"][0]["title"])
-    lines = lines[first:lines.index("## " + LAST_H2[sample])]
+    lines = lines[first:lines.index("## " + AFTER_THE_TOPICS[sample])]
     blocks: list[list[str]] = []
     block: list[str] = []
     for line in lines + [""]:
@@ -309,44 +344,59 @@ def test_sample_errata_rows_come_from_the_transcript(sample):
     assert [r for r in rows if r[1].strip().casefold() not in vtt] == []
 
 
-# The samples were written for the contract before this one: these are all their warnings until they are rewritten.
-OLD_SAMPLE_WARNINGS = {
-    "en": {
-        "coverage": ["the recording at 1:16–2:02, 8:49–9:35 is neither cited nor listed in the not-covered section"],
-        "structure": [
-            "quotes_per_paragraph: 2 quotes in paragraph 'Under compound interest \"last year's interest is now part o…', "
-            "at most 1 for standard",
-            "quotes_per_paragraph: 2 quotes in paragraph 'Many accounts pay monthly or even daily (9:35). With a quot…', "
-            "at most 1 for standard",
-            "uncited_paragraphs: NOTE box 'Equation (2) at a quoted 12%: twice a year gives $1.06^2 - …' has no (tutor)",
-        ],
-    },
-    "zh": {
-        "structure": [
-            "quotes_per_paragraph: 3 quotes in paragraph '单利 (simple interest) 每年只按本金计息，已经付出的利息“just sits there to on…', "
-            "at most 1 for standard",
-            "quotes_per_paragraph: 2 quotes in paragraph '第二页课件把本金记作 $P$，年利率记作 $r$ (4:39)。老师特意一年一年地推，因为“the reason fo…', "
-            "at most 1 for standard",
-            "quotes_per_paragraph: 2 quotes in paragraph '最后一个问题是银行多久付一次息，很多账户按月甚至按天付 (9:35)。银行报出的是名义年利率 (quoted rate…', "
-            "at most 1 for standard",
-            "uncited_paragraphs: NOTE box '用公式 (2) 算名义年利率 12% 的几种付息频率：一年两次是 $1.06^2-1=12.36\\%$，一年四次是 $…' "
-            "has no (tutor)",
-            "quote_ratio: quote characters / CJK characters = 0.69, at most 0.6 for standard",
-        ],
-    },
-}
+# ---- S7b. quotations stand where they were said ----
 
 
-def warnings_of(unit):
+def spoken(text: str) -> str:
+    """The words of ``text`` in one line, case and punctuation aside."""
+    return " " + " ".join(re.findall(r"[^\W_]+", text.casefold())) + " "
+
+
+def segments() -> list[tuple[float, float, str]]:
+    """(start, end, words) of each segment of the bundled transcript."""
+    vtt = sample_text("en", "lecture.vtt")
+    cues = list(CUE_RE.finditer(vtt))
+    ends = [m.start() for m in cues[1:]] + [len(vtt)]
+    return [(seconds(*m.groups()[:4]), seconds(*m.groups()[4:]), vtt[m.end():end]) for m, end in zip(cues, ends)]
+
+
+def said_at(cited: list[citations.Citation]) -> list[str]:
+    """What is said inside each time of one citation; a single time is the segment that begins there."""
+    out = []
+    for c in cited:
+        if c.kind == "time":
+            inside = [text for start, end, text in segments()
+                      if (start == c.start if c.end is None else c.start <= start and end <= c.end)]
+            out.append(spoken(" ".join(inside)))
+    return out
+
+
+@pytest.mark.parametrize("name", ["explanation.md", "handout.md"])
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_sample_quotes_stand_inside_their_citations(sample, name):
+    text = sample_text(sample, name)
+    quotes = list(QUOTE_RE.finditer(text))
+    assert quotes != []
+    for m in quotes:
+        after = citations.parse(text[m.end():])
+        first = [c for c in after if (c.raw, c.line) == (after[0].raw, after[0].line)]
+        words = spoken(m.group(1) or m.group(2))
+        assert [said for said in said_at(first) if words in said] != [], m.group()
+
+
+# ---- the gate has nothing to say about the samples ----
+
+
+def assert_no_warnings(unit: Path) -> None:
     result = json.loads((unit / "verify.json").read_text(encoding="utf-8"))
-    assert result["overall"] == "PASS"
-    return {c["name"]: c["details"] for c in result["checks"] if c["status"] != "PASS"}
+    assert [(c["name"], c["details"]) for c in result["checks"] if c["status"] != "PASS"] == []
+    assert (result["overall"], result["warnings"]) == ("PASS", 0)
 
 
-def test_sample_gate_has_only_the_known_warnings(tmp_path):
+def test_sample_gate_has_no_warnings(tmp_path):
     unit = tmp_path / "unit"
     assert run_selftest(unit)["ok"] is True
-    assert warnings_of(unit) == OLD_SAMPLE_WARNINGS["en"]
+    assert_no_warnings(unit)
 
 
 @pytest.mark.parametrize("sample", SAMPLES)
@@ -380,7 +430,7 @@ def test_chinese_sample_plan():
     }
     assert [c["id"] for c in plan["concepts"]] == [c["id"] for c in en["concepts"]]
     assert plan["tracked"] == en["tracked"]
-    assert [s["title"] for s in plan["sections"]] == ["单利和复利", "多年后的余额", "计息频率"]
+    assert [s["title"] for s in plan["sections"]] == ["单利和复利", "多年后的余额", "一年付几次息"]
     assert [c["name"] for c in plan["concepts"] if not textstats.CJK_RE.search(c["name"])] == []
 
 
@@ -391,31 +441,19 @@ def test_chinese_sample_shows_every_contract_element():
     md = sample_text("zh", "explanation.md")
     lines = md.split("\n")
     assert [line for line in lines if line.startswith("# ")] == ["# 复利"]
-    assert [line for line in lines if line.startswith("阅读说明：")] != []
     h2 = [line[3:].strip() for line in lines if line.startswith("## ")]
     titles = [s["title"] for s in sample_json("plan.json", "zh")["sections"]]
-    assert h2 == ["课前测", *titles, "未讲到的内容和勘误"]
+    assert h2 == [*titles, "课程与考试", "课前测", "未讲到的内容和勘误"]
     summaries = re.findall(r"<details><summary>([^<]*)</summary>", md)
-    assert summaries != [] and set(summaries) == {"答案"}
+    assert set(summaries) == {"答案", "转写稿和课件勘误"}
     assert md.count("<details") == len(summaries)
-    assert_body_elements(notecheck.strip_marker_sections(md), "推导：", r"^\*为什么.+？\*$", "答案", "例题：")
-    bodies = notecheck.marker_sections(md)
-    assert len(bodies["errata"]) == 1
-    errata = bodies["errata"][0].split("\n")
-    for line in ("> [!CAUTION]", "> 转写稿和课件勘误", "> | 时间 | 听到的 | 应为 |"):
-        assert line in errata, line
-    assert len(errata_rows(md)) >= 2
-    assert len(bodies["not-covered"]) == 1
-    assert re.search(r"^- \d+:\d\d–\d+:\d\d[:：]", bodies["not-covered"][0], re.MULTILINE)
-    # terms are bilingual: the Chinese term, then the lecturer's English at its first use in the body
+    assert_body_elements("zh")
+    assert_closing_sections("zh")
+    # terms are bilingual: the Chinese term, then the lecturer's English where the topics first explain it
     prose = notecheck.strip_marker_sections(md)
-    body_lines = prose.split("\n")[prose.split("\n").index("## " + titles[0]):]
-    body = "\n".join(line for line in body_lines if not line.startswith("#"))
-    assert body.index("复利") == body.index("复利 (compound interest)")
-    # quotes are the lecture's English words
-    quotes = quotes_of(prose)
-    assert len(quotes) >= 4
-    assert [q for q in quotes if textstats.CJK_RE.search(q)] == []
+    topics = prose[prose.index("## " + titles[0]):]
+    body = "\n".join(line for line in topics.split("\n") if not line.startswith("#"))
+    assert body.index("复利") == body.index("**复利** (compound interest)") + len("**")
 
 
 # ---- S10. items, cards and map in Chinese ----
@@ -441,7 +479,7 @@ def test_chinese_sample_is_written_in_chinese():
 def test_chinese_sample_passes_the_gate(tmp_path):
     unit = tmp_path / "课程 资料" / "zh"
     assert run_selftest(unit, sample="zh")["ok"] is True
-    assert warnings_of(unit) == OLD_SAMPLE_WARNINGS["zh"]
+    assert_no_warnings(unit)
 
 
 # ---- S12. selftest --sample ----
@@ -642,6 +680,15 @@ def test_selftest_leaves_the_handout_and_its_figure(monkeypatch, tmp_path, capsy
     assert figure.read_bytes() == data.joinpath("sample", "figures", "growth.svg").read_bytes()
 
 
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_selftest_leaves_the_notes_own_figure(built, sample):
+    """The figure's labels are in the note's language, so each unit gets the file of its own sample."""
+    data = resources.files("tutor_any_lecture").joinpath("data")
+    own = {s: data.joinpath(folder, "figures", "thirty-years.svg").read_bytes() for s, folder in SAMPLES.items()}
+    assert (built(sample)[0] / "figures" / "thirty-years.svg").read_bytes() == own[sample]
+    assert own["en"] != own["zh"]
+
+
 # ---- the doctor line ----
 
 
@@ -685,7 +732,7 @@ def test_selftest_doctor_line_keeps_the_failing_exit_code(monkeypatch, capsys):
 
 @pytest.mark.parametrize("sample", sorted(SAMPLES))
 def test_samples_need_no_picture(built, sample):
-    """The three sample slides hold text only, so neither note shows a picture and the gate asks for none."""
+    """The three sample slides hold text only, so the gate asks for none of them; each note's one picture is drawn."""
     checks = {c["name"]: c for c in built(sample)[1]["checks"]}
-    assert checks["coverage"]["details"] == OLD_SAMPLE_WARNINGS[sample].get("coverage", [])
+    assert checks["coverage"]["details"] == []
     assert [d for d in checks["structure"]["details"] if d.startswith("picture_")] == []

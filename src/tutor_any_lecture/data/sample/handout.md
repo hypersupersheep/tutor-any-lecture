@@ -97,5 +97,5 @@ A pays more, although it quotes less.
 :::
 > From monthly to daily adds only about $0.065$ points: the gains get smaller.
 
-!! exam Compare accounts by “their effective annual rates, not the quoted ones.” (12:48)
+!! key Compare accounts by “their effective annual rates, not the quoted ones.” (12:48)
 !! note Answer: [after 20 years](#add_nr) compound interest gives $265.33$, simple interest $200$.

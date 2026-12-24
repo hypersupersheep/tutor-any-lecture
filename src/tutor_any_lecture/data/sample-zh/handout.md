@@ -96,5 +96,5 @@ A：$1.01^{12}-1\approx12.68\%$。B：一年只付一次，就是 $12.5\%$。A �
 :::
 > 从按月到按日只多约 $0.065$ 个百分点：增幅越来越小。
 
-!! exam 比较账户，要看“their effective annual rates, not the quoted ones” (12:48)。
+!! key 比较账户，要看“their effective annual rates, not the quoted ones” (12:48)。
 !! note 答案：[存 20 年](#add_nr)，复利得 $265.33$，单利得 $200$。
