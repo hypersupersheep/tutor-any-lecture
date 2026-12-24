@@ -16,13 +16,13 @@ The handout is for reading and writing on: the whole lecture by topic, typeset. 
 
 1. The note passes the gate first.
 2. Take the content from explanation.md and map.json. Check every formula and number again against the slides, and write terms and symbols as the note does; in a handout that is in another language than the note, use the lecturer's own terms.
-3. Sort the content by topic and give each idea a page. Then write handout.md. At the end go through the headings and practice questions of explanation.md: the handout covers each heading and answers each question on its own, or you left it out on purpose.
-4. Run `handout validate` until nothing is left to correct, then `handout render`, then look at every page (the last section).
+3. Sort the content by topic and give each idea a page. Then write handout.md. At the end go through the headings and practice questions of explanation.md: the handout covers each heading and answers each question on its own, or you left it out on purpose. A statement that gets shorter keeps its conditions and doubts (*on average*, *for every ε*, *seems*): read each one beside the sentence of the note it comes from.
+4. Run `handout validate` until nothing is left to correct. Then come the [second reading](second-reading.md), which reads handout.md too, and its corrections; only then run `handout render` and look at every page (the last section). The map is drawn after the handout, whose layout may still change map.json.
 5. Deliver handout.pdf after the pretest, when the unit has one, because the handout shows the answers. When the note is corrected later, correct handout.md too and render it again. If the learner has the PDF already, ask first: `--force` replaces the one they may have written on, so they keep theirs under another name.
 
 ## The pages
 
-- An hour of lecture takes 3 to 5 idea pages, two hours 5 to 9; the map pages come on top. A handout holds at most 12 pages.
+- An hour of lecture takes 3 to 5 idea pages, two hours 5 to 9; a lecture of proofs or derivations takes up to 8 an hour, because a proof with its example fills one. The map pages come on top. A handout holds at most 12 pages.
 - One page holds one idea with its proof or evidence and its example. Its title says the idea in one line. A title that makes two statements holds two ideas: make two pages.
 - The pages follow the topics, not the order of the talk. What the lecturer said about one idea at two places stands on one page, and the source in its title names both, each range with its word `slides`: `(slides 22-26, slides 31-32, 49:07-54:58)`. When the sources of your pages run on without a gap, look again for a finding or a question that two parts of the talk share.
 - A page holds about 190 words outside formulas, side notes not counted; two Chinese characters count as one word. `handout validate` warns above 200, and prints the count of every page once no limit is passed.
@@ -73,12 +73,12 @@ A lecture in history, biology, law or literature uses the same blocks. The word 
 
 - Every example names the principle it uses: `::: example PRINCIPLE | TITLE`. PRINCIPLE is the name of a theorem or a claim, or a defined term. The solution shows where the principle is used.
 - The question holds every number that its answer needs, and says what to find. No answer stands without the step that gives it. A figure or a table beside the question shows what is given, never the result; `{right}` sets it there also when it is written below `---`.
-- Give the pen something to do: on a page with numbers or steps, one side note asks for something that is printed nowhere on it (`> Try it: …`). The last remark of the handout (`!! note Answer: …`) gives the answers, each with a link to its page.
+- Give the pen something to do: on a page with numbers or steps, one side note asks for something that is printed nowhere on it (`> Try it: …`). The last remark or remarks of the handout (`!! note Answer: …`) give the answers, each with a link to its page.
 - Every step of a derivation gives its reason above the relation sign: `\why{reason}{=}`. A reason is one to four words, or, in a `$$...$$` line, a short formula between dollar signs. A longer one, or one with a stacked fraction, goes into the sentence before.
 
 ## Side notes and corrections
 
-**Side notes** (`> `) are for understanding: what a statement means, why a condition is there, a check, a contrast, or the lecturer's own words with their time. They repeat nothing from the block, and each is understood with its block alone: a quotation comes with what it answers. A term, a position or an objection that the lecture explains goes into a block. What is yours and not the lecture's, such as a formula, a made-up number or your reading of a chart, says so. A note is at most 34 words long. A block takes at most three, many need none, and together they are never taller than the block. The rest of the column stays free for the learner's hand.
+**Side notes** (`> `) are for understanding: what a statement means, why a condition is there, a check, a contrast, or the lecturer's own words with their time. They repeat nothing from the block, and each is understood with its block alone: a quotation comes with what it answers. A term, a position or an objection that the lecture explains goes into a block. What is yours and not the lecture's, such as a formula, a made-up number or your reading of a chart, ends with `(tutor)`, in Chinese `（助教）`, as in the note. A note is at most 34 words long. A block takes at most three, many need none, and together they are never taller than the block. The rest of the column stays free for the learner's hand.
 
 **Corrections** are made in the open. The slips are those of the lecturer and the slides. The note lists them in its errata section, and puts one that changes a conclusion in a CAUTION box at its place: look in both. Words that the transcript only misheard are not slips. Correct here a slip that changes what the learner would write down, and leave out one that the lecturer put right at once. A slip that you find while you check the numbers goes into the note first, where [writing](writing.md), Not covered and errata, puts it; then run `verify` again.
 - Write `~~wrong~~{{right}}` in text, `\fix{wrong}{right}` in a formula, and a `>>` note that says where the slip stands, such as `>> 8:12 162.98 is a slip: 162.89`.
@@ -88,7 +88,7 @@ A lecture in history, biology, law or literature uses the same blocks. The word 
 
 ## Figures and numbers
 
-- A figure stays in only when the text needs it. It is a small SVG file in the unit's `figures/`. Its `<svg>` has a width and a height in mm and a viewBox. Draw plain shapes and text. Scripts, `<style>`, `<image>` and links out of the file are refused. `class="fm"` on a `<text>` or `<tspan>` sets a letter as a formula does, such as `σ`, and `class="fn"` a number or a sign, such as `≤`.
+- A figure stays in only when the text needs it. It is a small SVG file in the unit's `figures/`. Its `<svg>` has a width and a height in mm and a viewBox. Draw plain shapes and text. Scripts, `<style>`, `<image>` and links out of the file are refused. `class="fm"` on a `<text>` or `<tspan>` sets a letter as a formula does, such as `σ`, and `class="fn"` a number or a sign, such as `≤`. A fraction is written `1/2`: the English fonts have no `½`. A figure of the note is drawn again for the handout: the note wants plain colour values, the handout its variables and larger letters.
 - Use the page's colours, so that one file fits both themes and the dark key node of the map: `var(--ink)`, `var(--mute)` for labels and axes, and `var(--fig-a)`, `var(--fig-b)`, `var(--fig-c)` for the curves. Tell the curves apart by their stroke too, such as solid and dashed.
 - At the right of a block a figure leaves at least 70 mm for the text, so keep it under 90 mm wide.
 - Every computed number and every plotted point comes from code that ran. Printed code was run as printed.
@@ -167,7 +167,7 @@ Five cultures grown apart give 0, 1, 0, 3 and 107 survivors. Which idea do they 
 ---
 The mean is 22.2, the variance 2249: about a hundred times more. They fit the second idea.
 :::
-> All counts here are made up. In the fifth culture the change came early.
+> All counts here are made up. In the fifth culture the change came early (tutor).
 > Try it: which idea would 17, 28, 20, 26 and 20 survivors fit?
 
 !! note A common mistake: *the bacteria got used to it*. No cell changed; the others died.

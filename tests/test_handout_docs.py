@@ -87,7 +87,7 @@ def test_handout_contract_has_its_sections():
     assert text.splitlines()[0] == "# Writing contract for handout.md"
     assert list(sections(text)) == HEADINGS
     assert len(text.splitlines()) <= 200
-    assert set(CJK_RE.findall(text)) <= {"精排", "讲义"}
+    assert set(CJK_RE.findall(text)) <= {"精排", "讲义", "（助教）"}
 
 
 def test_handout_contract_says_when_and_how_much():
@@ -119,6 +119,20 @@ def test_handout_contract_after_the_first_trial():
         "Side notes and corrections": ["many need none", "put right at once"],
     }.items():
         assert missing(phrases, contract(title)) == [], title
+
+
+def test_handout_contract_after_the_rehearsals():
+    for title, phrases in {
+        "Order of work": ["keeps its conditions and doubts", "[second reading](second-reading.md), which reads handout.md",
+                          "only then run `handout render`", "The map is drawn after the handout"],
+        "The pages": ["a lecture of proofs or derivations takes up to 8 an hour"],
+        "Examples, derivations and answers": ["The last remark or remarks of the handout (`!! note Answer: …`) give"],
+        "Side notes and corrections": ["ends with `(tutor)`, in Chinese `（助教）`, as in the note"],
+        "Figures and numbers": ["A figure of the note is drawn again for the handout", "the English fonts have no `½`"],
+    }.items():
+        assert missing(phrases, contract(title)) == [], title
+    fonts = handout_checks._font_sets()
+    assert [name for name in ("latin", "fm", "fn") if ord("½") in fonts[name]] == []
 
 
 def test_handout_contract_covers_any_subject():

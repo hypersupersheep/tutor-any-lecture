@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+import pytest
+
 SKILL_DIR = Path(__file__).resolve().parent.parent / "skills" / "tutor-any-lecture"
 HEADING_RE = re.compile(r"^(#{1,6}) ")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
@@ -278,8 +280,10 @@ def test_quizzing_answers_what_a_tutor_has_to_decide():
         "The progress page",
     ]
     for s in (
-        '"fairly sure" and "very sure" are 3',
-        "gets the lower number",
+        'only guessing and "half guessing" are 1; "not very sure", "little sure" and "half sure" are 2; "fairly", '
+        '"quite" and "very sure" are 3; in another language go by the same three steps.',
+        "surer of one part of what the question asks than of another gets the lower number",
+        "a doubt that they say they overcame, or about something the question does not ask, changes nothing",
         "give the lower one and say what was missing",
         "Grade the answer the learner settles on",
         "the learner is right",
@@ -300,8 +304,28 @@ def test_quizzing_answers_what_a_tutor_has_to_decide():
         "Say a score that stayed or fell as plainly as a gain, idea by idea.",
         "Say when the next one falls, and offer practice.",
         "delete it from cards.json",
+        "Fetch the answers in one go once every reply is in.",
     ):
         assert s in quizzing, s
+    for heading, phrases in {
+        "## Pretest": (
+            "when the answers come without a word on it, leave the flag out and grade",
+            "scored below 1 or right by a guess (confidence 1)",
+            "the section that teaches what the answer missed when that is another one",
+            "Say again that a low score is normal only when one was low.",
+            "no gain can show because there is no room for one",
+            "a question at its end on the point they missed",
+            "What the learner has said about the new topic goes before that mean",
+        ),
+        "## Post quiz": (
+            "when it added none, there is nothing to rewrite or export",
+            "name the section of a right but unsure one as optional",
+            "Ask whether they want the review tomorrow. After a yes write its D variants",
+            "no answer means no",
+        ),
+        '## Reviews and "quiz me"': ("When d7 and d21 are both open, ask d7, and offer d21 only afterwards.",),
+    }.items():
+        assert [s for s in phrases if s not in section(quizzing, heading)] == [], heading
     assert 0 <= quizzing.find("items get --unit DIR --id ID") < quizzing.index("**Grade**")
     assert "palette" not in quizzing
 
@@ -322,12 +346,120 @@ def test_teaching_holds_the_data_files_only():
         "## Practice items": "Give a practice item another form than the variants of its concept where you can: where "
                              "they ask for a number, let it ask for a reason, a contrast or the step that fails. "
                              "Otherwise the later scores show a practised routine.",
-        "## Tracked concepts and variants": "are written when their review is wanted: the D variants at the end of the "
-                                            "post quiz, so that nobody waits for them the next day.",
+        "## Tracked concepts and variants": "are written when their review is wanted: the D variants after the "
+                                            "post quiz, once the learner has said that they want the review.",
         "## Cards": "in a post, d1, d7 or d21 attempt of the unit (of an item logged again, the line that counts: "
                     "[quizzing](quizzing.md), What the log does)",
     }.items():
         assert s in section(teaching, heading), heading
+
+
+def test_teaching_says_what_makes_a_question_fair():
+    teaching = read("references/teaching.md")
+    for heading, phrases in {
+        "## items.json": (
+            "among them the usual mistake and a right answer by another way",
+            "says whether equality counts, and uses no term that the note has not explained",
+            "not that something is wrong (`What is wrong with …`), nor how large the result is",
+            "no two tracked concepts use the same case",
+            "The calculation goes into the rubric",
+            "an item that is wholly yours has `(tutor)` as its citation",
+        ),
+        "## Tracked concepts and variants": (
+            "equally hard (as many steps, as much given)",
+            "Make the usual mistake on purpose in each variant before you write its answer",
+            "at least one that asks for a step of an argument",
+        ),
+        "## Cards": ("true by itself: with its condition, and with its letters explained",),
+        "## Overview map": (
+            "Neighbours on it need no edge: leave the gap rather than invent a verb.",
+            "the arrows into it, read aloud, say the lecture's thesis",
+        ),
+    }.items():
+        assert [s for s in phrases if s not in section(teaching, heading)] == [], heading
+
+
+# ---------------------------------------------------------------- the how-to-read text
+
+HOW_TO_READ_TITLE = {
+    "en": (" it follows <title of the lecture, lecturer, institution>.", " it follows Saving and Interest, A. Lecturer, B."),
+    "zh": ("这份笔记讲的是<讲座的题目、讲者、学校>。", "这份笔记讲的是《储蓄与利息》，某位讲者。"),
+}
+HOW_TO_READ_FORMS = {
+    "en": {
+        "slides and recording": {},
+        "recording alone": {"the number of the slide and the time in the recording": "the time in the recording"},
+        "slides alone": {"the number of the slide and the time in the recording": "the number of the slide",
+                         "is not from the lecture": "is not on the slides"},
+        "several slides on a page": {"the number of the slide and": "the number of the page and"},
+    },
+    "zh": {
+        "slides and recording": {},
+        "recording alone": {"slide 后面是课件页码，其余是录像时间": "录像时间"},
+        "slides alone": {"slide 后面是课件页码，其余是录像时间": "slide 后面是课件页码", "课上没有讲": "课件上没有"},
+        "several slides on a page": {"课件页码": "讲义的页码"},
+    },
+}
+
+
+@pytest.mark.parametrize("lang, form", [(lang, form) for lang, forms in HOW_TO_READ_FORMS.items() for form in forms])
+def test_the_how_to_read_text_is_left_out_of_the_length(lang, form):
+    from tutor_any_lecture.notecheck import measure_note
+
+    shape = section(read("references/writing.md"), "## The shape of the note")
+    start = {"en": "How to read this note: it follows", "zh": "阅读说明："}[lang]
+    (text,) = [line for line in shape.split("\n") if line.startswith(start)]
+    for old, new in HOW_TO_READ_FORMS[lang][form].items():
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    title, filled = HOW_TO_READ_TITLE[lang]
+    assert text.count(title) == 1
+
+    def length(head: str) -> int:
+        note = f"# A unit\n\n{head}- [Interest](#interest)\n\n## Interest\n\nTwo words (1:00).\n"
+        return measure_note(note, lang, "deep", 30.0, lang)["length"]["total"]
+
+    without = length("")
+    for shown in (text.replace(title, filled), text.replace(title, "")):
+        assert length(shown + "\n\n") == without, shown
+
+
+def test_writing_says_how_the_how_to_read_text_changes():
+    bullet = paragraph_starting(read("references/writing.md"), "- **In short**")
+    for s in ("goes when the source names neither title nor lecturer", "Without slides the brackets give the time",
+              "on slides alone the number of the slide", "`(tutor)` marks what is not on the slides (`课件上没有`)",
+              "on a handout with several slides on a page, the number is the page's"):
+        assert s in bullet, s
+
+
+def test_writing_holds_what_the_rehearsals_taught():
+    writing = read("references/writing.md")
+    for heading, phrases in {
+        "## Whom you write for": ("**Show it before you discuss it.**", "are named once, in How to read this note",
+                                  "what the lecturer calls important is never an aside",
+                                  "one NOTE names the claim most open to dispute"),
+        "## How a section explains": ("is taken up where it comes true", "A condition stays with its statement",
+                                      "at `quick` too", "set the others in italics"),
+        "## Your own words": ("a summary that joins what the lecture leaves apart", "One exception: ",
+                              "that this is general knowledge, with `(tutor)`"),
+        "## Pictures": ("names all that you added or left out, and what the lecture's own leaves blank",
+                        "No asterisk stands inside it"),
+        "## Derivations, formulas, code, exercises": ("a question that the lecturer sets for the next class is one",
+                                                      "the condition under which it holds"),
+        "## Questions in the note": ("take first one for each tracked concept, then one faded example, then the rest",
+                                     "the negation of a definition when a question turns it round"),
+        "## Not covered and errata": ("neither passes it on nor mends it in silence", "a slip often comes twice",
+                                      "`board 12:40`", "`Slide errata` on slides alone (`转写稿勘误`, `课件勘误`)",
+                                      "what the note leaves out inside a cited stretch"),
+        "## Slides alone": ("Cite the page in every paragraph", "Never say what was or was not said in class.",
+                            "As a guide, not a check: 60 to 170 words (100 to 300 CJK characters)"),
+        "## Length": ("leave out whole points, the least important first, and list them as not covered",
+                      "Never shorten by dropping a condition, a doubt, a definition or the step between two others.",
+                      "four to six topics an hour, one example to a topic, three questions at most"),
+        "## Order of work": ("the slips, the turns the lecturer announces", "At `quick` plan.json can take its place.",
+                             "5. Last, the second reading."),
+    }.items():
+        assert [s for s in phrases if s not in section(writing, heading)] == [], heading
 
 
 # ---------------------------------------------------------------- the gate
@@ -653,7 +785,8 @@ def test_documents_fetch_the_answer_after_the_question():
         assert 0 <= text.find("items get") < text.index(grading)
     assert step == (
         "3. **Fetch the answer** with `tutor-any-lecture items get --unit DIR --id ID`, now and not earlier: its "
-        "output holds the answer and the rubric, and the learner may be able to open it. Never fetch and log in one "
+        "output holds the answer and the rubric, and the learner may be able to open it. items.json and cards.json "
+        "stay closed until the quiz is over: `items next` prints all you need to ask. Never fetch and log in one "
         "command: the score comes after you have read the rubric.")
     (write,) = [line for line in section(skill, "## Write").split("\n") if line.startswith("2. ")]
     (order,) = [line for line in section(read("references/teaching.md"), "## Order of work").split("\n")
