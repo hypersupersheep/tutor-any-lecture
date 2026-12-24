@@ -77,6 +77,7 @@ class _Details:
     is_open: bool
     in_html: bool  # whether another element stands round it
     lead: str  # the marks of the quotes and items that its line begins with
+    inner: list[int]  # the lines of the <details> in it
 
     def __post_init__(self) -> None:
         quote = self.lead[: self.lead.rfind(">") + 1]
@@ -99,21 +100,24 @@ def _find_details(lines: list[str]) -> tuple[list[_Details], list[int]]:
         return i, position - starts[i]
 
     opened: list[re.Match] = []
-    spans: list[tuple[re.Match, re.Match]] = []
+    spans: list[tuple[re.Match, re.Match, list[int]]] = []  # both tags, and where those in it begin
     for tag in DETAILS_TAG_RE.finditer(shown):
         if not tag.group().startswith("</"):
             opened.append(tag)
         elif opened:
             begin = opened.pop()
+            inner: list[int] = []
             while spans and spans[-1][0].start() > begin.start():
-                spans.pop()
-            spans.append((begin, tag))
+                within, _, deeper = spans.pop()
+                inner += [within.start(), *deeper]
+            spans.append((begin, tag, inner))
     elements = _elements(shown) if spans else []
     found = [_Details(place(begin.start()), place(begin.end()), place(end.start()), place(end.end())[1],
                       _OPEN_RE.search(_ATTRIBUTE_VALUE_RE.sub("", begin.group())) is not None,
                       any(a < begin.start() and end.end() < b for a, b in elements),
-                      LEAD_RE.match(lines[place(begin.start())[0]]).group())
-             for begin, end in spans]
+                      LEAD_RE.match(lines[place(begin.start())[0]]).group(),
+                      [place(position)[0] for position in inner])
+             for begin, end, inner in spans]
     return found, [place(tag.start())[0] for tag in opened]
 
 
@@ -135,7 +139,8 @@ def _frame(lines: list[str], found: list[_Details]) -> list[str]:
 
 def _answer(lines: list[str], details: _Details) -> tuple[str, list[str], int] | None:
     """The words of the summary, the lines of the answer and the index of the first of them; None without a
-    summary on one line at the beginning, or when a line of the answer leaves the quote round it."""
+    summary on one line at the beginning, when a <details> begins in the summary, or when a line of the answer
+    leaves the quote round it."""
     (first, inside), (last, stop) = details.inside, details.end
     whole = [*lines[first:last], lines[last][:stop]]
     content = [whole[0][inside:]]
@@ -145,7 +150,7 @@ def _answer(lines: list[str], details: _Details) -> tuple[str, list[str], int] |
             return None
         content.append(_dedented(text, details.width))
     summary = _SUMMARY_RE.match(without_code(content)[1])
-    if summary is None:
+    if summary is None or DETAILS_TAG_RE.search(summary[1]):
         return None
     text = "\n".join(content)
     offset = first + text.count("\n", 0, summary.end())
@@ -213,7 +218,7 @@ class _Folder:
             i = details.begin[0]
             answer = _answer(lines, details)
             if answer is None or details.in_html or layout.lines[i].in_table and not details.begins_line:
-                self.unread.append(numbers[i])
+                self.unread += [numbers[at] for at in (i, *details.inner)]  # those in it stay with it
             else:
                 answers.append((details, answer))
 
@@ -282,8 +287,8 @@ def write_copy(unit: Path) -> dict:
         text, folder = _converted(md)
         for i in sorted(folder.unread):
             print(f"warning: explanation.md: line {i + 1}: this <details> stays as it is, which Obsidian does not fold: "
-                  "close it, begin it with <summary>…</summary> on one line, keep it out of tables and other HTML, and "
-                  "in a quote begin each of its lines with >",
+                  "close it, begin it with <summary>…</summary> on one line, keep it out of tables, of other HTML and "
+                  "of a <details> that stays, and in a quote begin each of its lines with >",
                   file=sys.stderr)
         return text, folder.folded
 

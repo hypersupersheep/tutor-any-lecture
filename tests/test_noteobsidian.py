@@ -244,6 +244,24 @@ def test_what_cannot_be_read_stays_and_is_named(tmp_path, capsys, unreadable):
     assert line.startswith(f"warning: explanation.md: line {number}: ")
 
 
+IN_IT = "<details><summary>B</summary>\n<details><summary>C</summary>x</details>\n</details>"
+
+
+@pytest.mark.parametrize("unreadable, numbers", [
+    (f"<div>\n<details><summary>A</summary>\n{IN_IT}\n</details>\n</div>", [4, 5, 6]),
+    (f"<details><summary>A\nor so</summary>\n{IN_IT}\n</details>", [3, 5, 6]),
+    ("| a |\n|---|\n| <details><summary>A</summary><details><summary>B</summary>x</details></details> |", [5, 5]),
+    ("<details><summary>A <details><summary>B</summary>x</details></summary></details>", [3, 3]),
+], ids=["other-html", "summary-over-two-lines", "table", "in-a-summary"])
+def test_those_inside_one_that_stays_are_named_too(tmp_path, capsys, unreadable, numbers):
+    write_note(tmp_path, f"# T\n\n{unreadable}\n")
+    assert main(["note", "obsidian", "--unit", str(tmp_path)]) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out)["folded"] == 0
+    assert (tmp_path / COPY_NAME).read_text(encoding="utf-8") == f"# T\n\n{unreadable}\n"
+    assert [int(re.match(r"warning: explanation\.md: line (\d+): ", line)[1]) for line in err.splitlines()] == numbers
+
+
 def test_the_line_of_an_answer_in_an_answer_is_the_notes_own(tmp_path, capsys):
     write_note(tmp_path, "1. Why?\n   <details>\n\n   <summary>A</summary>\n\n   So.\n   <details>x</details>\n   </details>\n")
     assert main(["note", "obsidian", "--unit", str(tmp_path)]) == 0
