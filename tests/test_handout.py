@@ -298,6 +298,51 @@ def test_problems_stand_in_line_order():
     assert [p.split(":")[0] for p in found] == ["line 1", "line 1", "line 2", "line 3", "line 4", "line 4"]
 
 
+@pytest.mark.parametrize("line, view, title", [
+    ("@map", "", None),
+    ("@map left", "left", None),
+    ("@map left | How *mutants* arise", "left", "How *mutants* arise"),
+    ("@map | The whole lecture", "", "The whole lecture"),
+    ("@map left |", "left", None),
+    ("@map |", "", None),
+    ("@map left | Where $|x|$ | $y$ grows", "left", "Where $|x|$ | $y$ grows"),
+    ("@map $|x|$ | One", "$|x|$", "One"),
+])
+def test_a_map_section_has_a_title(line, view, title):
+    doc, found = read(f"# T\n{line}\na\n")
+    (section,) = doc.maps
+    assert (found, section.view, section.line) == ([], view, 2)
+    assert (section.title and (section.title.line, section.title.raw)) == (title and (2, title))
+
+
+@pytest.mark.parametrize("line, detail", [
+    ("@map left | See [it](#no)", "no block is named #no"),
+    ("@map left | A ==part", "a highlight ==...== is not closed"),
+])
+def test_the_title_of_a_map_section_is_read_as_text(line, detail):
+    assert problems(f"# T\n{line}\na\n") == [f"line 2: {detail}"]
+
+
+def test_two_sections_of_one_view_are_one_too_many():
+    assert problems("# T\n@map v | One\na\n@map v | Two\na\n@map w | One\na\n") == [
+        "line 4: @map v stands twice; keep one"]
+    assert problems("# T\n@map | One\na\n@map\na\n") == ["line 4: @map stands twice; keep one"]
+
+
+def test_the_title_of_a_map_section_is_checked(tmp_path):
+    unit = tmp_path / "课程 资料"
+    shutil.copytree(fx("units", "ok"), unit)
+    text = ("# Sets (slides 1-3)\n@map | The rate λ “that no slide holds at all” (slide 9)\n"
+            "simple compound frequency\n. quoted ear\n## A page (slides 1-3)\n"
+            "::: definition All {#simple #compound #frequency #quoted #ear}\nText.\n:::\n")
+    UnitPaths(unit).handout.write_text(text, encoding="utf-8", newline="\n")
+    found = {(r.name, r.status): r.details for r in validate_unit(unit) if r.status != "PASS"}
+    assert found["characters", "WARN"] == [
+        "line 2: 'λ' (U+03BB) is in none of the handout's fonts; write it as a formula ($...$)"]
+    assert found["citations", "FAIL"][0] == "line 2: slide 9 > 3"
+    assert found["citations", "FAIL"][1].startswith("line 2: quote 'that no slide holds at all'")
+
+
 # ---- the text inside a line (M3) --------------------------------------------------------
 
 

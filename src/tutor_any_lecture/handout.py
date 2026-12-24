@@ -168,10 +168,11 @@ class MapFigure:
 
 @dataclass
 class MapSection:
-    """One ``@map`` section; ``view`` is "" when it names none."""
+    """One ``@map`` section; ``view`` is "" when it names none, ``title`` None when it has none of its own."""
 
     line: int
     view: str
+    title: Text | None = None
     grid: list[GridRow] = field(default_factory=list)
     details: dict[str, list[Text]] = field(default_factory=dict)       # node id -> its lines
     figures: dict[str, list[MapFigure]] = field(default_factory=dict)  # node id -> its figures
@@ -221,6 +222,8 @@ def text_fields(doc: Handout) -> Iterator[list[Text]]:
     """Every text field of the handout; the cells of a table row come together."""
     yield from ([text] for text in (doc.label, doc.title, doc.source) if text is not None)
     for section in doc.maps:
+        if section.title is not None:
+            yield [section.title]
         yield from ([text] for texts in section.details.values() for text in texts)
     for page in doc.pages:
         yield from page_fields(page)
@@ -504,9 +507,11 @@ class _Reader:
             elif self.page is None:
                 self._bad(n, "write @lang TAG, such as @lang en or @lang zh")
         elif self.block is None:
-            self.section = MapSection(n, value)
-            if any(section.view == value for section in self.doc.maps):
-                self._bad(n, f"{f'@map {value}'.strip()} stands twice; keep one")
+            bar = mask_formulas(value).find("|")
+            view, title = (value[:bar].strip(), value[bar + 1:].strip()) if bar >= 0 else (value, "")
+            self.section = MapSection(n, view, self._text(title, n) if title else None)
+            if any(section.view == view for section in self.doc.maps):
+                self._bad(n, f"{f'@map {view}'.strip()} stands twice; keep one")
             else:
                 self.doc.maps.append(self.section)
 

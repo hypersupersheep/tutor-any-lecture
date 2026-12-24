@@ -516,8 +516,9 @@ class _Writer:
                 kind = "eg"
             verbs.append(f'<div class="rel {kind}" data-i="{len(edges)}">{_escape(edge["verb"])}</div>')
             edges.append({"from": a, "to": b, "kind": kind})
-        return (f'<section class="page map" id="p{number}" data-page="{number}" data-line="{self.doc.title.line}">'
-                f"{self.head(self.doc.title, self.doc.source)}"
+        title = section.title or self.doc.title
+        return (f'<section class="page map" id="p{number}" data-page="{number}" data-line="{title.line}">'
+                f"{self.head(title, self.doc.source)}"
                 f'<div class="mapc" id="map{number}" data-line="{section.line}">'
                 f'<script type="application/json" class="map-data">{_json({"edges": edges})}</script>'
                 f'{drawn}{"".join(verbs)}</div>{self.foot(number)}</section>')

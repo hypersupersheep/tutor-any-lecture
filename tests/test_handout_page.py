@@ -355,6 +355,20 @@ def test_a_map_with_views_has_a_page_for_each():
     assert first.count('class="rel ') == second.count('class="rel ') == 1
 
 
+def test_a_map_page_prints_its_title():
+    m = {**MAP, "views": [{"id": "left", "nodes": ["a", "d"]}, {"id": "right", "nodes": ["b", "c"]}]}
+    text = "@label Lecture 1\n" + MAPPED.replace(
+        "@map\n. . . .\n. a . b\n. d . c\n", "@map right\nb c\n@map left | How *it* starts, $x$\na\nd\n")
+    first, second = pages_of(text, m).html.split("</section>")[:2]
+    assert '<section class="page map" id="p1" data-page="1" data-line="5">' in first
+    assert '<h1>How <em>it</em> starts, <span class="math">x</span></h1>' in first
+    assert '<section class="page map" id="p2" data-page="2" data-line="2">' in second
+    assert "<h1>Growth</h1>" in second
+    for page, number in ((first, 1), (second, 2)):  # the rest is that of the handout
+        assert '<span class="lec" data-line="1">Lecture 1</span><span class="src">slides 1–3</span>' in page
+        assert f'<div class="foot"><span>Lecture 1: Growth</span><span>{number}</span></div>' in page
+
+
 def test_learner_text_cannot_leave_its_place():
     names = re.findall(r"__[A-Z_]+__", (DATA / "page.html").read_text(encoding="utf-8"))
     assert len(names) == len(set(names)) >= 9
@@ -739,6 +753,14 @@ def test_a_map_that_is_too_wide(measured):
     found = measured(*with_map(" ".join(names), m))
     assert len([text for line, text in found.problems
                 if line == 3 and " mm too wide: its columns are as wide as n0 (" in text]) == 1
+
+
+def test_a_title_of_a_map_page_that_is_too_long(measured):
+    text, m = with_map("a", map_of({"a": "Set"}, []))
+    found = measured(text.replace("@map", f"@map | {words(80)}"), m)
+    [(line, detail)] = found.problems
+    assert line == 3 and detail.startswith("the page title takes ")
+    assert [page["title"] for page in found.pages] == [words(80), "A page"]
 
 
 def test_edges_that_cross(measured):
