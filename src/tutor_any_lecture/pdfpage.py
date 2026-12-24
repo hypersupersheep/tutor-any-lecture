@@ -1,9 +1,9 @@
 """The text of one PDF page, and the words on it that can be its number.
 
-An ordinary page is read with pdfplumber's own ``page.extract_text()``. What is printed twice, line
-by line or letter by letter, is read once, turned text in its own direction, and a handout that
-prints several slides on one page slide by slide. The numbers below were settled on real lecture
-files.
+An ordinary page is read with pdfplumber's own ``page.extract_text()``, told how wide a gap parts two
+words. What is printed twice, line by line or letter by letter, is read once, turned text in its own
+direction, and a handout that prints several slides on one page slide by slide. The numbers below
+were settled on real lecture files.
 
 A *letter* is an entry of ``page.chars`` whose text is not white space. Its *size* is the height of
 its line. A box *holds* a letter when the centre of the letter lies inside.
@@ -30,9 +30,21 @@ _DOWNWARD = {"line_dir": "rtl", "line_dir_rotated": "rtl", "char_dir": "ttb", "c
 
 # Handouts are printed on paper, whichever way up: A4, Letter, Legal, A3. No usual slide has such a size.
 _PAPERS = ((595, 842), (612, 792), (612, 1008), (842, 1191))
-# On a handout a gap between two words is this share of the letters' size: pdfplumber's own fixed
-# gap of 3 points runs the small words of a shrunken slide together.
-_HANDOUT_GAP = {"x_tolerance_ratio": 0.2}
+
+
+class _Gap(float):
+    """pdfplumber multiplies this by the letters' size: a share of the size, but never more than 3 points."""
+
+    def __mul__(self, size):
+        return min(3.0, float(self) * size)
+
+    __rmul__ = __mul__
+
+
+# Two words are parted by a gap of this share of the letters' size, or of 3 points where that is less.
+# pdfplumber's own gap of 3 points at every size runs small words together: a line of 8 points on a
+# slide typeset with LaTeX, a shrunken slide on a handout. The share alone does so with large ones.
+_WORD_GAP = {"x_tolerance_ratio": _Gap(0.2)}
 
 
 class PageText(NamedTuple):
@@ -45,7 +57,7 @@ class PageText(NamedTuple):
 
 
 def read_page(page) -> PageText:
-    """Read a pdfplumber page. The text of an ordinary one is ``page.extract_text()`` and nothing else.
+    """Read a pdfplumber page. The text of an ordinary one is ``page.extract_text(**_WORD_GAP)`` and nothing else.
 
     Its number is looked for among all its words, on a page of several slides among those outside
     the slides only: the number of one slide on it is not the page's.
@@ -56,17 +68,19 @@ def read_page(page) -> PageText:
     if _is_paper(page):
         handout = _split_by_frames(page, chars, letters) or _split_by_cells(page, chars, letters)
     if handout is not None:
-        slides = [_read_part(page, slide, **_HANDOUT_GAP) for slide in handout.slides]
-        outside = _read_part(page, handout.outside, **_HANDOUT_GAP)
-        words = _only(page, handout.outside).extract_words(**_HANDOUT_GAP)
+        slides = [_read_part(page, slide) for slide in handout.slides]
+        outside = _read_part(page, handout.outside)
+        words = _only(page, handout.outside).extract_words(**_WORD_GAP)
         return PageText("\n\n".join(part for part in [*slides, outside] if part), outside, len(slides),
                         number_words(words, page.bbox))
     if len(chars) == len(page.chars) and not any(map(_turn, letters)):
-        text = page.extract_text() or ""
+        text = page.extract_text(**_WORD_GAP) or ""
     else:
         text = _read_part(page, chars)
     # A footer struck twice reads "77" for 7: its second printing is left out here as in the text.
     printed_once = page if len(chars) == len(page.chars) else _only(page, chars)
+    # Its words are parted by pdfplumber's own gap: with the smaller one of the text a footer
+    # "3 / 14" in 6 points falls into three words, and none of them is the number of the page.
     return PageText(text, text, 1, number_words(printed_once.extract_words(), page.bbox))
 
 
@@ -416,15 +430,15 @@ def _extract(page, chars: list[dict], **options) -> str:
     return _only(page, chars).extract_text(**options) or ""
 
 
-def _read_part(page, chars: list[dict], **upright_options) -> str:
+def _read_part(page, chars: list[dict]) -> str:
     """The text of ``chars``: the upright lines, then the turned ones, those that read upwards first.
 
-    ``upright_options`` are pdfplumber's, for the upright lines. A page number such as "3/12" stays the last line.
+    A page number such as "3/12" stays the last line.
     """
     by_turn: dict[int, list[dict]] = {0: [], 1: [], -1: []}
     for char in chars:
         by_turn[_turn(char)].append(char)
-    upright = _extract(page, by_turn[0], **upright_options)
+    upright = _extract(page, by_turn[0], **_WORD_GAP)
     turned = [_extract(page, by_turn[1], **_UPWARD), _extract(page, by_turn[-1], **_DOWNWARD)]
     above, _, last = upright.rpartition("\n")
     blocks = [above, *turned, last] if FOOTER_RE.match(last) else [upright, *turned]

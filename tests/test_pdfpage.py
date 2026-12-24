@@ -41,7 +41,13 @@ def text(name):
 
 
 def today(pdf):
-    # what pdfplumber gives for each page as a whole
+    # what pdfplumber gives for each page as a whole, with the gap between two words that read_page uses
+    with pdfplumber.open(pdf) as doc:
+        return [page.extract_text(**pdfpage._WORD_GAP) for page in doc.pages]
+
+
+def plain(pdf):
+    # what pdfplumber gives for each page with its own fixed gap of 3 points
     with pdfplumber.open(pdf) as doc:
         return [page.extract_text() for page in doc.pages]
 
@@ -140,9 +146,35 @@ def test_the_shift_of_a_turned_line_may_drift(tmp_path):
 
 
 # How far Helvetica moves on after a letter, in thousandths of the size.
-ADVANCE = {"1": 556, "2": 556, "3": 556, "O": 778, "p": 556,
+ADVANCE = {**dict.fromkeys("0123456789", 556), "O": 778, "p": 556,
            "F": 611, "I": 278, "G": 778, "U": 722, "R": 722, "E": 667, " ": 278,
-           "o": 556, "n": 556, "e": 556, "a": 556, "b": 556, "c": 500, "u": 556, "l": 222}
+           "o": 556, "n": 556, "e": 556, "a": 556, "b": 556, "c": 500, "u": 556, "l": 222,
+           "S": 667, "r": 333, "i": 222, "t": 278, "x": 500, "f": 278, "h": 556, "s": 500, "d": 556, "/": 278}
+
+
+def set_apart(x, y, words, size, gap):
+    # local helper: ``words`` in one line, ``gap`` points between two of them and no space character
+    placed = []
+    for word in words:
+        placed.append(put(round(x, 3), y, word, size))
+        x += sum(ADVANCE[char] for char in word) * size / 1000 + gap
+    return "\n".join(placed)
+
+
+@pytest.mark.parametrize("size, gap, fixed_gap, expected", [
+    (8, 2.4, "Scripttextoftheslide", "Script text of the slide"),
+    (40, 4, "Script text of the slide", "Script text of the slide"),
+    (8, 1.2, "Scripttextoftheslide", "Scripttextoftheslide"),
+], ids=["small", "large", "one-word"])
+@pytest.mark.parametrize("turned", [False, True])
+def test_words_keep_their_blanks_at_every_size(tmp_path, size, gap, fixed_gap, expected, turned):
+    stream = set_apart(20, 200, ["Script", "text", "of", "the", "slide"], size, gap)
+    if turned:
+        stream += "\n" + put(620, 60, "per year", turn=90)
+    pdf = make_pdf_from_streams(tmp_path, [stream])
+    assert fixed_gap in plain(pdf)[0]
+    [page] = extract_pdf(pdf, tmp_path / "unit")
+    assert page.text.split("\n") == [expected, *(["per year"] if turned else [])]
 
 
 def struck(x, y, line, turn=0, again=((-0.6, 0.5),)):
@@ -393,7 +425,7 @@ def test_a_page_need_not_start_at_0(tmp_path):
 def test_small_words_keep_their_spaces(tmp_path):
     stream = "\n".join([grid(3, A4), put(30, 680, "small", 6), put(46, 680, "words", 6)])
     pdf = make_pdf_from_streams(tmp_path, [stream], size=A4)
-    assert "smallwords" in today(pdf)[0]
+    assert "smallwords" in plain(pdf)[0]
     [page] = extract_pdf(pdf, tmp_path / "unit")
     assert "small words" in page.text.split("\n")
 
@@ -446,6 +478,17 @@ def test_the_number_at_the_end_of_a_footer(tmp_path):
     assert texts_of(pages) == today(pdf)
     stored = json.loads(UnitPaths(unit).pages.read_text(encoding="utf-8"))
     assert [entry["label"] for entry in stored] == ["1", "2", "3", "4"]
+
+
+def test_a_small_footer_keeps_its_number(tmp_path):
+    # With the gap of the text the footer would be three words: "1", "/" and "14".
+    pdf = make_pdf_from_streams(tmp_path, [
+        "\n".join([slide(50, 300, "one"), put(500, 12, "Autumn", 6), set_apart(540, 12, [str(n), "/", "14"], 6, 2)])
+        for n in range(1, 11)
+    ])
+    pages = extract_pdf(pdf, tmp_path / "unit")
+    assert pages[0].text.endswith("\nAutumn 1 / 14")
+    assert labels_of(pages) == [str(n) for n in range(1, 11)]
 
 
 def test_a_bare_number_at_the_top_right(tmp_path):
