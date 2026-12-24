@@ -397,6 +397,41 @@ def test_skill_points_to_the_new_rules():
     assert not CJK_RE.search(body)
 
 
+def test_skill_md_points_to_quizzing():
+    body = skill_body()
+    references = section(body, "## References")
+    assert ("- [quizzing](references/quizzing.md): asking, grading, logging; the pretest, the post quiz, the reviews, "
+            "the progress page.") in references.split("\n")
+    introduction = body.split("\n## ", 1)[0].strip()
+    assert introduction.endswith(
+        "Read a reference whole before the step that names it; when your tool cuts it off, read on from there.")
+    (cli_path,) = [line for line in section(body, "## Step 0: Check the tool").split("\n")
+                   if line.startswith("- If the command is not found")]
+    assert cli_path.endswith("A session that only quizzes needs this path and nothing else of Step 0.")
+    for heading, phase in (("## Pretest, then deliver", "pre"), ("## Post quiz", "post")):
+        part = section(body, heading)
+        assert "[quizzing](references/quizzing.md) says" in part
+        assert (f"`tutor-any-lecture progress log --unit DIR --item ID --phase {phase} --score S --confidence K "
+                "--answer TEXT`") in part
+
+
+def test_skill_says_what_the_delivery_and_the_end_of_a_quiz_hold():
+    body = skill_body()
+    delivery = section(body, "## Pretest, then deliver")
+    (drawing,) = [line for line in delivery.split("\n") if line.startswith("Map drawing: ")]
+    assert drawing.startswith('Map drawing: with "map" in plan.outputs and no drawing there yet, run ')
+    (deliver,) = [line for line in delivery.split("\n") if line.startswith("Only then deliver the files")]
+    message = ("The delivery message holds the gate's `report` line and one plain sentence for each WARN left; "
+               "`verify.json` holds the line and what each WARN found.")
+    assert 0 <= deliver.find(message) < deliver.index('With "quiz" listed')
+    post = section(body, "## Post quiz")
+    for s in ("cards add-misses", "the score beside the pretest's", "1, 7 and 21 days from today"):
+        assert s in post, s
+    reviews = section(body, "## Quiz me and reviews")
+    assert "`tutor-any-lecture items next --unit DIR --phase practice`" in reviews
+    assert [rel for rel, text in skill_documents().items() if "fetches one by id" in text] == []
+
+
 # ---------------------------------------------------------------- suspects and the speech prompt
 
 
@@ -465,6 +500,40 @@ def test_every_pointer_names_a_heading():
         if not names_a_heading(words, (SKILL_DIR / rel).parent.joinpath(target).read_text(encoding="utf-8"))
     ] == []
     assert not names_a_heading("Derivations, examples and teaching order", read("references/writing.md"))
+
+
+ROOT = SKILL_DIR.parent.parent
+LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
+MOVED_RE = re.compile(r"pretest|post quiz|quizz|grad(?:e|ing)|review|confidence|interleav|ask(?:ing)? one item", re.IGNORECASE)
+
+
+def clauses_naming_teaching(text: str) -> list[str]:
+    """Each stretch of ``text`` around ``teaching.md``, up to the nearest bracket, stop, semicolon or cell border."""
+    masked = re.sub(r"\[([^\]\n]*)\]\(([^)\s]*)\)", r"<\1 \2>", text)
+    return re.findall(r"(?:(?!\. )[^\n;()|])*teaching\.md(?:(?!\. )[^\n;()|])*", masked)
+
+
+def test_no_document_points_to_a_section_that_moved():
+    paths = [*sorted((ROOT / "skills").rglob("*.md")), ROOT / "README.md", ROOT / "README.zh-CN.md"]
+    texts = {path: path.read_text(encoding="utf-8") for path in paths}
+    clauses = [(path.relative_to(ROOT).as_posix(), clause)
+               for path, text in texts.items() for clause in clauses_naming_teaching(text)]
+    assert len(clauses) >= 10
+    assert [(rel, clause) for rel, clause in clauses if MOVED_RE.search(clause)] == []
+    # The search finds the pointers that stood in these documents before the sections moved.
+    for old in ("mean (see [teaching](teaching.md), Pretest) |",
+                "Grading, confidence, variants and interleaving: [teaching](references/teaching.md)."):
+        (clause,) = clauses_naming_teaching(old)
+        assert MOVED_RE.search(clause), old
+    broken = [
+        (path.relative_to(ROOT).as_posix(), target)
+        for path, text in texts.items()
+        for line, out in zip(text.split("\n"), _outside_fences(text.split("\n"))) if out
+        for target in LINK_RE.findall(re.sub(r"`[^`]*`", "", line))
+        if not re.match(r"[A-Za-z][A-Za-z0-9+.-]*:|#", target)
+        and not (path.parent / target.split("#", 1)[0]).exists()
+    ]
+    assert broken == []
 
 
 OLD_CONTRACT = ("0.67", "0.22", "0.15–0.6", "10–40%", "anchor line", "Heard", "quotes.md", "quoting the lecturer")

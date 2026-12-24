@@ -5,7 +5,7 @@ description: Use when the user wants to learn from a lecture, recorded class, ta
 
 # Tutor Any Lecture
 
-Turn one lecture (a recording, a link, a transcript or a slide deck) into a cited explanation note, a pretest, a quiz bank, Anki cards and an overview map, checked by a gate before delivery; then quiz the learner after reading and at spaced reviews. The `tutor-any-lecture` command does the deterministic work: acquisition, transcription, checks and rendering. You write prose and JSON, grade answers and call the command.
+Turn one lecture (a recording, a link, a transcript or a slide deck) into a cited explanation note, a pretest, a quiz bank, Anki cards and an overview map, checked by a gate before delivery; then quiz the learner after reading and at spaced reviews. The `tutor-any-lecture` command does the deterministic work: acquisition, transcription, checks and rendering. You write prose and JSON, grade answers and call the command. Read a reference whole before the step that names it; when your tool cuts it off, read on from there.
 
 ## Running commands
 
@@ -17,7 +17,7 @@ Turn one lecture (a recording, a link, a transcript or a slide deck) into a cite
 
 - Look at `assets/vision-probe.png` in the skill folder and read its one word. Then run `tutor-any-lecture doctor --json --skill '<skill folder>' --vision-word WORD`, where `<skill folder>` is the folder that holds this SKILL.md and WORD is that word, or `none` when you cannot view images; the `vision` check says whether you can read images. Ready (`"ready": true`, exit 0): continue. Not ready (exit 3): show the `fix` lines of the failing checks and offer to apply them. A fix that starts with "Optional:" never blocks readiness.
 - If the `skill_version` check is not ok, or doctor exits 2 because it does not know `--skill` or `--vision-word`, offer to reinstall the command with the installer below.
-- If the command is not found, read the CLI's absolute path from `${XDG_CONFIG_HOME:-$HOME/.config}/tutor-any-lecture/cli-path` (macOS, Linux) or `%APPDATA%\tutor-any-lecture\cli-path` (Windows), and use that path in place of `tutor-any-lecture` for every call in this session.
+- If the command is not found, read the CLI's absolute path from `${XDG_CONFIG_HOME:-$HOME/.config}/tutor-any-lecture/cli-path` (macOS, Linux) or `%APPDATA%\tutor-any-lecture\cli-path` (Windows), and use that path in place of `tutor-any-lecture` for every call in this session. A session that only quizzes needs this path and nothing else of Step 0.
 - If neither works, offer to install the command with the installer in this skill's folder. The skill is already installed, so pass `--cli-only` (`-CliOnly` on Windows). Run it only after the user agrees:
   - macOS, Linux: `scripts/install.sh`, as `bash '<skill folder>/scripts/install.sh' --yes --cli-only`;
   - Windows (Windows PowerShell 5.1 or PowerShell 7, also from Git Bash): `scripts/install.ps1`, as `powershell -NoProfile -ExecutionPolicy Bypass -File "<skill folder>\scripts\install.ps1" -Yes -CliOnly`. `bash install.sh` is not for Windows.
@@ -80,27 +80,24 @@ Run `tutor-any-lecture cite link --unit DIR` first, then `tutor-any-lecture card
 
 ## Pretest, then deliver
 
-After the gate passes, when "quiz" and "pretest" are in plan.outputs, run the pretest in chat before the learner sees the note: the `items` of `tutor-any-lecture items next --unit DIR --phase pre`, one at a time. Ask how sure the learner is before you say whether the answer was right; then fetch the answer and rubric (`items get --unit DIR --id ID`) and grade; then log both with `tutor-any-lecture progress log --unit DIR --item ID --phase pre --score S --confidence K`. Say that a low pretest score is normal. After the last item, tell the learner which sections to read closely ([quizzing](references/quizzing.md), Pretest).
+After the gate passes, when "quiz" and "pretest" are in plan.outputs, run the pretest in chat before the learner sees the note, as [quizzing](references/quizzing.md) says: ask the `items` of `tutor-any-lecture items next --unit DIR --phase pre` one at a time, then how sure they are, then fetch the answer and rubric with `tutor-any-lecture items get --unit DIR --id ID`, then grade, then log with `tutor-any-lecture progress log --unit DIR --item ID --phase pre --score S --confidence K --answer TEXT`. Say that a low pretest score is normal. After the last item, tell the learner which sections to read closely.
 
-Map drawing: with "map" in plan.outputs, after the gate run `tutor-any-lecture map render --unit DIR` (add `--obsidian` when output_target is obsidian); per view it writes an editable Excalidraw file and a PNG, and keeps existing ones unless you add `--force`, which you never do once the learner may have edited one. The PNG needs a Chromium-family browser and, the first time, the network. Exit 3 names what is missing: tell the learner, and rerun with `--no-png` for the editable file alone.
-Only then deliver the files: explanation.md, cards.tsv, the map files (`overview-<view>.mmd` for each view, or `overview.mmd`, and the drawings of map render) and, when plan.outputs lists them or the learner asked, the handout and the review sheet (make them first: Optional extras); where they go per `output_target` is in [markdown](references/output-targets/markdown.md) and [obsidian](references/output-targets/obsidian.md). With "quiz" listed, ask the learner to read the note and to tell you when they have.
+Map drawing: with "map" in plan.outputs and no drawing there yet, run `tutor-any-lecture map render --unit DIR` (add `--obsidian` when output_target is obsidian); per view it writes an editable Excalidraw file and a PNG, and keeps existing ones unless you add `--force`, which you never do once the learner may have edited one. The PNG needs a Chromium-family browser and, the first time, the network. Exit 3 names what is missing: tell the learner, and rerun with `--no-png` for the editable file alone.
+Only then deliver the files: explanation.md, cards.tsv, the map files (`overview-<view>.mmd` for each view, or `overview.mmd`, and the drawings of map render) and, when plan.outputs lists them or the learner asked, the handout and the review sheet (make them first: Optional extras); where they go per `output_target` is in [markdown](references/output-targets/markdown.md) and [obsidian](references/output-targets/obsidian.md). The delivery message holds the gate's `report` line and one plain sentence for each WARN left; `verify.json` holds the line and what each WARN found. With "quiz" listed, ask the learner to read the note and to tell you when they have.
 
 ## Post quiz
 
-When the learner says they have read the note (only with "quiz" in plan.outputs):
-1. run `tutor-any-lecture items next --unit DIR --phase post` and ask its `items` one at a time, with the note closed: confidence first, then fetch the answer and rubric with `items get`, then grade, then log each with `tutor-any-lecture progress log --unit DIR --item ID --phase post --score S --confidence K`;
-2. run `tutor-any-lecture cards add-misses --unit DIR` (when "cards" is in plan.outputs).
-
-Reviews are counted from the day the post quiz is complete, that is, when every item it printed has an attempt. Until then nothing else is due. For an answer given on another day, pass that day to `progress log` as `--date YYYY-MM-DD`; `progress due --date YYYY-MM-DD` shows what is due on a given day.
+When the learner says they have read the note (only with "quiz" in plan.outputs), quiz them as [quizzing](references/quizzing.md) says:
+1. run `tutor-any-lecture items next --unit DIR --phase post` and ask its `items` one at a time, with the note closed: confidence first, then the answer and rubric with `items get`, then the grade; log each with `tutor-any-lecture progress log --unit DIR --item ID --phase post --score S --confidence K --answer TEXT` (`--date YYYY-MM-DD` for an answer given on another day);
+2. with "cards" in plan.outputs, run `tutor-any-lecture cards add-misses --unit DIR`;
+3. run `tutor-any-lecture progress render --course C`, then tell the learner the score beside the pretest's, what to read again, and when the reviews fall (1, 7 and 21 days from today).
 
 ## Quiz me and reviews
 
-- Which course: the one the learner names; otherwise every course with a log file under `<workspace>/progress/` (`<course>.jsonl`).
-- Run `tutor-any-lecture progress due --course C`. Each entry names a `unit` and a `phase`; DIR is `<workspace>/courses/<course>/<unit>` (if that folder is missing, look for the plan.json under the workspace whose `course` and `unit` match; otherwise ask the learner).
-- A `post` entry means that unit's post quiz is still owed: run Post quiz. For d1, d7 or d21, run `tutor-any-lecture items next --unit DIR --phase P`. For d1 and d21, first write the D or E variants its `missing` names, then run `tutor-any-lecture items validate --unit DIR` and ask them only when it exits 0 (or skip the optional review). Ask and log with `--phase P` as in Post quiz, then run `cards add-misses` (when "cards" is in plan.outputs).
-- An entry whose `remaining` is a list was stopped part-way: ask only the items of those concepts.
-- Anything the learner wants beyond what is due is practice: items of the `practice` list of items.json only (`tutor-any-lecture items get --unit DIR --id ID` fetches one by id), logged with `--phase practice`. A tracked item is logged only in its own phase; `progress log` refuses any other. From a course's third unit on, a quiz may add up to two practice items from earlier units whose plan.json lists "quiz", each logged against its own unit.
-- `tutor-any-lecture progress render --course C [--date YYYY-MM-DD] [--lang CODE]` writes the progress page and its chart, in `--lang` or else the newest unit's note language. Grading, confidence and interleaving: [quizzing](references/quizzing.md).
+- Run `tutor-any-lecture progress due --course C [--date YYYY-MM-DD]` for the course the learner names, otherwise for each course with a log `<workspace>/progress/<course>.jsonl`. Each entry names a `unit` and a `phase`; DIR is `<workspace>/courses/<course>/<unit>` (if that folder is missing, look for the plan.json under the workspace whose `course` and `unit` match; otherwise ask the learner). When `remaining` is a list, ask only the items of those concepts.
+- `post`: run Post quiz. `d1`, `d7`, `d21`: run `tutor-any-lecture items next --unit DIR --phase P`; for d1 and d21, first write the D or E variants its `missing` names, and ask them only when `tutor-any-lecture items validate --unit DIR` exits 0 (or skip the optional review). Ask and log with `--phase P` as in Post quiz, then run `cards add-misses` and `progress render`.
+- Anything beyond what is due is practice: the items of `tutor-any-lecture items next --unit DIR --phase practice` only, asked in the same way and logged with `--phase practice`; `progress log` takes a tracked item only in its own phase. From a course's third unit on, a quiz may add up to two practice items from earlier units whose plan.json lists "quiz", each logged against its own unit.
+- `tutor-any-lecture progress render --course C [--date YYYY-MM-DD] [--lang CODE]` writes the progress page. How to ask, grade and log, and what the page shows: [quizzing](references/quizzing.md).
 
 ## Optional extras
 
