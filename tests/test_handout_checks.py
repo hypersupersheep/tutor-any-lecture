@@ -6,7 +6,7 @@ from importlib import resources
 import pytest
 
 from conftest import fx
-from tutor_any_lecture import handout_checks, handout_page, markup
+from tutor_any_lecture import handout_checks, markup
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.handout_checks import validate_unit
 from tutor_any_lecture.unit import UnitPaths
@@ -437,6 +437,7 @@ def test_a_figure_used_twice_is_reported_once(unit):
 
 FORMULA = "write it as a formula ($...$)"
 SYSTEM = "a system font will print it"
+LETTER, SIGN = (f'give it class="{name}", as a formula prints it' for name in ("fm", "fn"))  # in a figure
 
 
 def no_font(char, hint):
@@ -446,9 +447,11 @@ def no_font(char, hint):
 def test_characters_table():
     sets = json.loads((resources.files("tutor_any_lecture") / "data" / "handout" / "characters.json")
                       .read_text(encoding="utf-8"))
-    latin, mono, zh = (markup.code_points(sets[name]) for name in ("latin", "mono", "zh"))
-    assert list(sets) == ["latin", "mono", "zh"]
-    assert (len(latin), len(zh)) == (321, 7946)
+    latin, mono, zh, letters, signs = (markup.code_points(ranges) for ranges in sets.values())
+    assert list(sets) == ["latin", "mono", "zh", "fm", "fn"]
+    assert (len(latin), len(zh), len(letters), len(signs)) == (321, 7946, 107, 283)
+    assert {ord(c) for c in "σβμx"} <= letters and not {ord(c) for c in "≤²"} & letters
+    assert {ord(c) for c in "≤±∞5"} <= signs and not {ord(c) for c in "σ²"} & signs
     assert {ord(c) for c in "éőß×·€−"} <= latin and not {ord(c) for c in "±λ"} & latin
     assert {ord(c) for c in "复鑫"} <= zh
     assert ord("±") in mono
@@ -527,8 +530,8 @@ def test_characters_of_figures_are_said_once_at_the_first_line(unit):
     (unit / "b.svg").write_text(figure_with("<text>σ ≥ 2</text>"), encoding="utf-8", newline="\n")
     write_handout(unit, replaced("*interest*\n", "*interest*\near: ![](a.svg)\n",
                                  after_the_text("![](b.svg)\n![](a.svg)\n> ± λ ∞\n")))
-    warned = [f"line 8: figure a.svg: {no_font(c, SYSTEM)}" for c in "≤σ"]
-    warned += [f"line 19: figure b.svg: {no_font('≥', SYSTEM)}"]
+    warned = [f"line 8: figure a.svg: {no_font(c, hint)}" for c, hint in (("≤", SIGN), ("σ", LETTER))]
+    warned += [f"line 19: figure b.svg: {no_font('≥', SIGN)}"]
     warned += [f"line 21: {no_font(c, FORMULA)}" for c in "±λ"]
     assert found(unit, "characters") == [("WARN", [*warned, "and 1 more"])]
 
@@ -544,12 +547,8 @@ def test_only_the_words_of_a_figure_are_printed(unit):
               "<g><a><text>1<title>x</title> ± <a>2 <tspan>∞</tspan></a></text></a></g>")
     (unit / "a.svg").write_text(figure_with(inside), encoding="utf-8", newline="\n")
     write_handout(unit, after_the_text("![](a.svg)\n"))
-    expected = [f"line 18: figure a.svg: {no_font(c, SYSTEM)}" for c in "±∞"]
+    expected = [f"line 18: figure a.svg: {no_font(c, SIGN)}" for c in "±∞"]
     assert found(unit, "characters") == [("WARN", expected)]
-
-
-def test_the_words_of_a_figure_are_read_where_the_page_draws_them():
-    assert handout_checks._WORD_HOLDERS | handout_checks._CONTAINERS <= handout_page._DRAWN
 
 
 # ---- limits (M9) ------------------------------------------------------------------------

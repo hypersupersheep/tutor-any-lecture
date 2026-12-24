@@ -21,6 +21,7 @@ from .checks import CheckResult
 from .conceptmap import load_map, validate_map
 from .handout import (Code, Figure, GridRow, Handout, MapSection, Problem, all_parts, item_fields, page_fields,
                       read_handout, text_fields)
+from .handout_page import figure_text
 from .markup import LINK_RE, MASK, code_points, count, mask_formulas, numbered_lines
 from .notecheck import cited_quotes
 from .plan import load_plan, read_text
@@ -285,6 +286,7 @@ def _check_figures(doc: Handout, unit: Path) -> tuple[list[Problem], list[Proble
 SHOWN_CHARACTERS = 5
 _CHINESE_FROM = 0x3000
 _IN_FORMULAS = frozenset({*range(0x0370, 0x0400), *range(0x2190, 0x2300), *map(ord, "±²³¹µ¼½¾¬")})
+_SYSTEM_FONT = "a system font will print it"
 _WORD_RE = re.compile(r"[^\W_]+")
 
 
@@ -299,34 +301,10 @@ def _font_sets() -> dict[str, set[int]]:
     return {name: code_points(ranges) for name, ranges in json.loads(path.read_text(encoding="utf-8")).items()}
 
 
-# Where the words of an SVG stand: in a <text> and the elements that set a part of it, below these containers.
-# Every one is drawn by ``handout_page``; anything else, a <title> for one, prints no words.
-_WORD_HOLDERS = frozenset({"text", "tspan", "textPath", "a"})
-_CONTAINERS = frozenset({"svg", "g", "a", "defs", "symbol", "switch", "marker", "mask", "pattern", "clipPath"})
-
-
-def _set_words(element: ET.Element, in_text: bool = False) -> Iterator[str]:
-    """The pieces of text that ``element`` prints, in their order; the page composes (NFC) them one by one."""
-    name = element.tag.rpartition("}")[2]
-    in_text = in_text or name == "text"
-    if name not in (_WORD_HOLDERS if in_text else _CONTAINERS):
-        return
-    if in_text:
-        yield element.text or ""
-    for child in element:
-        yield from _set_words(child, in_text)
-        if in_text:
-            yield child.tail or ""
-
-
-def _figure_words(doc: Handout, unit: Path) -> list[tuple[int, str, str]]:
-    """The line, the path and the words of every figure that the check ``figures`` accepts."""
-    words = []
-    for path, line in _figure_lines(doc).items():
-        if _figure_problem(unit, path) is None:
-            root = ET.fromstring((unit / path).read_bytes().decode("utf-8-sig"))
-            words.append((line, path, "".join(unicodedata.normalize("NFC", piece) for piece in _set_words(root))))
-    return words
+def _figure_texts(doc: Handout, unit: Path) -> list[tuple[int, str, list[tuple[str, str]]]]:
+    """The line, the path and the pieces of text of every figure that the check ``figures`` accepts."""
+    return [(line, path, list(figure_text(unit / path)))
+            for path, line in _figure_lines(doc).items() if _figure_problem(unit, path) is None]
 
 
 class Unheld(NamedTuple):
@@ -335,6 +313,14 @@ class Unheld(NamedTuple):
     line: int    # 0 for map.json
     where: str   # "" for the text of handout.md, else the name of the file
     hint: str
+
+
+def _hint(c: str, in_figure: bool, fonts: dict[str, set[int]]) -> str:
+    """What to do about ``c``, which the font at its place does not hold."""
+    if in_figure:  # it has no formulas, but two classes that set a part of its text as one
+        name = next((name for name in ("fm", "fn") if ord(c) in fonts[name]), None)
+        return f'give it class="{name}", as a formula prints it' if name else _SYSTEM_FONT
+    return "write it as a formula ($...$)" if ord(c) in _IN_FORMULAS else _SYSTEM_FONT
 
 
 def characters_without_font(doc: Handout, text: str, m: dict | None, unit: Path) -> dict[str, Unheld]:
@@ -346,8 +332,8 @@ def characters_without_font(doc: Handout, text: str, m: dict | None, unit: Path)
     fonts = _font_sets()
     of_map = [node["label"] for node in m["nodes"]] + [edge.get("verb") for edge in m["edges"]] if m else []
     of_map = [unicodedata.normalize("NFC", words) for words in of_map if isinstance(words, str)]
-    of_figures = _figure_words(doc, unit)
-    everything = "".join([text, *of_map, *(words for _, _, words in of_figures)])
+    of_figures = _figure_texts(doc, unit)
+    everything = "".join([text, *of_map, *(words for _, _, pieces in of_figures for words, _ in pieces)])
     held = fonts["latin"]
     if doc.chinese or any(ord(c) >= _CHINESE_FROM and ord(c) in fonts["zh"] for c in everything):
         held = held | fonts["zh"]  # the Chinese fonts are loaded, for the whole document
@@ -357,14 +343,13 @@ def characters_without_font(doc: Handout, text: str, m: dict | None, unit: Path)
                   for n, line in numbered_lines(code.text)]
     places = [(line, "", words, known) for line, words, known in sorted(texts, key=lambda entry: entry[0])]
     places += [(0, "map.json", words, held) for words in of_map]
-    places += [(line, f"figure {path}", words, held) for line, path, words in sorted(of_figures)]
+    places += [(line, f"figure {path}", words, held | fonts[name] if name else held)
+               for line, path, pieces in sorted(of_figures) for words, name in pieces]
     first: dict[str, Unheld] = {}
     for line, where, words, known in places:
         for c in words:
             if ord(c) not in known and not c.isspace():
-                formula = ord(c) in _IN_FORMULAS and not where.startswith("figure ")  # a figure has no formulas
-                first.setdefault(c, Unheld(line, where, "write it as a formula ($...$)" if formula
-                                           else "a system font will print it"))
+                first.setdefault(c, Unheld(line, where, _hint(c, where.startswith("figure "), fonts)))
     return dict(sorted(first.items(), key=lambda entry: entry[1].line))
 
 

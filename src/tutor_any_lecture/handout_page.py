@@ -13,6 +13,7 @@ import json
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from importlib import resources
 from pathlib import Path
 from typing import NamedTuple
@@ -114,6 +115,7 @@ _DRAWN = frozenset("""a circle clipPath defs ellipse filter g line linearGradien
 _PREFIXES = {"": "", "{http://www.w3.org/1999/xlink": "xlink:", "{http://www.w3.org/XML/1998/namespace": "xml:"}
 _REFERENCE_RE = re.compile(r"(url\([\"'\s]*#)", re.IGNORECASE)
 _FIGURE_CLASSES = ("fm", "fn")  # those of the style sheet: letters set as in a formula, italic and upright
+_IN_TEXT = frozenset({"tspan", "textPath", "a"})  # the elements that set a part of a <text>
 
 
 def _attributes(element: ET.Element, prefix: str) -> dict[str, str]:
@@ -160,9 +162,34 @@ def _redrawn(element: ET.Element, prefix: str) -> ET.Element:
     return copy
 
 
+def _figure_tree(file: Path, prefix: str) -> ET.Element:
+    """The tree of the figure in ``file`` as the page gets it."""
+    return _redrawn(ET.fromstring(file.read_bytes().decode("utf-8-sig")), prefix)
+
+
+def _pieces_of_text(element: ET.Element, around: str) -> Iterator[tuple[str, str]]:
+    own = element.get("class", "").split()
+    name = next((name for name in reversed(_FIGURE_CLASSES) if name in own), around)  # the later rule wins
+    yield element.text, name
+    for child in element:
+        if child.tag in _IN_TEXT:
+            yield from _pieces_of_text(child, name)
+        yield child.tail, name
+
+
+def figure_text(file: Path) -> Iterator[tuple[str, str]]:
+    """The pieces of text that the figure in ``file`` prints, in their order, each with its class.
+
+    That is the class of ``_FIGURE_CLASSES`` that the innermost element gives it, or "". The style sheet sets
+    the font of a <text> itself, so the class of a group round it does not count.
+    """
+    for text in _figure_tree(file, "").iter("text"):
+        yield from _pieces_of_text(text, "")
+
+
 def _figure_svg(file: Path, prefix: str) -> str:
     """The figure as an element of the page, written out from its tree: a comment, for one, never comes along."""
-    root = _redrawn(ET.fromstring(file.read_bytes().decode("utf-8-sig")), prefix)
+    root = _figure_tree(file, prefix)
     root.set("class", "fig")
     root.tail = None
     return ET.tostring(root, encoding="unicode", short_empty_elements=False)

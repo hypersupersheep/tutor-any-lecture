@@ -1,6 +1,7 @@
 """The handout: reading handout.md. ``test_handout_checks.py`` holds the checks."""
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -417,10 +418,27 @@ def test_characters_of_a_figure_are_checked(tmp_path, capsys):
         end = next(i for i, line in enumerate(lines) if line.endswith(" limits"))
         return lines[start:end]
 
-    assert characters("<text>x ≤ 5</text>") == [
-        "WARN characters",
-        "  line 3: figure figures/x.svg: '≤' (U+2264) is in none of the handout's fonts; a system font will print it",
-    ]
+    def warns(char, hint):
+        return ["WARN characters", f"  line 3: figure figures/x.svg: '{char}' (U+{ord(char):04X}) is in none of the "
+                                   f"handout's fonts; {hint}"]
+
+    letter, sign = (f'give it class="{name}", as a formula prints it' for name in ("fm", "fn"))
+    assert characters("<text>x ≤ 5</text>") == warns("≤", sign)
+    assert characters("<text>μ</text>") == warns("μ", letter)
+    assert characters("<text>σ</text>") == warns("σ", letter)
+    assert characters("<text>10²</text>") == warns("²", "a system font will print it")
+    assert characters('<text>1 + <tspan class="fm">σ</tspan> é</text>') == ["PASS characters"]
+    assert characters('<text class="fn">x ≤ 5</text>') == ["PASS characters"]
+    assert characters('<text class="fm">x ≤ 5</text>') == warns("≤", sign)
+    # The innermost class counts, and a class of another name is none.
+    assert characters('<text class="big fn">≤ <tspan class="fm">σ</tspan> <tspan class="big">≥</tspan></text>') == [
+        "PASS characters"]
+    assert characters('<text class="fn">≤ <tspan class="fm">≥</tspan></text>') == warns("≥", sign)
+    assert characters('<text class="big">σ</text>') == warns("σ", letter)
+    # What stands after the marked part has the class of the element round it again.
+    assert characters('<text>1 <tspan class="fn">≤</tspan> ≥</text>') == warns("≥", sign)
+    # The style sheet sets the font of every <text> itself, so a class on a group round it does nothing.
+    assert characters('<g class="fm"><text>σ</text></g>') == warns("σ", letter)
     assert characters("<title>x ≤ 5</title><text>x</text>") == ["PASS characters"]
     assert characters("<text>Erdős</text>") == ["PASS characters"]
     assert characters("<text>Erdo\u030bs</text>") == ["PASS characters"]
@@ -428,6 +446,13 @@ def test_characters_of_a_figure_are_checked(tmp_path, capsys):
         "WARN characters",
         "  line 5: '≤' (U+2264) is in none of the handout's fonts; write it as a formula ($...$)",
     ]
+
+
+def test_the_document_names_the_classes_of_a_figure():
+    path = Path(__file__).resolve().parent.parent / "skills" / "tutor-any-lecture" / "references" / "handout.md"
+    text = path.read_text(encoding="utf-8")
+    assert 'class="fm"' in text and 'class="fn"' in text
+    assert len(text.splitlines()) <= 200
 
 
 # ---- a lecture whose length nobody gave ---------------------------------------------------

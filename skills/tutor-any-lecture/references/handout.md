@@ -89,7 +89,7 @@ A lecture in history, biology, law or literature uses the same blocks. The word 
 
 ## Figures and numbers
 
-- A figure stays in only when the text needs it. It is a small SVG file in the unit's `figures/`. Its `<svg>` has a width and a height in mm and a viewBox. Draw plain shapes and text. Scripts, `<style>`, `<image>` and links out of the file are refused.
+- A figure stays in only when the text needs it. It is a small SVG file in the unit's `figures/`. Its `<svg>` has a width and a height in mm and a viewBox. Draw plain shapes and text. Scripts, `<style>`, `<image>` and links out of the file are refused. `class="fm"` on a `<text>` or `<tspan>` sets a letter as a formula does, such as `σ`, and `class="fn"` a number or a sign, such as `≤`.
 - Use the page's colours, so that one file fits both themes: `var(--ink)`, `var(--mute)` for labels and axes, and `var(--fig-a)`, `var(--fig-b)`, `var(--fig-c)` for the curves. Tell the curves apart by their stroke too, such as solid and dashed.
 - At the right of a block a figure leaves at least 70 mm for the text, so keep it under 90 mm wide.
 - Every computed number and every plotted point comes from code that ran. Printed code was run as printed.
