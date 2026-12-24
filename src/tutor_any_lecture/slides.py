@@ -785,14 +785,20 @@ def set_page_text(
 def remaining_pages(pages: list[Page]) -> list[int]:
     """The ``n`` of the pages that wait for the text an agent reads in their image, ascending.
 
-    These are the pages with ``words_in_picture``, and the photos and key frames without text. A
-    page of a PDF that has a picture but no text can be a blank one, so it does not wait.
+    These are the pages with ``words_in_picture``, and the photos without text. A page of a PDF
+    that has a picture but no text can be a blank one, so it does not wait. Nor does a key frame:
+    an agent reads the ones it uses.
     """
-    return sorted(p.n for p in pages if p.words_in_picture or _is_unread_image(p))
+    return sorted(p.n for p in pages if not is_key_frame(p) and (p.words_in_picture or _is_unread_image(p)))
+
+
+def is_key_frame(page: Page) -> bool:
+    """Whether the page is a key frame of the recording. A photo is none, also when it has a ``time``."""
+    return page.image is not None and page.image.startswith("../keyframes/")
 
 
 def _is_unread_image(page: Page) -> bool:
-    """Whether the page is a photo or a key frame that has no text yet."""
+    """Whether the page is an image of its own, not the picture of a PDF page, that has no text yet."""
     return page.image is not None and not PAGE_PICTURE_RE.fullmatch(page.image) and not page.text.strip()
 
 

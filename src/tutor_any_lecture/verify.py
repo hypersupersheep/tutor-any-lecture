@@ -50,7 +50,7 @@ from .notecheck import (
 from .notepictures import check_pictures, find_pictures
 from .passages import BLOCKQUOTE_PREFIX_RE, CutNote
 from .plan import Plan, load_plan, read_json, read_text
-from .slides import PHOTO_COPY_RE, Page, load_pages, max_label, page_ranges, page_words
+from .slides import PHOTO_COPY_RE, Page, is_key_frame, load_pages, max_label, page_ranges, page_words
 from .source import SourceInfo
 
 # verify removes code exactly as check_note and units() do.
@@ -93,6 +93,8 @@ NOT_COVERED_SLIDE_RE = re.compile(r"slides\s+(\d+)\s*[–-]\s*(\d+)|slides?\s+(\
 NOT_COVERED_TIME_RE = re.compile(rf"(?<!\d)(?<!\d:)({TIME})(?:[^\S\n]*[-–—][^\S\n]*({TIME}))?(?!:?\d)")
 # coverage names this many stretches of the recording and counts the rest.
 STRETCHES_NAMED = 8
+# The citations check names this many key frames cited as slides, and counts the rest.
+KEY_FRAMES_NAMED = 10
 
 # terms
 NOTE_CALLOUT_RE = re.compile(r"^\s*>\s*\[!NOTE\]", re.IGNORECASE)
@@ -356,9 +358,12 @@ def _citation_problems(cits, pages, duration, transcript, slides_only) -> dict:
 
 
 def _check_citations(cits, pages, duration, transcript, slides_only, md: str, source, lang: str) -> dict:
-    """The citation problems, then the quote_source, time_links and errata_time sub-results folded in
-    as "<sub-name>: <detail>"."""
+    """The citation problems, the key frames cited as slides, then the quote_source, time_links and
+    errata_time sub-results folded in as "<sub-name>: <detail>"."""
     entry = _citation_problems(cits, pages, duration, transcript, slides_only)
+    if key_frames := _cited_key_frames(cits, pages):
+        entry["status"] = max(entry["status"], "WARN", key=SEVERITY.__getitem__)
+        entry["details"] += key_frames
     for sub in (check_quote_source(md, transcript, pages, lang), _check_time_links(md, source),
                 _check_errata_times(md, transcript)):
         if sub.status != "PASS":
@@ -366,6 +371,22 @@ def _check_citations(cits, pages, duration, transcript, slides_only, md: str, so
             entry["status"] = max(entry["status"], folded["status"], key=SEVERITY.__getitem__)
             entry["details"] += folded["details"]
     return entry
+
+
+def _cited_key_frames(cits, pages: list[Page]) -> list[str]:
+    """One line that names the key frames cited as slides, with the times to cite in their place."""
+    spans = _slide_spans(cits)
+    cited = sorted((_slide_number(p), p.time) for p in pages
+                   if is_key_frame(p) and p.time is not None and _is_in(_slide_number(p), spans))
+    if not cited:
+        return []
+    named = cited[:KEY_FRAMES_NAMED]
+    more = f", and {len(cited) - len(named)} more" if len(cited) > len(named) else ""
+    numbers = ", ".join(str(n) for n, _ in named) + more
+    times = ", ".join(format_seconds(time) for _, time in named) + more
+    if len(cited) == 1:
+        return [f"slide {numbers} is a key frame: cite its time, {times}, which the learner can open"]
+    return [f"slides {numbers} are key frames: cite their times, {times}, which the learner can open"]
 
 
 def _check_time_links(md: str, source) -> CheckResult:
@@ -533,29 +554,47 @@ class _QuoteSources:
         else:
             self.all_text, self.starts = "", []
             self.labels = None
-        self.slide_texts = [(n, _quote_norm(text)) for n, text in self.slides]
+        texts = [_quote_norm(text) for _, text in self.slides]
+        self.timed = [(p.time, text) for p, text in zip(pages, texts) if p.time is not None]
+        # Where to cite each page: a key frame by its time.
+        self.page_texts = [
+            (f"at {format_seconds(p.time)}" if is_key_frame(p) and p.time is not None else f"on slide {n}", text)
+            for p, (n, _), text in zip(pages, self.slides, texts)
+        ]
+
+    @staticmethod
+    def _seconds(c) -> tuple[float, float]:
+        """From when to when a time citation reaches."""
+        return c.start - QUOTE_WINDOW_S, (c.end if c.end is not None else c.start) + QUOTE_WINDOW_S
 
     def _window(self, c) -> tuple[str, list[int], list[int]]:
         """The normalised transcript text around a time citation, where each segment starts
         in it, and those segments' indexes."""
-        lo = c.start - QUOTE_WINDOW_S
-        hi = (c.end if c.end is not None else c.start) + QUOTE_WINDOW_S
+        lo, hi = self._seconds(c)
         indexes = [i for i, s in enumerate(self.segments) if s.start <= hi and s.end >= lo]
         text, starts = _joined(self.segments[i].text for i in indexes)
         return text, starts, indexes
 
-    def cited(self, c) -> str | None:
-        """The text at one citation; None for a time when the unit has no transcript."""
+    def _in_the_picture(self, c) -> list[str]:
+        """The text of each page with a time that was in the picture around a time citation.
+
+        The first page after the window counts: a frame is taken near the end of its time in the picture.
+        """
+        lo, hi = self._seconds(c)
+        until = min((time for time, _ in self.timed if time > hi), default=hi)
+        return [text for time, text in self.timed if lo <= time <= until and text]
+
+    def cited(self, c) -> list[str]:
+        """The texts at one citation: the slides as one, or what was said and what stood in the picture."""
         if c.kind == "slide":
             lo, hi = _span(c.start, c.end)
-            return _joined(text for n, text in self.slides if lo <= n <= hi)[0]
-        if self.segments is None:
-            return None
-        return self._window(c)[0]
+            return [_joined(text for n, text in self.slides if lo <= n <= hi)[0]]
+        said = [self._window(c)[0]] if self.segments is not None else []
+        return said + self._in_the_picture(c)
 
     def cited_all(self, cits) -> list[str]:
-        """The texts at a quote's citations, those that have one."""
-        return [text for text in map(self.cited, cits) if text is not None]
+        """The texts at a quote's citations; none when they are all times of which the unit has no text."""
+        return [text for c in cits for text in self.cited(c)]
 
     def speaker(self, parts: list[str], cits) -> tuple[str, float] | None:
         """(label, segment start) of the speaker of a quote, or None when no label is in force.
@@ -576,14 +615,11 @@ class _QuoteSources:
         return None
 
     def find(self, part: str) -> str | None:
-        """Where ``part`` is: "at m:ss" in the transcript, else "on slide N", else None."""
+        """Where ``part`` is: "at m:ss" in the transcript, else "on slide N" or a key frame's "at m:ss", else None."""
         pos = _part_at(part, self.all_text)
         if pos >= 0:
             return f"at {format_seconds(self.segments[bisect_right(self.starts, pos) - 1].start)}"
-        for n, text in self.slide_texts:
-            if _part_at(part, text) >= 0:
-                return f"on slide {n}"
-        return None
+        return next((where for where, text in self.page_texts if _part_at(part, text) >= 0), None)
 
 
 def _word_positions(text: str, words: tuple[tuple[str, ...], tuple[str, ...]]) -> list[int]:
@@ -645,7 +681,8 @@ def check_quote_source(md: str, transcript, pages, lang: str, every_citation: bo
     """Every cited quote is found at the place it cites (WARN when only elsewhere, FAIL when nowhere).
 
     A quote is held against its own citation, or with ``every_citation`` against all those of ``md``
-    (``cited_quotes``).
+    (``cited_quotes``). At a time it is looked up in the transcript and in the pages that were in
+    the picture then.
 
     A quote with an insertion inside a word has several readings (``_readings``): one whose
     parts are all at the cited place is enough. A quote with no part long enough to check is a
@@ -669,7 +706,7 @@ def check_quote_source(md: str, transcript, pages, lang: str, every_citation: bo
         sources, readings = whole, _readings(quote)
         places = sources.cited_all(cits)
         if not places:
-            continue  # only times in a unit without a transcript
+            continue  # only times in a unit without a transcript, and no page with a text was in the picture
         shown = quote if len(quote) <= QUOTE_SHOWN_CHARS else quote[:QUOTE_SHOWN_CHARS] + "…"
         if unsegmented(quote):
             details.append(f"quote '{shown}': {NOT_APPLIED}")
@@ -953,7 +990,8 @@ def _check_coverage(cits, pages, md, note: CutNote, target: str, transcript: Tra
         else:
             # "slides 5–3" is not a range: it lists slide 5.
             listed.append(_span(first, last) if int(first) <= int(last) else _span(first, None))
-    numbers = [n for n in sorted({_slide_number(p) for p in pages}) if not _is_in(n, listed)]
+    # A key frame is not asked for: a note on a recording is measured by its times, below.
+    numbers = [n for n in sorted({_slide_number(p) for p in pages if not is_key_frame(p)}) if not _is_in(n, listed)]
     details = [f"slide {n} is neither cited nor listed in the not-covered section" for n in numbers if not _is_in(n, cited)]
     # Photo copies and pages of a PDF that are pictures, as long as no one has read them. One
     # that is listed as not covered warns too: its text is still missing.

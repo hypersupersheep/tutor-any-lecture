@@ -1918,3 +1918,112 @@ def test_a_formula_that_ends_in_a_row_break_is_a_formula(tmp_path):
     u = copy_fixture("ok", tmp_path)
     append_to_note(u, "\n\nThe wait is $$\\text{5 years} \\\\$$ in all (slide 1).\n")
     assert entry(run_verify(u), "numbers") == ALL_NUMBERS_MEET
+
+
+# ---------------------------------------------------------------- key frames of a recording
+
+
+def key_frame(n, seconds, text=""):
+    """Local helper: the entry of pages.json for key frame ``n``."""
+    return {"n": n, "label": None, "text": text, "image": f"../keyframes/frame-{n:03d}.jpg", "time": seconds}
+
+
+def board_unit(tmp_path, pages, text):
+    """Local helper: the ok unit as an hour's recording with ``pages``; its note says only ``text``."""
+    u = copy_fixture("ok", tmp_path)
+    paths = UnitPaths(u)
+    plan = _read_json(paths.plan)
+    plan["duration_s"] = 3600
+    _write_json(paths.plan, plan)
+    _write_json(paths.pages, pages)
+    paths.explanation.write_text(f"# At the board\n\n## A theorem\n\n{text}\n", encoding="utf-8", newline="\n")
+    return u
+
+
+ALL_THAT_IS_SAID = "(0:00–3:00)"  # reaches the whole transcript of the ok unit
+
+
+def test_no_key_frame_has_to_be_cited(tmp_path):
+    pages = [key_frame(1, 60.0), key_frame(2, 300.0, "Theorem"), key_frame(3, 700.0), key_frame(4, 1100.0),
+             {"n": 5, "label": None, "text": "Proof", "image": "photo-005.jpg", "time": 1200.0}]
+    text = f"The theorem stands on the board {ALL_THAT_IS_SAID}."
+    missing = "slide 5 is neither cited nor listed in the not-covered section"
+    u = board_unit(tmp_path / "cited", pages, text)
+    assert entry(run_verify(u), "coverage") == {"name": "coverage", "status": "FAIL", "details": [missing]}
+
+    # Named in In short alone, a key frame is not asked for either; the photo is.
+    u = board_unit(tmp_path / "head", pages, text)
+    replace_in_note(u, "# At the board\n", "# At the board\n\nThe theorem and its proof (slides 2–5).\n")
+    apart = ("slide 5 is named only in In short or on a line of its own: cite it where the text uses it, "
+             "or list it as not covered")
+    assert entry(run_verify(u), "coverage") == {"name": "coverage", "status": "WARN", "details": [apart]}
+
+
+def test_a_key_frame_cited_as_a_slide(tmp_path):
+    def citations(name, pages, text):
+        return entry(run_verify(board_unit(tmp_path / name, pages, text)), "citations")
+
+    def warns(detail):
+        return {"name": "citations", "status": "WARN", "details": [detail]}
+
+    two = [key_frame(8, 378.0), key_frame(9, 400.0), key_frame(57, 1924.0)]
+    assert citations("one", two, "The claim (slide 8). Its proof (slide 8, 6:00).") == warns(
+        "slide 8 is a key frame: cite its time, 6:18, which the learner can open")
+    assert citations("two", two, "The claim (slide 57). Its proof (slide 8).") == warns(
+        "slides 8, 57 are key frames: cite their times, 6:18, 32:04, which the learner can open")
+    ten = ", ".join(map(str, range(1, 11)))
+    times = ", ".join(f"{n}:00" for n in range(1, 11))
+    many = [key_frame(n, 60.0 * n) for n in range(1, 15)]
+    assert citations("many", many, "The proof (slides 1–14).") == warns(
+        f"slides {ten}, and 4 more are key frames: cite their times, {times}, and 4 more, which the learner can open")
+    assert citations("ten", many, "The proof (slides 1–10).") == warns(
+        f"slides {ten} are key frames: cite their times, {times}, which the learner can open")
+    # A photo of the board is a page, with a time or without.
+    photo = {"n": 1, "label": None, "text": "Proof", "image": "photo-001.jpg", "time": 60.0}
+    assert citations("photo", [photo], "The proof (slide 1).") == {"name": "citations", "status": "PASS", "details": []}
+
+
+THEOREM = "The set of real numbers is uncountable"
+BOARDS = [key_frame(1, 60.0), key_frame(2, 300.0, f"Theorem. {THEOREM}"),
+          key_frame(3, 700.0, "Assume that a list holds every number between zero and one"), key_frame(4, 1100.0)]
+
+
+@pytest.mark.parametrize("quote, cited, status, message", [
+    (THEOREM, "(2:00)", "PASS", None),
+    (THEOREM, "(4:30)", "PASS", None),
+    (THEOREM, "(5:50)", "PASS", None),
+    (THEOREM, "(3:00–3:20)", "PASS", None),
+    (THEOREM, "(slide 2)", "PASS", None),
+    (THEOREM, "(6:01)", "WARN", "is not at (6:01); found at 5:00"),
+    (THEOREM, "(9:00)", "WARN", "is not at (9:00); found at 5:00"),
+    (THEOREM, "(slide 3)", "WARN", "is not at (slide 3); found at 5:00"),
+    ("Every set of numbers can be counted", "(4:30)", "FAIL", "cited (4:30) is not in the transcript or the slides"),
+])
+def test_a_quotation_from_the_board_is_found_by_its_time(tmp_path, quote, cited, status, message):
+    r = run_verify(board_unit(tmp_path, BOARDS, f'On the board stands "{quote}" {cited}.'))
+    assert quote_source_details(r) == ([] if message is None else [f"quote '{quote}' {message}"])
+    if "slide" not in cited:
+        assert entry(r, "citations")["status"] == status
+
+
+def test_the_board_is_read_without_a_transcript_too(tmp_path):
+    def details(name, pages, text):
+        u = board_unit(tmp_path / name, pages, text)
+        UnitPaths(u).transcript.unlink()
+        return quote_source_details(run_verify(u))
+
+    assert details("there", BOARDS, f'On the board stands "{THEOREM}" (4:30).') == []
+    assert details("elsewhere", BOARDS, f'On the board stands "{THEOREM}" (9:00).') == [
+        f"quote '{THEOREM}' is not at (9:00); found at 5:00"]
+    # Frames that nobody has read tell nothing about a quotation.
+    unread = [key_frame(1, 60.0), key_frame(2, 300.0)]
+    assert details("unread", unread, f'The lecturer says "{THEOREM}" (4:30).') == []
+
+
+def test_a_photo_with_a_time_is_found_by_it_too(tmp_path):
+    photos = [{"n": 1, "label": None, "text": THEOREM, "image": "photo-001.jpg", "time": 300.0},
+              {"n": 2, "label": None, "text": "Assume that a list exists", "image": "photo-002.jpg", "time": None}]
+    text = f'On the board stands "{THEOREM}" {{}}, and under it a proof (slides 1–2).'
+    assert quote_source_details(run_verify(board_unit(tmp_path / "near", photos, text.format("(4:30)")))) == []
+    assert quote_source_details(run_verify(board_unit(tmp_path / "far", photos, text.format("(9:00)")))) == [
+        f"quote '{THEOREM}' is not at (9:00); found on slide 1"]

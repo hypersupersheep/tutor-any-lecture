@@ -448,3 +448,19 @@ def test_photo_commands_open_no_connection(tmp_path, monkeypatch, capsys):
         {"name": "vision", "ok": False, "detail": "'x' is not the word in the probe image",
          "fix": doctor.CHECKS[0].fix}
     ]
+
+
+def test_remaining_lists_no_key_frame(tmp_path, capsys):
+    unit = photo_unit(tmp_path, capsys)
+    entries = stored_pages(unit)
+    entries += [
+        {"n": 4, "label": None, "text": "", "image": "../keyframes/frame-004.jpg", "time": 60.0},
+        {"n": 5, "label": None, "text": "", "image": "../keyframes/frame-005.jpg", "time": 120.0},
+        {"n": 6, "label": None, "text": "ii", "image": "page-006.png", "words_in_picture": True},
+    ]
+    entries[1]["time"] = 90.0  # a photo with a time is a photo
+    UnitPaths(unit).pages.write_text(json.dumps(entries) + "\n", encoding="utf-8", newline="\n")
+    page_text = text_file(tmp_path, "p.txt", b"Compound interest\n")
+    for page, remaining in ((4, [1, 2, 3, 6]), (1, [2, 3, 6])):
+        code, out, err = run_text(unit, page, page_text, capsys)
+        assert code == 0 and json.loads(out)["remaining"] == remaining
