@@ -285,6 +285,11 @@ def test_an_example_without_an_answer_is_a_warning(unit):
     assert marked_up(unit, example + "---\n$$x$$\n:::\n") == [("PASS", [])]
     assert marked_up(unit, "!! key One.\n" + example + ":::\n") == [("WARN", [f"line 4: {NO_SOLUTION}"])]
     assert marked_up(unit, example + "---\n:::\n") == [("WARN", [f"line 3: {NO_SOLUTION}"])]
+    # An element at the right stands beside the column: with nothing else the word Solution has nothing after it.
+    for element in ("| a |\n|:--|\n| b |\n{right}\n", "```python {right}\nx = 1\n```\n"):
+        assert marked_up(unit, example + f"---\n{element}:::\n") == [("WARN", [f"line 3: {NO_SOLUTION}"])]
+        for solution in ("It doubles.\n" + element, element + "It doubles.\n", element + "$$x$$\n"):
+            assert marked_up(unit, example + f"---\n{solution}:::\n") == [("PASS", [])]
 
 
 @pytest.mark.parametrize("line", [
@@ -303,9 +308,26 @@ def test_what_only_looks_like_a_correction_needs_no_red_note(unit):
 
 
 def test_problems_and_warnings_of_the_markup_stand_apart(unit):
-    assert marked_up(unit, claim(1) + "stray\n") == [
-        ("FAIL", ["line 6: text stands in a block (::: ... :::), in a !! line or in a side note (> )"]),
+    assert marked_up(unit, claim(1) + "## Q (slide 2)\nstray\n") == [
+        ("FAIL", ["line 7: text stands in a block (::: ... :::), in a !! line or in a side note (> )"]),
         ("WARN", [f"line 3: Claim 1 {NO_PROOF}"])]
+
+
+def test_a_page_with_a_markup_fault_gets_no_advice(unit):
+    misspelt = EVIDENCE.replace("proof", "prof")
+    assert marked_up(unit, claim(1) + misspelt + "## Q (slide 2)\n" + claim(2)) == [
+        ("FAIL", ["line 6: a block is one of: definition, theorem, example, algorithm, proof"]),
+        ("WARN", [f"line 10: Claim 2 {NO_PROOF}"])]
+    # None of the three warnings stands on such a page, and all of them stand on a page after it.
+    lacking = claim(1) + "::: example Claim 1 | Ten years\nHow ~~3~~{{4}}?\n:::\n"
+    warned = [f"Claim 1 {NO_PROOF}", NO_SOLUTION, NO_RED_NOTE]
+    assert marked_up(unit, lacking) == [
+        ("WARN", [f"line {line}: {text}" for line, text in zip((3, 6, 7), warned)])]
+    assert marked_up(unit, "stray\n" + lacking) == [
+        ("FAIL", ["line 3: text stands in a block (::: ... :::), in a !! line or in a side note (> )"])]
+    [(failed, _), (status, details)] = marked_up(unit, "stray\n## Q (slide 2)\n" + lacking)
+    assert (failed, status) == ("FAIL", "WARN")
+    assert details == [f"line {line}: {text}" for line, text in zip((5, 8, 9), warned)]
 
 
 # ---- citations and quotations (M6) ------------------------------------------------------

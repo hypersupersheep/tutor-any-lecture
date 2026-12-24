@@ -7,6 +7,7 @@ map, the citations and quotations, the figures, the characters of the pinned fon
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import unicodedata
@@ -53,14 +54,31 @@ def _unsupported(page: Page) -> Iterator[Block]:
         yield waiting
 
 
-def _markup_warnings(doc: Handout) -> Iterator[Problem]:
-    """What the writing contract asks of every page and the markup alone does not need."""
-    for page in doc.pages:
+def _has_solution(example: Block) -> bool:
+    """Whether something stands below its ``---`` in the column itself, not at the right."""
+    kinds = [part.kind for part in example.parts]
+    below = example.parts[kinds.index("solution") + 1:] if "solution" in kinds else []
+    return any(not getattr(part, "right", False) for part in below)
+
+
+def _pages_without(doc: Handout, problems: list[Problem]) -> Iterator[Page]:
+    """The pages on whose lines none of ``problems`` stands."""
+    ends = [page.line for page in doc.pages[1:]] + [math.inf]
+    for page, end in zip(doc.pages, ends):
+        if not any(page.line <= problem.line < end for problem in problems):
+            yield page
+
+
+def _markup_warnings(doc: Handout, problems: list[Problem]) -> Iterator[Problem]:
+    """What the writing contract asks of every page and the markup alone does not need.
+
+    A page with one of ``problems``, those of the markup, is left out: the advice may only follow from its mistake."""
+    for page in _pages_without(doc, problems):
         for block in _unsupported(page):
             yield Problem(block.line, f"{block.name.raw or 'this theorem'} has no proof below it; add ::: proof, "
                                       "or what supports it as ::: proof Evidence")
-        for item in page.items:  # the answer stands below ---, so that line is never the last part
-            if item.kind == "example" and "solution" not in [part.kind for part in item.parts[:-1]]:
+        for item in page.items:
+            if item.kind == "example" and not _has_solution(item):
                 yield Problem(item.line, "this example has no solution; write --- and the answer below the question")
         corrected = correction_lines(page)
         if corrected and not any(note.pen for item in page.items for note in item.notes):
@@ -457,7 +475,7 @@ def validate_unit(unit: Path) -> list[CheckResult]:
     text = read_text(paths.handout, HANDOUT)
     doc, problems = read_handout(text)
     found = {name: ([], []) for name in CHECKS}
-    found["markup"] = (problems, list(_markup_warnings(doc)))
+    found["markup"] = (problems, list(_markup_warnings(doc, problems)))
     if text.strip():  # of an empty file nothing more can be said
         m, unusable = _read_map(paths.map)
         found["map"] = _check_map(doc, m, unusable)
