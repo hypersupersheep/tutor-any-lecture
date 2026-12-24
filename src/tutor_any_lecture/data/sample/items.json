@@ -7,7 +7,7 @@
         "kind": "contrast",
         "prompt": "A deposit of 200 earns 10% a year. How much interest does it earn in its second year under simple interest, and how much under compound interest, added once a year? Give a reason for each amount.",
         "answer": "20 under simple interest, which is paid on the deposit only, and 22 under compound interest, which is paid on the whole balance of 220, the first year's interest included (slide 1, 1:16–2:12).",
-        "rubric": "1: 20 and 22, because simple interest is paid on the deposit and compound interest on the whole balance; 0.5: both amounts without the reasons, or one of them right, as in 20 and 20, which leaves out the interest on interest, or both with the first year's interest added, 40 and 42; 0: neither.",
+        "rubric": "1: 20 and 22, because simple interest is paid on the deposit and compound interest on the whole balance; 0.5: both amounts without the reasons, or one of them right, as in 20 and 20, which leaves out the interest on interest, or both with the first year's interest added, 40 and 42; 0: any other pair.",
         "citation": "(slide 1, 1:16–2:12)",
         "difficulty": 1,
         "variant": "A"
@@ -18,7 +18,7 @@
         "kind": "contrast",
         "prompt": "You put 1000 in an account at 4% a year and leave it for two years. What does the second year pay if interest is simple, and what if it compounds once a year? Give a reason for each amount.",
         "answer": "40 if simple, because the rate is paid on the deposit only, and 41.60 if it compounds, because the rate is paid on the whole balance, last year's interest included (slide 1, 1:16–2:12).",
-        "rubric": "1: 40 and 41.60, because simple interest is paid on the deposit and compound interest on the whole balance; 0.5: both amounts without the reasons, or one of them right, as in 40 and 40, which leaves out the interest on interest, or both with the first year's interest added, 80 and 81.60; 0: neither.",
+        "rubric": "1: 40 and 41.60, because simple interest is paid on the deposit and compound interest on the whole balance; 0.5: both amounts without the reasons, or one of them right, as in 40 and 40, which leaves out the interest on interest, or both with the first year's interest added, 80 and 81.60; 0: any other pair.",
         "citation": "(slide 1, 1:16–2:12)",
         "difficulty": 1,
         "variant": "B"
@@ -29,7 +29,7 @@
         "kind": "contrast",
         "prompt": "Over its second year, how much interest does 400 at 20% a year earn when the bank pays simple interest, and how much when it compounds once a year? Give a reason for each amount.",
         "answer": "80 with simple interest, because its base stays the deposit, and 96 compounded, because the compound base of 480 holds the first year's 80 (slide 1, 1:16–2:12).",
-        "rubric": "1: 80 and 96, because simple interest is paid on the deposit and compound interest on the whole balance; 0.5: both amounts without the reasons, or one of them right, as in 80 and 80, which leaves out the interest on interest, or both with the first year's interest added, 160 and 176; 0: neither.",
+        "rubric": "1: 80 and 96, because simple interest is paid on the deposit and compound interest on the whole balance; 0.5: both amounts without the reasons, or one of them right, as in 80 and 80, which leaves out the interest on interest, or both with the first year's interest added, 160 and 176; 0: any other pair.",
         "citation": "(slide 1, 1:16–2:12)",
         "difficulty": 1,
         "variant": "C"
@@ -86,9 +86,9 @@
         "id": "ea-B",
         "concept": "effective_rate",
         "kind": "apply",
-        "prompt": "One account pays its quoted 6% a year in two instalments. Over a full year, what rate does it really earn, as an effective annual rate?",
-        "answer": "About 6.09%, because the second half-year pays interest on the first half-year's interest as well (slide 3, 10:33–11:07).",
-        "rubric": "1: about 6.09%, from one plus 6% over 2, to the power 2, minus one, or worked out payment by payment; 0.5: right method with an arithmetic slip, or 106.09%, where the one was not taken away; 0: 6%, the quoted rate, or 12.36%, which pays the full 6% 2 times.",
+        "prompt": "One account pays its quoted 6% a year in four parts, one every three months. Over a full year, what rate does it really earn, as an effective annual rate?",
+        "answer": "About 6.14%, because each part joins the balance and earns interest for the rest of the year (slide 3, 10:33–11:07).",
+        "rubric": "1: about 6.14%, from one plus 6% over 4, to the power 4, minus one, or worked out payment by payment; 0.5: right method with an arithmetic slip, or 106.14%, where the one was not taken away; 0: 6%, the quoted rate, or 26.25%, which pays the full 6% 4 times.",
         "citation": "(slide 3, 10:33–11:07)",
         "difficulty": 2,
         "variant": "B"
@@ -97,9 +97,9 @@
         "id": "ea-C",
         "concept": "effective_rate",
         "kind": "apply",
-        "prompt": "A loan quotes 24% a year and adds interest to the debt every month. What effective annual rate does the borrower really pay?",
-        "answer": "About 26.82%, because each month's interest joins the debt and is charged interest in every month after it (slide 3, 10:33–11:07).",
-        "rubric": "1: about 26.82%, from one plus 24% over 12, to the power 12, minus one, or worked out payment by payment; 0.5: right method with an arithmetic slip, or 126.82%, where the one was not taken away; 0: 24%, the quoted rate, or about 1221%, which pays the full 24% 12 times.",
+        "prompt": "A loan quotes 16% a year and adds interest to the debt four times a year. What effective annual rate does the borrower really pay?",
+        "answer": "About 16.99%, because each quarter's interest joins the debt and is charged interest in the quarters after it (slide 3, 10:33–11:07).",
+        "rubric": "1: about 16.99%, from one plus 16% over 4, to the power 4, minus one, or worked out payment by payment; 0.5: right method with an arithmetic slip, or 116.99%, where the one was not taken away; 0: 16%, the quoted rate, or 81.06%, which pays the full 16% 4 times.",
         "citation": "(slide 3, 10:33–11:07)",
         "difficulty": 2,
         "variant": "C"

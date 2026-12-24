@@ -95,10 +95,10 @@ The most common mistake in homework and exams is $`P(1+nr)`$ in place of equatio
 
    </details>
 
-2. One account pays its quoted 6% a year in two instalments. Over a full year, what rate does it really earn, as an effective annual rate?
+2. One account pays its quoted 6% a year in four parts, one every three months. Over a full year, what rate does it really earn, as an effective annual rate?
    <details><summary>Answer</summary>
 
-   About 6.09%, because the second half-year also pays interest on the first half-year's interest (slide 3, 10:33–11:07).
+   About 6.14%, because each part joins the balance and earns interest for the rest of the year (slide 3, 10:33–11:07).
 
    </details>
 

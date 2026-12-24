@@ -569,7 +569,8 @@ def test_skill_says_what_the_delivery_and_the_end_of_a_quiz_hold():
     (drawing,) = [line for line in delivery.split("\n") if line.startswith("Map drawing: ")]
     assert drawing.startswith('Map drawing: with "map" in plan.outputs and no drawing there yet, run ')
     (deliver,) = [line for line in delivery.split("\n") if line.startswith("Only then deliver the files")]
-    message = ("The delivery message starts with the note and the sections to read closely, if there are any. It holds the "
+    message = ("The delivery message starts with what the lecture does not hold, if anything is missing, then the note and "
+               "the sections to read closely, if there are any. It holds the "
                "gate's `report` line, one line on the second reading and one plain sentence for each WARN left; "
                "`verify.json` holds the line and what each WARN found.")
     assert 0 <= deliver.find(message) < deliver.index('With "quiz" listed')

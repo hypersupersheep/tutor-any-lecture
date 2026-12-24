@@ -272,12 +272,12 @@ def test_pretest_answers_state_result_and_idea(sample):
 CASES = {
     "en": {"compound_interest": {"A": (200, 10), "B": (1000, 4), "C": (400, 20)},
            "growth_formula": {"A": (500, 4), "B": (600, 7), "C": (1000, 2)},
-           "effective_rate": {"A": (8, 4), "B": (6, 2), "C": (24, 12)}},
+           "effective_rate": {"A": (8, 4), "B": (6, 4), "C": (16, 4)}},
     "zh": {"compound_interest": {"A": (2000, 3), "B": (5000, 2), "C": (600, 10)},
            "growth_formula": {"A": (1500, 3), "B": (400, 8), "C": (2500, 4)},
-           "effective_rate": {"A": (4, 4), "B": (18, 12), "C": (10, 2)}},
+           "effective_rate": {"A": (4, 4), "B": (18, 4), "C": (6, 4)}},
 }
-YEARS = 4  # every variant of growth_formula runs as long
+YEARS = 4  # every variant of growth_formula runs as long, and effective_rate has as many payments in each
 
 
 def shown(x: float) -> str:
@@ -293,8 +293,9 @@ def right_and_usual(concept: str, a: float, b: float) -> tuple[list[str], list[s
     if concept == "growth_formula":  # simple interest; a year too many
         growth = 1 + b / 100
         return [shown(a * growth ** YEARS)], [shown(a * (1 + YEARS * b / 100)), shown(a * growth ** (YEARS + 1))]
-    year = 100 * (1 + a / 100 / b) ** b  # the one not taken away; the quoted rate
-    return [f"{shown(year - 100)}%"], [f"{shown(year)}%", f"{a}%"]
+    year, whole = 100 * (1 + a / 100 / b) ** b, 100 * (1 + a / 100) ** b
+    # the one not taken away; the quoted rate; the whole rate at each payment
+    return [f"{shown(year - 100)}%"], [f"{shown(year)}%", f"{a}%", f"{shown(whole - 100)}%"]
 
 
 @pytest.mark.parametrize("sample", SAMPLES)
@@ -313,6 +314,7 @@ def test_sample_variants_are_fair(sample):
                 assert re.search(rf"\b{YEARS} years|year {YEARS}\b|{YEARS} 年", item["prompt"]), item["id"]
             if cid == "compound_interest":  # the full score needs a reason, so the prompt asks for it
                 assert re.search("Give a reason for each amount\\.$|各说一句理由。$", item["prompt"]), item["id"]
+    assert len({payments for _, payments in CASES[sample]["effective_rate"].values()}) == 1  # as many steps by hand
     deposits = [set(CASES[sample][cid].values()) for cid in ("compound_interest", "growth_formula")]
     assert deposits[0] & deposits[1] == set()  # asked in one sitting
 
