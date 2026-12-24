@@ -40,7 +40,7 @@ body {
   --mono: "Fira Mono", "Noto Sans SC", monospace;
   --time: "Fira Sans", "Noto Sans SC", sans-serif;
   --hand: "Nanum Pen Script", var(--sans);
-  --body: 11pt; --lh: 1.33; --ktx: 1.03em; --code: 7.5pt; --srcsize: 7.6pt; --refsize: .96em; --gap: 0em; --mgap: 0em;
+  --body: 11pt; --lh: 1.33; --ktx: 1.03em; --code: 7.5pt; --srcsize: 7.6pt; --refsize: .8em; --gap: 0em; --mgap: 0em;
   --fig-a: #1F2430; --fig-b: #6B7280; --fig-c: #AEB4BE;
 }
 
@@ -78,6 +78,7 @@ b { font-weight: 600; }
 mark { background: var(--hl); color: inherit; padding: .1mm .7mm; margin: 0 -.3mm; border-radius: .4mm; }
 .ref { font-family: var(--time); color: var(--ref); white-space: nowrap; font-size: var(--refsize); font-variant-numeric: tabular-nums lining-nums; word-spacing: 0; }
 .ref a { color: inherit; text-decoration: none; }
+.theme-pens .s .ref { font-size: .95em; }  /* a side note is in the face of its citation already */
 a.pl { color: inherit; text-decoration: none; font: 600 .82em var(--sans); white-space: nowrap; border-bottom: .15mm solid var(--faint); }
 /* a correction by the tutor: the wrong word struck in red, the right one after it in the pen face */
 .fix { white-space: nowrap; }
