@@ -229,6 +229,26 @@ def test_the_text_column_is_the_same_in_every_row(tmp_path):
     assert starts_and_texts(docx_lines(path)) == [*SPOKEN_SEGMENTS, (15.0, "Yes.")]
 
 
+@pytest.mark.parametrize("rows, segments", [
+    (
+        [("Alice", "0:03", "When do we meet?"), ("Bob", "0:09", "10:30"), ("Alice", "0:12", "Good.")],
+        [(3.0, "When do we meet?"), (9.0, "10:30."), (12.0, "Good.")],
+    ),
+    ([("0:03", "0:09", "Hello"), ("0:09", "0:12", "10:30")], [(3.0, "Hello"), (9.0, "10:30.")]),
+    (
+        [SPOKEN[0], ("Bob Jones", "0:09", "Room 5\nWeek 12 starts 9:00")],
+        [SPOKEN_SEGMENTS[0], (9.0, "Room 5 Week 12 starts 9:00.")],
+    ),
+    # A row without a time goes on with the text, and a closing bracket hides no clock time.
+    (
+        [SPOKEN[0], ("", "", "Lunch 12:30"), ("Bob Jones", "0:09", "[10:30]")],
+        [(3.0, "Welcome to the lecture Lunch 12:30."), (9.0, "[10:30].")],
+    ),
+], ids=["speaker-time-text", "start-end-text", "last-line-of-a-cell", "row-without-a-time"])
+def test_a_clock_time_in_the_text_column_is_text(tmp_path, rows, segments):
+    assert starts_and_texts(docx_lines(make_docx(tmp_path, [table(*rows)]))) == segments
+
+
 def test_a_table_row_without_a_time_goes_on_with_the_text(tmp_path):
     rows = [SPOKEN[0], ("", "", "on compound\ninterest"), *SPOKEN[1:]]
     path = make_docx(tmp_path, ["Lecture 3", table(*rows), "The end."])

@@ -11,7 +11,7 @@ None: a file path. Paths with spaces or non-Latin characters work.
 ## Where transcripts/captions live
 
 In the file the learner gives you. The parser is chosen by the file's suffix:
-- `.srt`: SubRip, with `,` or `.` before the milliseconds;
+- `.srt`: SubRip, with `,` or `.` before the milliseconds, which may be missing;
 - `.vtt`: WebVTT, header and cue settings allowed;
 - `.json`: Whisper-style segments, either `{"segments": [{"start", "end", "text"}, …]}` or a bare list of such objects (times in seconds);
 - `.txt`: timestamped text, one line per segment starting with `[m:ss]` or `[h:mm:ss]`; a line without a stamp continues the previous segment. A `.txt` with no `[m:ss]` stamp is read as WebVTT when its first line is `WEBVTT`, as SubRip when its first timing line is SubRip's (`00:00:01,000 --> 00:00:02,000`, with `,` or `.` before the milliseconds, with or without the hours), and else in the layouts of the `.docx` bullet, which is how a Zoom transcript saved in the meeting reads (`[Alice Smith] 00:00:03`, then the text). Zoom can also write the time of day (`[Alice Smith] 14:02:33`): when the first line stands at 1:00:00 or later and the lecture's length is unknown or ends before the last line, the times of a `.txt` or `.docx` are counted from the first line, which becomes 0:00, and `warning` says so. A `.srt`, `.vtt` or `.json` that starts so late is not moved; `warning` names it;

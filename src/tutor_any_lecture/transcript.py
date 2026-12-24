@@ -123,7 +123,8 @@ def _collapse(text: str) -> str:
     return " ".join(text.split())
 
 
-_TS = r"(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{3})"
+# Several subtitle programs write one-digit minutes, or a fraction of fewer than three digits or none.
+_TS = r"(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?"
 _TIMING = re.compile(rf"\s*{_TS}\s*-->\s*{_TS}(?:\s+.*)?")
 # Only real WebVTT tags; only v and lang take an annotation after a space, so "<c and y>" is text.
 _VTT_TAG = re.compile(r"</?(?:c|i|b|u|ruby|rt)(?:\.[^\s>]+)?>|</?(?:v|lang)(?:\.[^\s>]+)?(?:[ \t][^>]*)?>")
@@ -136,7 +137,9 @@ _WEBVTT_SIGNATURE = re.compile(r"WEBVTT(?:[ \t].*)?")
 _CUE_NUMBER = re.compile(r"[0-9]+")
 
 
-def _ms_to_seconds(h: str | None, m: str, s: str, ms: str) -> float:
+def _ms_to_seconds(h: str | None, m: str, s: str, fraction: str | None) -> float:
+    # Only the first three digits of the fraction count, padded on the right: ".5" is 500 ms.
+    ms = (fraction or "")[:3].ljust(3, "0")
     # Integer milliseconds divided once, so "00:00:03.010" is exactly 3.01.
     return (int(h or 0) * 3_600_000 + int(m) * 60_000 + int(s) * 1_000 + int(ms)) / 1000
 
@@ -303,11 +306,6 @@ _BEFORE_A_CLOCK_TIME = frozenset(
 _TRANSCRIPTION_NOTICES = ("started transcription", "stopped transcription")
 
 
-def _range_seconds(h: str | None, m: str, s: str, fraction: str | None) -> float:
-    # Only the first three digits of the fraction count, padded on the right: ".5" is 500 ms.
-    return _ms_to_seconds(h, m, s, (fraction or "")[:3].ljust(3, "0"))
-
-
 def _is_speaker(name: str) -> bool:
     """1 to 60 characters and 1 to 6 words, not starting lowercase, a digit only in a last word of 1 to 3 digits.
 
@@ -417,7 +415,7 @@ def parse_meeting_export(lines: list[str], duration: float | None) -> list[Segme
             text = _collapse(join_lines(block))
             if text:
                 m = ranges[i]
-                start, end = _range_seconds(*m.group(1, 2, 3, 4)), _range_seconds(*m.group(5, 6, 7, 8))
+                start, end = _ms_to_seconds(*m.group(1, 2, 3, 4)), _ms_to_seconds(*m.group(5, 6, 7, 8))
                 segments.append(Segment(start, end, text))
         return segments
 

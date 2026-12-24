@@ -226,6 +226,29 @@ def test_an_arrow_in_a_cue_is_text():
     assert parse_srt(srt) == [Segment(1.0, 3.0, "x --> y 7 00:00:01 --> later")]
 
 
+def test_cue_times_with_a_short_fraction_or_none():
+    srt = (
+        "1\n00:00:01 --> 00:00:04\nHello\n\n"
+        "2\n00:00:05,5 --> 00:00:08,25\nIt earns interest.\n\n"
+        "3\n0:01:09.500 --> 0:01:12\nBye.\n"
+    )
+    assert parse_srt(srt) == [
+        Segment(1.0, 4.0, "Hello"), Segment(5.5, 8.25, "It earns interest."), Segment(69.5, 72.0, "Bye."),
+    ]
+    assert parse_vtt("WEBVTT\n\n00:01 --> 00:04\nHello\n") == [Segment(1.0, 4.0, "Hello")]
+
+
+def test_a_cue_without_thousandths_among_others_is_a_cue_of_its_own():
+    srt = (
+        "1\n00:00:01,000 --> 00:00:04,000\nHello\n\n"
+        "2\n00:00:05 --> 00:00:08\nIt earns interest.\n\n"
+        "3\n00:00:09,000 --> 00:00:12,000\nBye.\n"
+    )
+    assert parse_srt(srt) == [
+        Segment(1.0, 4.0, "Hello"), Segment(5.0, 8.0, "It earns interest."), Segment(9.0, 12.0, "Bye."),
+    ]
+
+
 def test_vtt_entities_decoded():
     vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nQ&amp;A: a &lt; b &gt; c&nbsp;d &lt;i&gt;\n"
     assert parse_vtt(vtt) == [Segment(1.0, 3.0, "Q&A: a < b > c d <i>")]

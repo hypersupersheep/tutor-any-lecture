@@ -205,16 +205,17 @@ def _nearest(element: ET.Element, name: str) -> list[ET.Element]:
 
 # A cell that holds a clock time and nothing else: m:ss or h:mm:ss, in square brackets or not.
 _CLOCK_CELL = re.compile(r"(\[)?(\d+:\d{2}(?::\d{2})?)(?(1)\])")
+_CLOCK_AT_THE_END = re.compile(r"\d:\d{2}\]?$")
 
 
 def _transcript_rows(table: ET.Element) -> list[str] | None:
     """The lines of a table that holds a transcript, the time of each row and then its text; else None.
 
     It is one when a column holds a clock time in more than half of the rows and another column
-    holds none. The text is one column for the whole table: of those without a clock time, the one
-    with the most characters over the timed rows. (The longest cell of a row may be the speaker.)
-    The other columns, and the rows before the first time, are left out; a later row without a
-    time goes on with the text.
+    in at most half of them: a speaker may answer with nothing but "10:30". The text is one column
+    for the whole table: of the latter, the one with the most characters over the timed rows. (The
+    longest cell of a row may be the speaker.) The other columns, and the rows before the first
+    time, are left out; a later row without a time goes on with the text.
     """
     rows = [
         ["\n".join(_paragraph_text(p) for p in cell.iter() if local_name(p.tag) == "p").strip()
@@ -226,16 +227,19 @@ def _transcript_rows(table: ET.Element) -> list[str] | None:
     times = [[_CLOCK_CELL.fullmatch(cell) for cell in row] for row in rows]
     timed = [sum(m is not None for m in column) for column in zip(*times)]
     time = next((c for c in range(width) if 2 * timed[c] > len(rows)), None)
-    texts = [c for c in range(width) if timed[c] == 0]
+    texts = [c for c in range(width) if 2 * timed[c] <= len(rows)]
     if time is None or not texts:
         return None
     text = max(texts, key=lambda c: sum(len(row[c]) for row, m in zip(rows, times) if m[time]))
     lines: list[str] = []
     for row, m in zip(rows, times):
         if m[time]:
-            lines += [m[time].group(2), *row[text].split("\n")]
-        elif lines:
-            lines += row[text].split("\n")
+            lines.append(m[time].group(2))
+        if lines:
+            # parse_meeting_export takes a line that ends in a clock time ("10:30") for the header of a
+            # new segment, and its words would be lost. With a full stop after the time it is text.
+            spoken = [line.strip() for line in row[text].split("\n")]
+            lines += [line + "." if _CLOCK_AT_THE_END.search(line) else line for line in spoken]
     return lines
 
 
