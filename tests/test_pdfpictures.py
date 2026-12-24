@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pdfplumber
+import pypdfium2
 import pytest
 from PIL import Image
 
@@ -99,6 +100,43 @@ def test_a_page_need_not_start_at_0(tmp_path):
     scans = [image(400, 300, 640, 360, shade) for shade in (1, 2, 3)]
     pdf = make_pdf_from_streams(tmp_path, scans, origin=(400, 300))
     assert found_in(pdf) == ([1, 2, 3], [1, 2, 3])
+
+
+def cropped(pdf, box, turn=0):
+    """``pdf`` with the CropBox ``box`` (left, bottom, right, top) on every page, and every page turned."""
+    doc = pypdfium2.PdfDocument(pdf)
+    for p in doc:
+        p.set_cropbox(*box)
+        p.set_rotation(turn)
+    out = pdf.with_name(f"cropped-{turn}.pdf")
+    doc.save(out)
+    doc.close()
+    return out
+
+
+def test_a_cropped_page_is_what_the_learner_sees(tmp_path):
+    streams = [image(160, 90, 320, 180, shade) for shade in (1, 2, 3)] + [words(T1)]
+    pdf = cropped(make_pdf_from_streams(tmp_path, streams), (160, 90, 480, 270))
+    pages = extract_pdf(pdf, tmp_path / "unit")
+    assert [p.n for p in pages if p.has_picture] == [1, 2, 3]
+    assert [p.n for p in pages if p.words_in_picture] == [1, 2, 3]
+    for p in pages:
+        with Image.open(slides_dir(tmp_path / "unit") / p.image) as picture:
+            assert picture.width == 2000
+
+
+@pytest.mark.parametrize("turn", [0, 90, 180, 270])
+def test_a_turned_page_is_cropped_where_the_learner_sees_it(tmp_path, turn):
+    # The visible part is a corner, so a crop turned the wrong way would miss the picture.
+    streams = [image(0, 0, 200, 100, shade) for shade in (1, 2, 3)]
+    pdf = cropped(make_pdf_from_streams(tmp_path, streams), (0, 0, 200, 100), turn)
+    assert found_in(pdf) == ([1, 2, 3], [1, 2, 3])
+
+
+@pytest.mark.parametrize("box", [(-50, -50, 700, 400), (10, 10, 10, 10)], ids=["larger", "empty"])
+def test_a_crop_box_that_cuts_nothing_changes_nothing(tmp_path, box):
+    streams = [page(image(0, 0, w, 360, shade), words("abc")) for shade, w in enumerate((320, 316), start=1)]
+    assert found_in(cropped(make_pdf_from_streams(tmp_path, streams), box)) == ([1, 2], [1])
 
 
 def test_a_page_without_area_holds_no_picture(tmp_path):

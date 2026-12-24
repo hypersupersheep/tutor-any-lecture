@@ -18,7 +18,7 @@ from .office import OfficePackage, child, children, local_name, namespace, names
 from .omml import to_latex
 from .pagenumbers import number_every_page, printed_numbers
 from .pdfpage import FOOTER_RE, PageText, read_page
-from .pdfpictures import picture_pages
+from .pdfpictures import picture_pages, visible_box
 from .plan import read_json
 from .source import SLIDE_PHOTO_SUFFIXES, SourceInfo, add_slide_digest, set_slide_digests, sha256_file
 from .textstats import cjk_runs, cjk_script
@@ -86,12 +86,16 @@ _PHOTO_PIXELS = 300_000_000
 
 
 def _draw_page(page) -> bytes | None:
-    """The picture of a pdfplumber page as a PNG, 2000 px on its longer side; ``None`` when it cannot be drawn."""
-    side = "width" if page.width >= page.height else "height"
+    """The picture of what a viewer shows of a pdfplumber page, or ``None`` when it cannot be drawn.
+
+    A PNG with 2000 px on its longer side.
+    """
+    left, top, right, bottom = visible_box(page)
     out = io.BytesIO()
     # Drawing (pypdfium2) and encoding (Pillow) raise many unrelated types, as opening a PDF does.
     try:
-        page.to_image(**{side: _LONGEST_SIDE}, antialias=True).save(out)
+        resolution = 72 * (_LONGEST_SIDE / max(right - left, bottom - top))
+        page.to_image(resolution=resolution, antialias=True).save(out)
     except Exception:
         return None
     return out.getvalue()

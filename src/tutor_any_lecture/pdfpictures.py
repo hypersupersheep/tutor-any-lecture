@@ -82,12 +82,30 @@ def _look(page, text: str) -> _Look:
     )
 
 
+def visible_box(page) -> tuple:
+    """The part of a pdfplumber page that a viewer shows: left, top, right, bottom, in the page's coordinates.
+
+    That is the CropBox, where it lies on the MediaBox. pdfplumber swaps the sides of the CropBox of
+    a turned page but does not turn it, so it is mirrored here. A page without a CropBox, or with an
+    empty one, shows its whole MediaBox.
+    """
+    page_left, page_top, page_right, page_bottom = page.mediabox
+    left, top, right, bottom = page.cropbox
+    if page.rotation in (180, 270):
+        left, right = page_left + page_right - right, page_left + page_right - left
+    if page.rotation in (90, 180):
+        top, bottom = page_top + page_bottom - bottom, page_top + page_bottom - top
+    left, right = max(left, page_left), min(right, page_right)
+    top, bottom = max(top, page_top), min(bottom, page_bottom)
+    return (left, top, right, bottom) if left < right and top < bottom else tuple(page.mediabox)
+
+
 def _share(page, image: dict) -> float:
-    """The part of ``image`` that lies on the page, as a share of the page; 0 on a page without area."""
-    area = page.width * page.height
+    """The part of ``image`` that a viewer shows, as a share of what it shows of the page; 0 without area."""
+    left, top, right, bottom = visible_box(page)
+    area = (right - left) * (bottom - top)
     if not area:
         return 0.0
-    left, top, right, bottom = page.bbox
     width = min(image["x1"], right) - max(image["x0"], left)
     height = min(image["bottom"], bottom) - max(image["top"], top)
     return max(0.0, width) * max(0.0, height) / area

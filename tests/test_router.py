@@ -513,6 +513,45 @@ def test_docx_is_a_transcript_only_with_time_stamps(tmp_path):
     assert plan["questions"] == []
 
 
+TIMETABLE = ["Monday", "09:00", "Lecture, Room 1", "11:00", "Seminar, Room 2"]
+
+
+@pytest.mark.parametrize("lines", [
+    TIMETABLE,
+    ["Alice Smith 09:00", "Lecture", "[Bob Jones] 11:00", "Seminar", "Room change: 1 --> 2"],
+], ids=["alone", "after a name"])
+@pytest.mark.parametrize("name", ["timetable.docx", "timetable.txt"])
+def test_a_timetable_is_not_a_transcript(tmp_path, name, lines):
+    touch(tmp_path, "lecture.mp4")
+    if name.endswith(".docx"):
+        make_docx(tmp_path, lines, name=name)
+    else:
+        (tmp_path / name).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    plan = route(tmp_path)
+    assert plan["files"]["transcript"] == []
+    assert plan["files"]["other"] == [str(tmp_path.resolve() / name)]
+    assert ["acquire", "local"] in kinds(plan["steps"])
+    assert import_steps(plan) == []
+
+
+@pytest.mark.parametrize("lines", [
+    ["0:00", "welcome", "0:04", "to the course"],
+    ["4:59", "we start late"],
+    ["[09:00] welcome back", "[11:00] to the course"],
+    ["0:9:0.000 --> 0:9:4.000", "Alice Smith", "welcome back"],
+    ["00:09:00,000 --> 00:09:04,000", "welcome back"],
+], ids=["times alone", "just under five minutes", "stamps", "ranges", "captions"])
+@pytest.mark.parametrize("suffix", [".docx", ".txt"])
+def test_a_transcript_stays_one(tmp_path, lines, suffix):
+    if suffix == ".docx":
+        make_docx(tmp_path, lines, name="t.docx")
+    else:
+        (tmp_path / "t.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    plan = route(tmp_path)
+    assert plan["files"]["transcript"] == [str(tmp_path.resolve() / f"t{suffix}")]
+    assert kinds(plan["steps"]) == [["acquire", "import"]]
+
+
 # ---- Task 13: key frames for a video without slides -------------------------------
 
 

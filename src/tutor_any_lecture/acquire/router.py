@@ -2,7 +2,8 @@
 
 ``route()`` only plans: it starts no process, writes no file, creates no folder and
 makes no network call. The only files it opens are the ``.json``, ``.txt`` and ``.docx``
-files in the folder: a ``.txt`` or ``.docx`` is a transcript only when it has time stamps.
+files in the folder: a ``.txt`` or ``.docx`` is a transcript only when it has time stamps,
+and not the hours of a timetable.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from pathlib import Path
 from ..office import docx_lines
 from ..slides import photo_order
 from ..source import SLIDE_DECK_SUFFIXES, SLIDE_PHOTO_SUFFIXES
-from ..transcript import parse_meeting_export, parse_txt
+from ..transcript import Segment, has_range_or_stamp, parse_meeting_export, parse_txt
 from ..unit import UnitPaths
 from .panopto import load_extract
 
@@ -21,6 +22,8 @@ T = "tutor-any-lecture"
 
 # How much of a .txt is read to tell a transcript from other text.
 _TXT_HEAD_BYTES = 64 * 1024
+# In seconds: a transcript whose times stand alone or after a name starts before this.
+_LATEST_START = 300
 
 _BY_SUFFIX = {
     **{s: "video" for s in (".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v")},
@@ -72,20 +75,30 @@ def _is_importable(path: Path) -> bool:
     return False
 
 
+def _is_transcript(lines: list[str], segments: list[Segment]) -> bool:
+    """Whether ``segments``, read from ``lines``, are speech and not the entries of a timetable.
+
+    "09:00" on a line of its own, or after a name, is a time of a meeting export and an hour of a
+    timetable. Read as a time of a recording, a timetable starts minutes into it.
+    """
+    return bool(segments) and (segments[0].start < _LATEST_START or has_range_or_stamp(lines))
+
+
 def _is_timed_txt(path: Path) -> bool:
-    """The first 64 KiB give a segment, read as ``acquire import`` reads a .txt."""
+    """The first 64 KiB, read as ``acquire import`` reads a .txt, give a transcript."""
     try:
         with open(path, "rb") as f:
             text = f.read(_TXT_HEAD_BYTES).decode("utf-8-sig", errors="replace")
-        return bool(parse_txt(text, None))
+        return _is_transcript(text.splitlines(), parse_txt(text, None))
     except Exception:
         return False
 
 
 def _is_timed_docx(path: Path) -> bool:
-    """A .docx whose lines give a segment; one that cannot be read is not a transcript."""
+    """A .docx whose lines give a transcript; one that cannot be read is not one."""
     try:
-        return bool(parse_meeting_export(docx_lines(path), None))
+        lines = docx_lines(path)
+        return _is_transcript(lines, parse_meeting_export(lines, None))
     except Exception:
         return False
 

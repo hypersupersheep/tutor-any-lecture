@@ -200,6 +200,32 @@ def test_vtt_keeps_text_in_angle_brackets():
     assert parse_vtt(vtt) == [Segment(1.0, 3.0, "if x <c and y> d then <code> stays, Hello there")]
 
 
+CROWDED = """1
+00:00:01,000 --> 00:00:03,000
+Hello there.
+2
+00:00:03,000 --> 00:00:05,000
+In 2024
+it was
+3
+00:00:05,000 --> 00:00:07,500
+Bye.
+"""
+
+
+@pytest.mark.parametrize("text", [CROWDED, CROWDED.replace("2\n00", " \n2\n00")], ids=["none", "a space"])
+def test_cues_without_blank_lines(text):
+    cues = [Segment(1.0, 3.0, "Hello there."), Segment(3.0, 5.0, "In 2024 it was"), Segment(5.0, 7.5, "Bye.")]
+    assert parse_srt(text) == cues
+    assert parse_vtt("WEBVTT\n\n" + text.replace(",", ".")) == cues
+    assert parse_vtt("WEBVTT\n" + text.replace(",", ".")) == cues
+
+
+def test_an_arrow_in_a_cue_is_text():
+    srt = "1\n00:00:01,000 --> 00:00:03,000\nx --> y\n7\n00:00:01 --> later\n"
+    assert parse_srt(srt) == [Segment(1.0, 3.0, "x --> y 7 00:00:01 --> later")]
+
+
 def test_vtt_entities_decoded():
     vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nQ&amp;A: a &lt; b &gt; c&nbsp;d &lt;i&gt;\n"
     assert parse_vtt(vtt) == [Segment(1.0, 3.0, "Q&A: a < b > c d <i>")]

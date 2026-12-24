@@ -148,15 +148,26 @@ def _blocks(text: str) -> list[list[str]]:
     return blocks
 
 
+def _cues(block: list[str]) -> list[list[str]]:
+    """``block`` cut before every timing line, or before the line of digits right above it, the cue's number."""
+    cuts = [0]
+    for i, line in enumerate(block):
+        if _TIMING.fullmatch(line):
+            cuts.append(i - 1 if i and _CUE_NUMBER.fullmatch(block[i - 1].strip()) else i)
+    return [block[start:end] for start, end in zip(cuts, [*cuts[1:], len(block)])]
+
+
 def _read_cues(text: str, clean=None) -> list[Segment]:
     """The cue reader shared by SRT and VTT. ``clean`` removes format-specific tags.
+
+    A timing line begins a new cue, also where no blank line stands before it.
 
     Each payload line is cleaned first, so a tag at a line end cannot hide a character from
     ``join_lines``; the lines are then joined with ``join_lines`` (no space at a break between
     two characters of a script written without spaces) and whitespace is collapsed.
     """
     segments: list[Segment] = []
-    for block in _blocks(text):
+    for block in (cue for block in _blocks(text) for cue in _cues(block)):
         idx = next((i for i, line in enumerate(block) if "-->" in line), None)
         if idx is None:  # WEBVTT header, NOTE, STYLE, REGION
             continue
@@ -283,6 +294,14 @@ def _header_seconds(line: str) -> float | None:
     if m is None or (m.group(1) is not None and not _is_speaker(m.group(1))):
         return None
     return clock_seconds(m.group(2))
+
+
+def has_range_or_stamp(lines: list[str]) -> bool:
+    """Whether a line is a range (``<t> --> <t>``) or starts with a ``[m:ss]`` stamp.
+
+    A text that gives segments without one has its times alone on a line or after a name.
+    """
+    return any(_TIMING.fullmatch(line) or _RANGE.fullmatch(line.strip()) or _STAMP.match(line) for line in lines)
 
 
 def parse_meeting_export(lines: list[str], duration: float | None) -> list[Segment]:
