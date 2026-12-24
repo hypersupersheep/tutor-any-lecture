@@ -3,7 +3,7 @@ import shutil
 
 import pytest
 from conftest import fx
-from tutor_any_lecture.citations import link_unit
+from tutor_any_lecture.citations import NO_SLIDES, link_unit
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.unit import UnitPaths
 from tutor_any_lecture.notecheck import cited_quote_contexts, cut_note, measure_note
@@ -2063,3 +2063,205 @@ def test_a_photo_with_a_time_is_found_by_it_too(tmp_path):
     assert quote_source_details(run_verify(board_unit(tmp_path / "near", photos, text.format("(4:30)")))) == []
     assert quote_source_details(run_verify(board_unit(tmp_path / "far", photos, text.format("(9:00)")))) == [
         f"quote '{THEOREM}' is not at (9:00); found on slide 1"]
+
+
+# ---- quotations that say something else than their source ----
+
+
+SAME_RATE = "The rate is the same, the base is bigger, so the second year pays more."
+
+
+def quoted(tmp_path, quote, cited, page=None, formulas=None):
+    """Local helper: (status, quote_source details) of the ok unit with this quotation added to its note."""
+    u = copy_fixture("ok", tmp_path)
+    add_segment(u, 178, 180, SAME_RATE)
+    if page is not None:
+        change_page(u, 3, text=page, formulas=formulas)
+    append_to_note(u, f"\n\nIt says {quote} {cited}.\n")
+    r = run_verify(u)
+    return entry(r, "citations")["status"], quote_source_details(r)
+
+
+def test_a_quotation_in_typed_single_marks_is_looked_up(tmp_path):
+    assert quoted(tmp_path / "a", f"'{SAME_RATE[:-1]}'", "(2:59)") == ("PASS", [])
+    status, [detail] = quoted(tmp_path / "b", "'The rate is the same, the base is smaller'", "(2:59)")
+    assert status == "FAIL" and NOT_FOUND in detail
+
+
+@pytest.mark.parametrize("quote, missing", [
+    ("The rate is the same … always smaller", "always smaller"),
+    ("Never … the base is bigger", "never"),
+    ("The rate is the same … is bigger", None),
+    ("[T]he rate is the same … [and] base", None),
+])
+def test_a_short_part_must_stand_at_the_cited_place(tmp_path, quote, missing):
+    expected = [] if missing is None else [f"quote '{quote}': its part '{missing}' is not at (2:59)"]
+    assert quoted(tmp_path, f'"{quote}"', "(2:59)") == ("WARN" if missing else "PASS", expected)
+
+
+SIGNS_PAGE = "P(A) < P(B) for every such event, and x ≥ 3 → the rate is −0.5 percent, well-known since 2008–2009"
+
+
+@pytest.mark.parametrize("quote, same", [
+    ("P(A) < P(B) for every such event", True),
+    ("P(A)<P(B) for every such event, and x >= 3, the rate is -0.5 percent", True),
+    ("percent, well known since 2008-2009", True),
+    ("P(A) > P(B) for every such event", False),
+    ("P(A) = P(B) for every such event", False),
+    ("and x > 3 → the rate", False),
+    ("the rate is 0.5 percent", False),
+])
+def test_the_signs_of_a_quotation_from_a_slide(tmp_path, quote, same):
+    expected = [] if same else [f"quote '{quote}' has other signs (<, >, =, + or −) than (slide 3)"]
+    assert quoted(tmp_path, f'"{quote}"', "(slide 3)", SIGNS_PAGE) == ("PASS" if same else "WARN", expected)
+
+
+def test_signs_are_not_asked_of_what_was_said(tmp_path):
+    page = "The rate is the same = the base is bigger"
+    quote = f'"{SAME_RATE[:-1]}"'
+    assert quoted(tmp_path / "a", quote, "(slide 3, 2:59)", page) == ("PASS", [])
+    # An equation that is spelled in another way: the words around it decide.
+    page, quote = r"If $a_{1}<b$ then the rate is fixed", r'"If $a_1<b$ then the rate is fixed"'
+    assert quoted(tmp_path / "b", quote, "(slide 3)", page, 1) == ("PASS", [])
+
+
+# ---- the first word of a sentence ----
+
+
+def test_a_word_that_opens_a_sentence_is_no_part_of_the_name(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    add_segment(u, 178, 180, "keynes friedman python java alice pays bob bob gains monte carlo suppose theorem")
+    append_to_note(u, "\n\nDid Keynes agree? When Friedman wrote, Keynes had died. Only Python has it. Unlike Java, "
+                      "Python is slow. If Alice pays Bob, Bob gains. But Monte Carlo works. Suppose Alice pays (2:59).\n"
+                      "\n- As Keynes said (2:59)\n\n| a | b |\n|---|---|\n| Unlike Java | x (2:59) |\n")
+    assert entry(run_verify(u), "terms") == {"name": "terms", "status": "PASS", "details": []}
+    append_to_note(u, "\n\nWhen Friedmann wrote, Bayes Theorem was old, and The Theorem too (2:59). Bayes Theorem holds.\n")
+    assert entry(run_verify(u), "terms")["details"] == [
+        f"not in the transcript or slides: {term}" for term in ("When Friedmann", "Bayes Theorem", "The Theorem")]
+
+
+# ---- Chinese ordinals, decades and school years ----
+
+
+def test_chinese_ordinals_with_a_space_and_longer_words_are_no_amounts(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    add_segment(u, 178, 180, "In the 1990s it took 10 years.")
+    append_to_note(u, "\n\n我们在第 7 周再见，第 4 天复习；20 世纪 90 年代，3 年级的学生，20 周年，18 周岁；第 10 年年末 (2:59)。\n")
+    assert entry(run_verify(u), "numbers") == {"name": "numbers", "status": "PASS", "details": []}
+    append_to_note(u, "\n\n等了 6 周 (2:59)。\n")
+    assert entry(run_verify(u), "numbers")["details"] == ["in the note, not in the sources: 6 周"]
+
+
+def test_a_spaced_ordinal_of_the_transcript_is_not_asked_for(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    add_segment(u, 178, 180, "我们在第 7 周再见。")
+    assert entry(run_verify(u), "numbers") == {"name": "numbers", "status": "PASS", "details": []}
+
+
+# ---- a reason in the not-covered section lists nothing ----
+
+
+@pytest.mark.parametrize("line, missing", [
+    ("- slide 3: says the same as slide 4, unlike slides 5–6", [4, 5]),
+    ("- slide 3：与 slide 4 相同\n- slide 5：2 道题", [4]),
+    ("- **slides 3–4:** a joke, taken up on slide 5", [5]),
+    ("- slide 3: a joke; slides 4–5: small talk", []),
+    ("- Left out: slide 3 and slides 4–5", []),
+    ("- slide 3, slides 4-5: the title pages", []),
+])
+def test_a_slide_named_in_a_reason_is_not_listed(tmp_path, line, missing):
+    assert entry(run_verify(five_slide_unit(tmp_path, line + "\n")), "coverage")["details"] == [
+        f"slide {n} is neither cited nor listed in the not-covered section" for n in missing]
+
+
+@pytest.mark.parametrize("line, details", [
+    ("- 3:00–5:00: a story, taken up again at 5:00–10:00", left_out("5:00–10:00")["details"]),
+    ("- 3:00–5:00：故事，5:00–10:00 接着讲", left_out("5:00–10:00")["details"]),
+    ("- 3:00–5:00: a story; 5:00–10:00: a film", []),
+])
+def test_a_time_named_in_a_reason_is_not_listed(tmp_path, line, details):
+    u = long_unit(tmp_path)
+    replace_in_note(u, "- slide 3\n", f"- slide 3\n{line}\n")
+    assert entry(run_verify(u), "coverage")["details"] == details
+
+
+# ---- what a note in another language writes alike, slides that are not there, answers and wrapped lines ----
+
+
+@pytest.mark.parametrize("lang, right, wrong", [
+    ("es", "Tras 5 años y 30 días, 3,5 % y 5 %, unos 100 €", "Tras 50 años, 6 %"),
+    ("ru", "Через 5 лет и 30 дней, 3,5 % и 5 %, это 100 €", "Через 50 лет, 6 %"),
+])
+def test_numbers_compares_only_what_a_note_in_another_language_writes_alike(tmp_path, lang, right, wrong):
+    said = "After 5 years and 30 days it is 3.5% and 5%, about €100."
+    not_applied = "units of time, amounts of money and decimals: not applied for this language, compare them yourself"
+    for i, (written, missing) in enumerate(((right, []), (wrong, [
+            "in the sources, not in the note: 5%", "in the note, not in the sources: 6 %"]))):
+        u = copy_fixture("ok", tmp_path / str(i))
+        set_languages(u, lang)
+        add_segment(u, 170, 175, said)
+        append_to_note(u, f"\n\n{written} (2:52).\n")
+        assert entry(run_verify(u), "numbers") == {
+            "name": "numbers", "status": "WARN", "details": [*missing, not_applied]}
+
+
+def test_a_slide_cited_in_a_unit_without_slides_fails(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    UnitPaths(u).pages.unlink()
+    e = entry(run_verify(u), "citations")
+    assert e["status"] == "FAIL"
+    assert [d for d in e["details"] if "no slides" in d] == [f"slide 1: {NO_SLIDES}"]
+
+
+ANSWER = "He says \"{}\" ({})."
+
+
+@pytest.mark.parametrize("section", ["pretest", "check"])
+@pytest.mark.parametrize("answer, name, status", [
+    (ANSWER.format("compounding means interest on interest", "1:35"), "citations", "PASS"),
+    (ANSWER.format("compounding means interest on nothing", "1:35"), "citations", "FAIL"),
+    (ANSWER.format("compounding means interest on interest", "0:05"), "citations", "WARN"),
+    ("He says \"compounding means interest on interest\".", "structure", "FAIL"),
+])
+def test_quotations_in_the_answers_of_the_questions(tmp_path, section, answer, name, status):
+    u = copy_fixture("ok", tmp_path)
+    path = UnitPaths(u).explanation
+    md = path.read_text(encoding="utf-8")
+    old = {"pretest": "220.50", "check": "The effective annual rate of each account."}[section]
+    assert md.count(old) == 1
+    path.write_text(md.replace(old, answer), encoding="utf-8", newline="\n")
+    before = measure_note(md, "en", "deep", 3)
+    assert entry(run_verify(u), name)["status"] == status
+    assert measure_note(path.read_text(encoding="utf-8"), "en", "deep", 3) == before  # no prose of the note
+
+
+def test_a_question_and_the_other_marker_sections_hold_no_quotation(tmp_path):
+    u = copy_fixture("ok", tmp_path)
+    path = UnitPaths(u).explanation
+    md = path.read_text(encoding="utf-8")
+    md = md.replace("1. Someone invests", "1. A friend says \"the bank keeps all of it\". Someone invests")
+    md = md.replace("- slide 3\n", "- slide 3: \"what the bank does at night\"\n")
+    path.write_text(md, encoding="utf-8", newline="\n")
+    r = run_verify(u)
+    assert entry(r, "citations")["status"] == "PASS"
+    assert not any("quote" in d for d in entry(r, "structure")["details"])
+
+
+@pytest.mark.parametrize("text, details", [
+    # The lines of a paragraph, a list item and a box are read as one text.
+    ('He says "compounding means\ninterest on interest" (1:35), and the slide says "interest on the\ndeposit only" (slide 1).',
+     []),
+    ('- He says "compounding means\n  interest on interest" (1:35).', []),
+    ('> [!WARNING]\n> He says "compounding means\n> interest on interest" (1:35).', []),
+    ('He says "compounding means\ninterest on nothing" (1:35).',
+     ["quote 'compounding means interest on nothing' cited (1:35) is not in the transcript or the slides"]),
+    ('It is "compounding means\ninterest on interest" (0:05), and more\nof it (1:35).',
+     ["quote 'compounding means interest on interest' is not at (0:05); found at 1:30"]),
+    # A lone mark reaches no further than its paragraph, item or row.
+    ('> [!WARNING]\n> A pipe of 5" is wide.\n>\n> He says "compounding means interest on interest" (1:35).', []),
+    ('> [!WARNING]\n> - a pipe of 5"\n> - he says "compounding means interest on interest" (1:35)', []),
+])
+def test_a_quotation_goes_on_over_the_end_of_a_line(tmp_path, text, details):
+    u = copy_fixture("ok", tmp_path)
+    append_to_note(u, f"\n\n{text}\n")
+    assert quote_source_details(run_verify(u)) == details

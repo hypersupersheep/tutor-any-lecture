@@ -202,9 +202,8 @@ def test_writing_settles_quotes_measures_and_targets():
         assert s in quotations, s
     gate = read("references/gate.md")
     for s in (
-        "`quote_ratio` applies only to a Chinese, Japanese or Korean note of a lecture in another script; every "
-        "other pair uses `quote_share`, including an English note of a Chinese lecture and a Japanese note of a "
-        "Chinese lecture.",
+        "`quote_ratio` is for a Chinese, Japanese or Korean note of a lecture in another script, `quote_share` for "
+        "every other note, a Japanese one of a Chinese lecture included.",
         "The obsidian target's `[[#…]]` links and `==highlights==` do not render on GitHub: write for the markdown "
         "target when the note will be read there.",
         "On the markdown target never write `[[#…]]` links: the gate does not check them there, and GitHub shows "
@@ -613,7 +612,7 @@ def test_documents_say_what_the_gate_reads():
         return line
 
     assert "45 seconds or longer" in row("coverage")
-    for s in ("£1,250", "has_picture", "万"):
+    for s in ("compared by its value and its unit", "has_picture", "万"):
         assert s in row("numbers"), s
     for heading, s in {
         "## Length": "code, formulas, citations, pictures, contents, the how-to-read text and marker sections count "

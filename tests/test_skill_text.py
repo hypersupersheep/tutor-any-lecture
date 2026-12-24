@@ -467,19 +467,18 @@ def test_gate_md_says_how_it_counts():
             "`NOTE box '…' has no (tutor)`",
         ),
         "Quotations": (
-            "from 15 characters on, or from 6 when it holds a CJK character", "left to right on one line, never nested",
+            "from 15 characters on, or from 6 when it holds a CJK character", "left to right in one paragraph, list item or table row, also over the end of a line, never nested",
             "an `’` followed by a letter or digit is an apostrophe", "the first one after it in the same place",
             "the page that the section named last", "60 seconds to either side", "Letter case and punctuation do not matter",
             "three words or six CJK characters", "box, caption, list item or table row",
             "doubles each backslash", "drop the quotation marks",
             "correct the citation next to the quotation", "quote a whole clause", "the speaker the label names",
             "more than three FAIL at any density", "| `quote_share` | 0.10 | 0.25 | 0.40 |", "| `quote_ratio` | 0.2 | 0.6 | 1.2 |",
-            "Above the line", "below it",
+            "divided by all characters of what counts in the length",
         ),
         "Time links": (
-            "`([13:42](<url>&t=822s)–14:05)`", "`no source.json in the unit: no video to link to`",
-            "`the source is not an online video`", "`source.json has no video address`",
-            "`no time links for <host>: the times stay plain`", "points at another time than its text or holds no time",
+            "`([13:42](<url>&t=822s)–14:05)`", "`no time links for <host>: the times stay plain`",
+            "points at another time than its text or holds no time",
             "items.json, cards.json and map.json stay plain",
         ),
     }.items():
@@ -691,7 +690,7 @@ def test_documents_name_the_pictures_of_a_note():
     gate = read(REFERENCES / "gate.md")
     checks = section(gate, "The nine checks, in order")
     structure = table_row(checks, "`structure`")
-    for s in ("`picture_file`", "`picture_text`", "`![text][ref]`", "several lines",
+    for s in ("`picture_file`", "`picture_text`", "`<img …>` on one line", "write no other form",
               "(a picture whose description runs over several lines, without a path, "):
         assert s in structure, s
     assert "shows none" in table_row(checks, "`coverage`")

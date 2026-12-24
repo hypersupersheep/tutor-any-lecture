@@ -7,6 +7,7 @@ import pytest
 
 from conftest import fx
 from tutor_any_lecture import handout_checks, markup
+from tutor_any_lecture.citations import NO_SLIDES
 from tutor_any_lecture.cli import main
 from tutor_any_lecture.handout_checks import validate_unit
 from tutor_any_lecture.unit import UnitPaths
@@ -356,6 +357,12 @@ def test_citation_outside_the_lecture(unit):
     assert found(unit, "citations") == [("FAIL", ["line 9: slide 40 > 3"])]
     write_handout(unit, after_the_text("| a | b |\n|--|--|\n| c | d (15:00) |\n"))
     assert found(unit, "citations") == [("FAIL", ["line 20: 15:00 > duration 3:00"])]
+
+
+def test_a_slide_cited_in_a_unit_without_slides(unit):
+    UnitPaths(unit).pages.unlink()
+    ((status, details),) = found(unit, "citations")
+    assert (status, details[0]) == ("FAIL", f"line 2: slide 1: {NO_SLIDES}")
 
 
 def test_each_citation_has_the_line_it_stands_in(unit):

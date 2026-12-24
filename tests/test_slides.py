@@ -10,6 +10,7 @@ from tutor_any_lecture.slides import (
     extract_pdf,
     load_pages,
     max_label,
+    min_label,
     page_words,
     set_page_text,
     slide_terms,
@@ -85,6 +86,11 @@ def test_max_label_counts_unlabelled_page_by_position():
     pages = [Page(1, "1", "a\n1/2"), Page(2, "2", "b\n2/2"), Page(3, None, "Appendix")]
     assert max_label(pages) == 3
     assert max_label([]) == 0
+
+
+def test_a_deck_may_count_from_zero():
+    title, second = Page(1, "0", "a"), Page(2, "1", "b")
+    assert (min_label([title, second]), min_label([second]), min_label([])) == (0, 1, 1)
 
 
 def test_term_list_order_dedup_and_footer():

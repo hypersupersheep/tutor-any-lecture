@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
+from bisect import bisect_right
 from typing import NamedTuple
 
 from .checks import NOT_APPLIED, CheckResult
@@ -23,6 +24,7 @@ from .passages import (
     CODE_HOLD_RE,
     DETAILS_TAG_RE,
     HEADING_RE,
+    LIST_ITEM_RE,
     TOC_MARKDOWN_RE,
     TOC_OBSIDIAN_RE,
     CutNote,
@@ -104,10 +106,10 @@ H4_RE = re.compile(r"^#{4,6} ")
 NUMBERED_HEADING_RE = re.compile(r"^#+ *(?:\d+[.)]|\d+(?:\.\d+)+[.)]?) ")
 CALLOUT_RE = re.compile(r"^\s*>\s*\[!([A-Za-z]+)\]")
 NUMBERED_ITEM_RE = re.compile(r"^\s*\d+[.)]\s+")
-# The (open, close) quotation mark pairs. On one line marks pair left to right, never
+# The (open, close) quotation mark pairs. In one paragraph marks pair left to right, never
 # nested: an opening mark takes the first closing mark of its pair after it.
 QUOTE_PAIRS = (
-    ('"', '"'), ("“", "”"), ("„", "“"), ("„", "”"), ("«", "»"), ("»", "«"),
+    ('"', '"'), ("'", "'"), ("“", "”"), ("„", "“"), ("„", "”"), ("«", "»"), ("»", "«"),
     ("‘", "’"), ("‚", "‘"), ("‹", "›"), ("「", "」"), ("『", "』"), ("＂", "＂"),
 )
 
@@ -115,15 +117,18 @@ QUOTE_PAIRS = (
 def _inline_quote_pattern(pairs) -> re.Pattern:
     """One alternative per opening mark, its text in a group, up to the first of its closing marks.
 
-    An ’ followed by a letter or digit is an apostrophe and closes nothing.
+    An ’ or a ' followed by a letter or digit is an apostrophe and closes nothing. A ' opens a quotation
+    only when no letter or digit outside CJK stands before it and a letter, a bracket or a cut follows, so
+    that the ones in "the students' answers" and "the '90s" open none.
     """
     closers: dict[str, list[str]] = {}
     for o, c in pairs:
         closers.setdefault(o, []).append(c)
     alternatives = []
     for o, cs in closers.items():
-        close = "|".join(r"’(?![^\W_])" if c == "’" else re.escape(c) for c in cs)
-        alternatives.append(f"{re.escape(o)}(.*?)(?:{close})")
+        close = "|".join(rf"{c}(?![^\W_])" if c in "'’" else re.escape(c) for c in cs)
+        opening = rf"(?<!(?!{CJK_RE.pattern})[^\W_])'(?=[^\W\d_]|[\[…$])" if o == "'" else re.escape(o)
+        alternatives.append(f"{opening}(.*?)(?:{close})")
     return re.compile("|".join(alternatives))
 
 
@@ -221,6 +226,26 @@ def cut_note(md: str) -> CutNote:
     return cut(md, marker_section_lines(md.split("\n")))
 
 
+def _answer_lines(lines: list[str]) -> set[int]:
+    """The indexes of the lines of the folded answers in the pretest and check sections."""
+    found: set[int] = set()
+    for name, start, end in _sections(lines):
+        depth = 0
+        for i in range(start + 1, end) if name in ("pretest", "check") else ():
+            if depth or lines[i].lstrip().startswith("<details"):
+                found.add(i)
+            depth = max(0, depth + lines[i].count("<details") - lines[i].count("</details>"))
+    return found
+
+
+def _quoting_places(md: str) -> list[tuple[CutNote, list[Place]]]:
+    """The places whose quotations are looked up: those of the note, then those of the answers of its questions."""
+    lines = md.split("\n")
+    answers = _answer_lines(lines)
+    note, with_answers = cut_note(md), cut(md, marker_section_lines(lines) - answers)
+    return [(note, note.places()), (with_answers, [p for p in with_answers.places() if p.start in answers])]
+
+
 # ---------------------------------------------------------------- text helpers
 
 
@@ -231,17 +256,17 @@ def _is_quote(inner: str) -> bool:
 
 
 class _Quoted(NamedTuple):
-    """A quoted span of a line: its words, where its marks begin and end, and the text round it."""
+    """A quoted span of a text: its words, where its marks begin and end, and the text round it."""
 
     words: str
     start: int
     end: int
     lead_in: str  # the text before the opening mark back to the last clause end
-    tail: str  # the text after the closing mark up to the next clause end or the line's end
+    tail: str  # the text after the closing mark up to the next clause end or the text's end
 
 
 def _quoted_spans(line: str) -> list[_Quoted]:
-    """The quoted spans long enough to be a quotation on one line, marks paired left to right."""
+    """The quoted spans of ``line`` long enough to be a quotation, marks paired left to right."""
     out = []
     for m in INLINE_QUOTE_RE.finditer(line):
         inner = next(g for g in m.groups() if g is not None)
@@ -249,11 +274,6 @@ def _quoted_spans(line: str) -> list[_Quoted]:
             out.append(_Quoted(inner, *m.span(), CLAUSE_END_RE.split(line[: m.start()])[-1],
                                CLAUSE_END_RE.split(line[m.end() :])[0]))
     return out
-
-
-def _inline_quotes(line: str) -> list[str]:
-    """The quotations on one line that is not a '>' line."""
-    return [] if _is_quote_line(line) else [q.words for q in _quoted_spans(line)]
 
 
 def _is_quote_line(line: str) -> bool:
@@ -313,27 +333,43 @@ def _quoted_words(text: str) -> str:
     return _without_citations(text.replace(PICTURE_HOLD, " "))
 
 
-def _quotes_in(note: CutNote, place: Place) -> list[tuple[int, _Quoted]]:
-    """(line, quotation) of each one in ``place``, a blockquote apart."""
-    found = []
+def _quotes_in(note: CutNote, place: Place) -> list[tuple[tuple[int, int], tuple[int, int], _Quoted]]:
+    """(start, end, quotation) of each one in ``place``, a blockquote apart; start and end are (line, position).
+
+    A quotation goes on over the end of a line as its paragraph does: up to an empty line, a list item or a table row.
+    """
+    runs: list[list[tuple[int, str]]] = [[]]
     for i in range(place.start, place.end):
         line = note.lines[i]
         if place.kind == "box":  # its marks go, the positions stay
             line = BLOCKQUOTE_PREFIX_RE.sub(lambda m: " " * len(m.group()), line)
         elif _is_quote_line(line):
-            continue
-        found += [(i, q) for q in _quoted_spans(line)]
+            line = ""
+        if not line.strip() or LIST_ITEM_RE.match(line) or line.lstrip().startswith("|"):
+            runs.append([])
+        runs[-1].append((i, line))
+    found = []
+    for run in runs:
+        starts = [0]
+        for _, line in run:
+            starts.append(starts[-1] + len(line) + 1)
+
+        def at(position: int) -> tuple[int, int]:
+            k = bisect_right(starts, position) - 1
+            return run[k][0], position - starts[k]
+
+        found += [(at(q.start), at(q.end), q) for q in _quoted_spans(" ".join(line for _, line in run))]
     return found
 
 
 def cited_quotes(md: str, every_citation: bool = False) -> list[tuple[str, list[Citation]]]:
     """The quotations of the lecture prose that carry a citation, each with what it is held against.
 
-    Code, contents lines and the marker sections are not read. Inline code inside a quotation stays in
-    its text as written, and citation groups are removed from it. A blockquote that is no box is one
-    quotation. Each is held against its own citation (``CutNote.citations_of``), or with
-    ``every_citation`` against all the citations of ``md``. Blockquotes come first, then inline
-    quotations, each in document order.
+    Code and contents lines are not read, and of the marker sections only the answers in ``pretest`` and
+    ``check``, which come last. Inline code inside a quotation stays in its text as written, and citation
+    groups are removed from it. A blockquote that is no box is one quotation. Each is held against its
+    own citation (``CutNote.citations_of``), or with ``every_citation`` against all the citations of
+    ``md``. Blockquotes come first, then inline quotations, each in document order.
 
     Nothing inside a picture (its description, its title, an attribute) is a quotation; a caption is a
     place of its own.
@@ -345,43 +381,45 @@ def cited_quote_contexts(md: str, every_citation: bool = False) -> list[tuple[st
     """(quotation, citations, lead-in, tail) of each inline quotation, in the order ``cited_quotes``
     uses; blockquotes are left out, so these are the last entries of ``cited_quotes``.
 
-    The lead-in is the text on the quotation's line before its opening mark, back to the last
+    The lead-in is the text of the quotation's paragraph before its opening mark, back to the last
     ``.``, ``!``, ``?``, ``;``, ``。``, ``！``, ``？`` or ``；``; the tail is the text after its
-    closing mark up to the next such mark or the line's end.
+    closing mark up to the next such mark or the paragraph's end.
     """
     return [(q, cits, *context) for q, cits, context in _cited(md, every_citation) if context is not None]
 
 
 def _cited(md: str, every_citation: bool) -> list[tuple[str, list[Citation], tuple[str, str] | None]]:
     """``cited_quotes`` with the (lead-in, tail) of each inline quotation; None for a blockquote."""
-    note = cut_note(md)
+    quoting = _quoting_places(md)
+    note = quoting[0][0]
     every = [c for group in note.groups(0, len(note.lines)) for c in group.citations] if every_citation else []
 
     def restore(text: str) -> str:
         return note.restore(text).replace(PICTURE_HOLD, "")
 
     blocks, inline = [], []
-    for place in note.places():
+    for note, place in ((note, place) for note, places in quoting for place in places):
         if place.kind == "blockquote":
             text = note.text(place.start, place.end)
-            cits = every or note.citations_of(place, place.start, 0, 0)
+            cits = every or note.citations_of(place, (place.start, 0), (place.start, 0))
             if cits and not shows_only_pictures(text):
                 words = " ".join(BLOCKQUOTE_PREFIX_RE.sub("", line) for line in text.split("\n"))
                 blocks.append((restore(_quoted_words(words)), cits, None))
             continue
-        for i, q in _quotes_in(note, place):
-            if cits := every or note.citations_of(place, i, q.start, q.end):
+        for start, end, q in _quotes_in(note, place):
+            if cits := every or note.citations_of(place, start, end):
                 inline.append((restore(_quoted_words(q.words)), cits, (restore(q.lead_in), restore(q.tail))))
     return blocks + inline
 
 
-def _uncited_quotes(note: CutNote) -> tuple[list[str], list[str]]:
+def _uncited_quotes(md: str) -> tuple[list[str], list[str]]:
     """The blockquotes, and the places with a quotation, that neither cite nor stand in a passage that does."""
     blocks, inline = [], []
-    for place in note.places():
+    for note, place in ((note, place) for note, places in _quoting_places(md) for place in places):
         shown = f"'{_short(note.written(place.start, place.end))}' has no citation"
         if place.kind == "blockquote":
-            if not note.cited_by(place, place.start, 0, 0) and not shows_only_pictures(note.text(place.start, place.end)):
+            cited = note.cited_by(place, (place.start, 0), (place.start, 0))
+            if not cited and not shows_only_pictures(note.text(place.start, place.end)):
                 blocks.append(f"blockquote {shown}")
         elif place.kind in ("paragraph", "box", "list item", "table row", "caption"):
             if not note.groups(*place.passage) and _quotes_in(note, place):
@@ -462,8 +500,17 @@ def _nonspace(s: str) -> int:
     return sum(1 for c in s if not c.isspace())
 
 
+def _is_script_mark(c: str) -> bool:
+    """A vowel or tone sign of a script, such as Thai or Hindi: GitHub keeps it in a heading's link.
+
+    The generic COMBINING marks and an emoji's variation selector belong to no script.
+    """
+    return unicodedata.category(c)[0] == "M" and not unicodedata.name(c, "").startswith(("COMBINING", "VARIATION"))
+
+
 def _slug(h: str) -> str:
-    return re.sub(r"[^\w\- ]", "", h.strip().lower()).replace(" ", "-")
+    kept = re.sub(r"[^\w\- ]", lambda m: m.group() if _is_script_mark(m.group()) else "", h.strip().lower())
+    return kept.replace(" ", "-")
 
 
 def _num(x: float) -> str:
@@ -486,7 +533,8 @@ def _not_applied(name: str) -> CheckResult:
 # ---------------------------------------------------------------- rules
 
 
-def _toc_problems(w_lines: list[str], target: str) -> list[str]:
+def _toc_problems(w_lines: list[str], written: list[str], target: str) -> list[str]:
+    """``written`` holds the lines of ``w_lines`` with their inline code: a slug keeps its words."""
     h2 = [line[3:].strip() for line in w_lines if line.startswith("## ")]
     problems: list[str] = []
     if target == "obsidian":
@@ -498,7 +546,7 @@ def _toc_problems(w_lines: list[str], target: str) -> list[str]:
         return problems
     counts: dict[str, int] = {}
     h2_slugs: set[str] = set()
-    for line in w_lines:
+    for line in written:
         if not HEADING_RE.match(line):
             continue
         base = _slug(line.lstrip("#"))
@@ -687,8 +735,10 @@ def _counts(note: CutNote, lang: str) -> dict:
     """
     indexes = note.prose_lines()
     prose = _joined(note, indexes)
-    inline = [q for i in indexes for q in _inline_quotes(note.lines[i])]
-    blocks = [note.lines[b.start : b.end] for b in note.blocks if b.kind == "quote" and b.start in set(indexes)]
+    own = set(indexes)
+    inline = [q.words for place in note.places() if place.kind != "box" and place.start in own
+              for _, _, q in _quotes_in(note, place)]
+    blocks = [note.lines[b.start : b.end] for b in note.blocks if b.kind == "quote" and b.start in own]
     blocks = [lines for lines in blocks if not shows_only_pictures("\n".join(lines))]
     return {
         "units": _length(prose, lang),
@@ -801,6 +851,7 @@ def check_note(
     # strip_code keeps one line per line outside fenced blocks: map W's lines back to the note's.
     raw_lines = md.split("\n")
     w_line_numbers = [n for n, fenced in enumerate(fenced_lines(raw_lines), 1) if not fenced]
+    unfenced = [raw_lines[n - 1] for n in w_line_numbers]
     p = _prose(md)
     bodies = marker_sections(w)
     w_lines = w.split("\n")
@@ -829,13 +880,13 @@ def check_note(
         if m and m.group(1).upper() not in CALLOUT_TYPES:
             bad_callouts.append(f"callout type [!{m.group(1)}] is not allowed")
     results.append(_result("callout_type", "FAIL", bad_callouts))
-    results.append(_result("toc_mismatch", "FAIL", _toc_problems(w_lines, target)))
+    results.append(_result("toc_mismatch", "FAIL", _toc_problems(w_lines, unfenced, target)))
     results.append(_result("details_missing", "FAIL", _details_problems(bodies)))
     results.append(_result("details_shape", "FAIL", _details_shape_problems(outside_code)))
 
     crowded, too_many = [], False
     for place in note.paragraphs():
-        n = sum(len(_inline_quotes(note.lines[i])) for i in range(place.start, place.end))
+        n = len(_quotes_in(note, place))
         shown = f"{n} quotes in paragraph '{_short(note.written(place.start, place.end))}'"
         if n > THRESHOLDS["quotes_per_paragraph"]:
             too_many = True
@@ -844,7 +895,7 @@ def check_note(
             crowded.append(f"{shown}, at most 1 for {quote_density}")
     results.append(_result("quotes_per_paragraph", "FAIL" if too_many else "WARN", crowded))
 
-    uncited_blocks, uncited_quotes = _uncited_quotes(note)
+    uncited_blocks, uncited_quotes = _uncited_quotes(md)
     results.append(_result("uncited_blockquote", "FAIL", uncited_blocks))
     results.append(_result("uncited_quote", "FAIL", uncited_quotes))
 

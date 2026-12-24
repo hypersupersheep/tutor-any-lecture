@@ -21,6 +21,7 @@ from tutor_any_lecture.conceptmap import load_map
 from tutor_any_lecture.config import config_dir
 from tutor_any_lecture.handout import read_handout
 from tutor_any_lecture.selftest import run_selftest
+from tutor_any_lecture.slides import Page, write_pages
 from tutor_any_lecture.unit import UnitPaths
 
 # ---- the page of the second pass (K1) ---------------------------------------------------
@@ -91,6 +92,8 @@ NO_BROWSER = ("handout render: no Chromium-family browser found; install Chrome,
 def write_handout(unit, text):
     unit.mkdir(parents=True, exist_ok=True)
     UnitPaths(unit).handout.write_text(text, encoding="utf-8", newline="\n")
+    if not UnitPaths(unit).pages.exists():  # the slides that the handouts here cite
+        write_pages(UnitPaths(unit).pages, [Page(n, None, f"Slide {n}") for n in range(1, 10)])
     return unit
 
 

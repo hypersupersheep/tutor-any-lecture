@@ -380,8 +380,8 @@ class CutNote:
         """The citation groups of these lines, in order."""
         return [Group(i, a, b, cited) for i in range(start, end) for a, b, cited in groups_in(self.lines[i])]
 
-    def cited_by(self, place: Place, line: int, start: int, end: int) -> list[Group]:
-        """The groups that the words of ``place`` from ``start`` to ``end`` of ``line`` are held against.
+    def cited_by(self, place: Place, start: tuple[int, int], end: tuple[int, int]) -> list[Group]:
+        """The groups that the words of ``place`` from ``start`` to ``end``, each a (line, position), are held against.
 
         The first group after them in the place, else the last one before them; for a blockquote, which is one
         quotation, all it has. In a place without one: the last of its passage before the place and the first
@@ -389,8 +389,8 @@ class CutNote:
         """
         own = self.groups(place.start, place.end)
         if own and place.kind != "blockquote":
-            after = [g for g in own if (g.line, g.start) >= (line, end)]
-            return after[:1] or [g for g in own if (g.line, g.end) <= (line, start)][-1:]
+            after = [g for g in own if (g.line, g.start) >= end]
+            return after[:1] or [g for g in own if (g.line, g.end) <= start][-1:]
         near = own or self.groups(place.passage[0], place.start)[-1:] + self.groups(place.end, place.passage[1])[:1]
         return near or (self._cited_below(place) if place.kind == "blockquote" else [])
 
@@ -410,14 +410,14 @@ class CutNote:
                 return slides
         return []
 
-    def citations_of(self, place: Place, line: int, start: int, end: int) -> list[Citation]:
-        """What the words from ``start`` to ``end`` of ``line`` cite (``cited_by``). When that names no slide, the
-        page that the section named last (``page_named``) comes after it, each slide as a group of its own."""
-        cited = [c for group in self.cited_by(place, line, start, end) for c in group.citations]
+    def citations_of(self, place: Place, start: tuple[int, int], end: tuple[int, int]) -> list[Citation]:
+        """What the words from ``start`` to ``end``, each a (line, position), cite (``cited_by``). When that names no
+        slide, the page that the section named last (``page_named``) comes after it, each slide as a group of its own."""
+        cited = [c for group in self.cited_by(place, start, end) for c in group.citations]
         if not cited or any(c.kind == "slide" for c in cited):
             return cited
         return cited + [replace(c, raw=f"(slides {c.start}–{c.end})" if c.end else f"(slide {c.start})")
-                        for c in self.page_named(line, start)]
+                        for c in self.page_named(*start)]
 
     def after_last_citation(self, blocks: Sequence[Block]) -> tuple[bool, bool, list[str]]:
         """Of a passage or the inside of a box: whether it cites, whether it has a mark, and the texts after the

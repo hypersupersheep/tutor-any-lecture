@@ -325,6 +325,21 @@ def test_duplicate_heading_slugs_get_suffixes():
     ]
 
 
+@pytest.mark.parametrize("heading, right, wrong", [
+    ("The `lm` function", "the-lm-function", "the--function"),
+    ("`read_csv()` and `summary`", "read_csv-and-summary", "-and-"),
+    ("ดอกเบี้ยทบต้นคืออะไร", "ดอกเบี้ยทบต้นคืออะไร", "ดอกเบยทบตนคออะไร"),
+    ("चक्रवृद्धि ब्याज", "चक्रवृद्धि-ब्याज", "चकरवदध-बयज"),
+    # Marks that belong to no script are dropped: an emoji's variation selector, the dot of a small Turkish İ.
+    ("\u26a0\ufe0f Warning", "-warning", "warning"),
+    ("İki yöntem", "iki-yöntem", "ki-yöntem"),
+])
+def test_a_slug_keeps_code_and_vowel_signs(heading, right, wrong):
+    for slug, problems in ((right, []), (wrong, [f"TOC link #{wrong} matches no H2"])):
+        md = f"- [x](#{slug})\n\n## {heading}\n\nText.\n"
+        assert details_of(check_note(md, "en", "deep", 90, "markdown"), "toc_mismatch") == problems
+
+
 # ---- headings and length (Task 23) -------------------------------------------
 
 
@@ -574,6 +589,18 @@ def test_low_and_high_marks_pair():
 
 def test_apostrophe_does_not_close_a_single_quote():
     assert quotes_in("‘the lecturer’s rate is fixed now’ (0:30).") == ["the lecturer’s rate is fixed now"]
+
+
+@pytest.mark.parametrize("sentence, quotes", [
+    ("He says 'the lecturer's rate is fixed now' (0:30).", ["the lecturer's rate is fixed now"]),
+    ("*'[T]he rate is fixed now'*, 'the base is bigger now' (0:30).", ["[T]he rate is fixed now", "the base is bigger now"]),
+    ("他说'the rate is fixed now' (0:30)。", ["the rate is fixed now"]),
+    ("The students' answers and the banks' long list of rates (0:30).", []),
+    ("In the '90s the students' loans grew (0:30).", []),
+    ("L'intérêt des banques et l'argent des clients' (0:30).", []),
+])
+def test_typed_single_marks_are_quotes_and_apostrophes_are_not(sentence, quotes):
+    assert quotes_in(sentence) == quotes
 
 
 def test_short_cjk_quote_counts_from_six_characters():

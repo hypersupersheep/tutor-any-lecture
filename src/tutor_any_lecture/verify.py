@@ -50,7 +50,7 @@ from .notecheck import (
 from .notepictures import check_pictures, find_pictures
 from .passages import BLOCKQUOTE_PREFIX_RE, CutNote
 from .plan import Plan, load_plan, read_json, read_text
-from .slides import PHOTO_COPY_RE, Page, is_key_frame, load_pages, max_label, page_ranges, page_words
+from .slides import PHOTO_COPY_RE, Page, is_key_frame, load_pages, max_label, min_label, page_ranges, page_words
 from .source import SourceInfo
 
 # verify removes code exactly as check_note and units() do.
@@ -91,6 +91,8 @@ _DOLLAR_PLACEHOLDER = "\ue000"
 NOT_COVERED_SLIDE_RE = re.compile(r"slides\s+(\d+)\s*[–-]\s*(\d+)|slides?\s+(\d+)", re.IGNORECASE)
 # "3:00–10:00" or "3:00": two times joined by a hyphen, an en dash or an em dash are a range.
 NOT_COVERED_TIME_RE = re.compile(rf"(?<!\d)(?<!\d:)({TIME})(?:[^\S\n]*[-–—][^\S\n]*({TIME}))?(?!:?\d)")
+# The colon behind what an entry of the not-covered section names: its reason follows. "3:00" holds none.
+ENTRY_END_RE = re.compile(r"：|:(?!\d)")
 # coverage names this many stretches of the recording and counts the rest.
 STRETCHES_NAMED = 8
 # The citations check names this many key frames cited as slides, and counts the rest.
@@ -102,6 +104,13 @@ CALLOUT_TAG_RE = re.compile(r"\[![A-Za-z]+\][+-]?")
 LINK_TARGET_RE = re.compile(r"\]\([^)\n]*\)")
 URL_RE = re.compile(r"<https?://[^>\s]*>|https?://\S+")
 LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ɏḀ-ỿ]+")
+# What stands before the first word of a sentence, a line or a cell, bullets and opening marks aside.
+SENTENCE_START_RE = re.compile(r"(?:^|[.!?:;|…。！？：；])[^\w\n]*\Z", re.MULTILINE)
+# Words that open a sentence and are no name. A lecture may never say them, so its text cannot show that.
+SENTENCE_OPENERS = frozenset((
+    "although as because but despite did does hence if like neither once only since so though thus under unless "
+    "unlike until when whereas while without yet"
+).split())
 # Languages that capitalise every noun: a capital marks no term there.
 NOUN_CAPITAL_LANGS = ("de", "lb")
 # A Markdown link inside a citation group: shown as its text.
@@ -115,6 +124,15 @@ CJK_SPACE_RE = re.compile(rf" (?={CJK_RE.pattern})|(?<={CJK_RE.pattern}) ")
 _CJK_CHARS = CJK_RE.pattern[1:-1]
 WORD_EDGE_BEFORE = rf"(?<![^ {_CJK_CHARS}])"
 WORD_EDGE_AFTER = rf"(?![^ {_CJK_CHARS}])"
+# The signs that turn a statement round. An arrow, "==", and the ">>" of a caption file are none, and a
+# minus is one only right before a digit, where nothing but it can be meant.
+NO_SIGN_RE = re.compile(r"<?[-=]+>|<-+(?!\d)|<<+|>>+|={2,}")
+SIGN_RE = re.compile(r"[<>!]=|[<>=≤≥≦≧⩽⩾≠+±]|(?<![^\W_])[-−–](?=\d)")
+_SIGN_WORDS = {
+    "<": "lessthan", ">": "greaterthan", "=": "equals", "+": "plus", "±": "plusminus",
+    **dict.fromkeys(("<=", "≤", "≦", "⩽"), "atmost"), **dict.fromkeys((">=", "≥", "≧", "⩾"), "atleast"),
+    **dict.fromkeys(("!=", "≠"), "notequal"), **dict.fromkeys("-−–", "minus"),
+}
 QUOTE_WINDOW_S = 60
 QUOTE_MIN_WORDS = 3
 QUOTE_SHOWN_CHARS = 40
@@ -165,6 +183,11 @@ NUMBER_UNITS = {
     "hour": ("hour", "hours", "小时", "小時", "个小时", "個小時", "時間", "시간"),
     "minute": ("minute", "minutes", "分钟", "分鐘", "分間"),
 }
+# The languages whose words for the units stand above. A note in another one writes "5 años", "3,5 %" and "€ 1.250":
+# only whole percentages and basis points can be compared with the sources there.
+NUMBER_LANGS = ("en", "zh", "ja", "ko")
+_UNITS_OF_EVERY_LANGUAGE = ("%", "bp")
+NUMBERS_NOT_APPLIED = f"units of time, amounts of money and decimals: {NOT_APPLIED}, compare them yourself"
 _UNIT_KEY = {form: key for key, forms in NUMBER_UNITS.items() for form in forms}
 _UNIT_FORMS_RE = "|".join(
     # (?ai:...) folds ASCII case inside the form only; \b after it keeps Unicode word rules
@@ -197,13 +220,15 @@ NO_DIGIT = "^"
 _NUMBER = r"[0-9]+(?:,[0-9]{3}(?![0-9]))*(?:\.[0-9]+)?"
 # After an amount: more of a number that is written in a way not read here ("€3,5", "$2½").
 _NUMBER_ENDS = r"(?![0-9^]|[.,][0-9])"
+# 90 年代, 3 年级, 10 周年 and 18 周岁 are a decade, a school year, an anniversary and an age.
+_LONGER_WORD = r"(?!(?<=年)[代级級]|(?<=[周週])[年岁歲])"
 NUMBER_RE = re.compile(
     rf"百分之(?P<percent_of>{_NUMBER}){_NUMBER_ENDS}"
-    rf"|(?<![0-9])(?<![0-9],)(?P<number>{_NUMBER})[ \t]*(?P<unit>{_UNIT_FORMS_RE})"
+    rf"|(?<![0-9])(?<![0-9],)(?P<number>{_NUMBER})[ \t]*(?P<unit>{_UNIT_FORMS_RE}){_LONGER_WORD}"
     rf"|(?P<currency>[£$€¥])\s?(?P<amount>{_NUMBER}){_NUMBER_ENDS}"
     rf"(?:\s?(?P<scale_word>{_scale_forms(SCALE_WORDS)})|(?P<scale_letters>{_scale_forms(SCALE_LETTERS)}))?",
 )
-# Not numbers: a calendar year (1000 to 2999 before 年 or 년) and an ordinal (right after 第).
+# Not numbers: a calendar year (1000 to 2999 before 年 or 년) and an ordinal (after 第).
 CALENDAR_YEAR_UNITS = ("年", "년")
 ORDINAL_PREFIX = "第"
 
@@ -344,7 +369,7 @@ def time_in_slides_only(c: Citation) -> str:
 
 
 def _citation_problems(cits, pages, duration, transcript, slides_only) -> dict:
-    details = resolve(cits, max_label(pages) if pages else None, duration)
+    details = resolve(cits, max_label(pages), duration, min_label(pages))
     if transcript is None:
         if slides_only:
             details += [time_in_slides_only(c) for c in cits if c.kind == "time"]
@@ -413,6 +438,12 @@ def _quote_norm(text: str) -> str:
     return CJK_SPACE_RE.sub("", text)
 
 
+def _signs_as_words(text: str) -> str:
+    """``text`` with a word for each mathematical sign, which ``_quote_norm`` would drop."""
+    text = NO_SIGN_RE.sub(" ", unicodedata.normalize("NFKC", text))
+    return SIGN_RE.sub(lambda m: f" sign{_SIGN_WORDS[m.group()]} ", text)
+
+
 def _joined(texts) -> tuple[str, list[int]]:
     """``_quote_norm`` of the texts joined by spaces, and where each text starts in it.
 
@@ -478,25 +509,24 @@ def _spellings(text: str) -> Iterator[str]:
         yield spelling
 
 
-def _quote_parts(text: str) -> list[str]:
-    """The normalised parts of ``text`` between editorial marks, without the parts too short to check."""
-    parts = []
-    for raw in EDITORIAL_RE.split(text):
-        part = _quote_norm(raw)
-        if CJK_RE.search(part):
-            long_enough = len(part.replace(" ", "")) >= THRESHOLDS["quote_min_cjk_chars"]
-        else:
-            long_enough = len(part.split()) >= QUOTE_MIN_WORDS
-        if long_enough:
-            parts.append(part)
-    return parts
+def _is_long_enough(part: str) -> bool:
+    """Whether a normalised part says enough to be looked for anywhere in the sources."""
+    if CJK_RE.search(part):
+        return len(part.replace(" ", "")) >= THRESHOLDS["quote_min_cjk_chars"]
+    return len(part.split()) >= QUOTE_MIN_WORDS
+
+
+def _all_readings(quote: str) -> list[list[str]]:
+    """The normalised parts between editorial marks of each way to read ``quote`` (``_spellings``)."""
+    readings = [list(filter(None, map(_quote_norm, EDITORIAL_RE.split(text)))) for text in _spellings(_quote_text(quote))]
+    return [parts for i, parts in enumerate(readings) if parts and parts not in readings[:i]]
 
 
 def _readings(quote: str) -> list[list[str]]:
-    """The parts to check of each way to read ``quote`` (``_spellings``), without the ways that leave none."""
+    """The parts to check of each way to read ``quote``, without the ways that leave none."""
     readings: list[list[str]] = []
-    for text in _spellings(_quote_text(quote)):
-        parts = _quote_parts(text)
+    for all_parts in _all_readings(quote):
+        parts = list(filter(_is_long_enough, all_parts))
         if parts and parts not in readings:
             readings.append(parts)
     return readings
@@ -584,13 +614,21 @@ class _QuoteSources:
         until = min((time for time, _ in self.timed if time > hi), default=hi)
         return [text for time, text in self.timed if lo <= time <= until and text]
 
+    def slides_with_signs(self, cits) -> list[str]:
+        """The text of each slide citation, its signs as words."""
+        spans = _slide_spans(cits)
+        return [_joined(_signs_as_words(text) for n, text in self.slides if lo <= n <= hi)[0] for lo, hi in spans]
+
     def cited(self, c) -> list[str]:
         """The texts at one citation: the slides as one, or what was said and what stood in the picture."""
         if c.kind == "slide":
             lo, hi = _span(c.start, c.end)
             return [_joined(text for n, text in self.slides if lo <= n <= hi)[0]]
-        said = [self._window(c)[0]] if self.segments is not None else []
-        return said + self._in_the_picture(c)
+        return self.said(c) + self._in_the_picture(c)
+
+    def said(self, c) -> list[str]:
+        """What was said at a time citation, as one text; none when the unit has no transcript."""
+        return [self._window(c)[0]] if self.segments is not None else []
 
     def cited_all(self, cits) -> list[str]:
         """The texts at a quote's citations; none when they are all times of which the unit has no text."""
@@ -668,6 +706,30 @@ def _first_at(readings: list[list[str]], places: list[str]) -> list[str] | None:
     return next((parts for parts in readings if not _missing(parts, places)), None)
 
 
+def _short_part_missing(quote: str, places: list[str]) -> str | None:
+    """A part of ``quote`` too short to check that is at none of the cited places, where the longer ones are.
+
+    None when one way to read the quotation has all its parts there.
+    """
+    missing = [_missing(parts, places) for parts in _all_readings(quote)]
+    only_short = [parts for parts in missing if not any(map(_is_long_enough, parts))]
+    return next((parts[0] for parts in only_short), None) if all(missing) else None
+
+
+def _signs_differ(quote: str, cits, sources: _QuoteSources) -> bool:
+    """The words of ``quote`` are on a cited slide, but not with these mathematical signs.
+
+    Only slides are asked: a transcript spells out what was said. What a recording holds too is right.
+    """
+    slides = sources.slides_with_signs(cits)
+    if not slides:
+        return False
+    spoken = [text for c in cits if c.kind == "time" for text in sources.said(c)]
+    if spoken and _first_at(_readings(quote), spoken) is not None:
+        return False
+    return _first_at(_readings(_signs_as_words(quote)), slides + spoken) is None
+
+
 def _found_elsewhere(readings: list[list[str]], places: list[str], sources: _QuoteSources) -> str | None:
     """Where the first missing part is, of the first reading whose missing parts are all somewhere else."""
     for parts in readings:
@@ -689,6 +751,8 @@ def check_quote_source(md: str, transcript, pages, lang: str, every_citation: bo
     WARN, and so is an inline quote that the note gives to the wrong speaker (in an English or
     Chinese note, by the transcript's labels).
     A quote in a script the checks cannot split (``unsegmented``) is not looked up: WARN.
+    A quote found at its place is a WARN when a part too short to check is not there with the rest
+    (``_short_part_missing``), or when the slide has other signs (``_signs_differ``).
 
     When a part is missing and a cited slide holds equations, the quote is read again without
     its own equations, against the words of the slides (``page_words``): an equation can be
@@ -713,9 +777,10 @@ def check_quote_source(md: str, transcript, pages, lang: str, every_citation: bo
             worst = max(worst, "WARN", key=SEVERITY.__getitem__)
             continue
         there = _first_at(readings, places)
+        words_only = False
         if readings and there is None and _cites_formulas(cits, pages):
             words = words or _QuoteSources(transcript, pages, page_words)
-            sources, readings = words, _readings(_without_formulas(quote))
+            sources, readings, words_only = words, _readings(_without_formulas(quote)), True
             places = sources.cited_all(cits)
             there = _first_at(readings, places)
         cited = ", ".join(_dedupe([CITATION_LINK_RE.sub(r"\1", c.raw) for c in cits]))
@@ -724,6 +789,14 @@ def check_quote_source(md: str, transcript, pages, lang: str, every_citation: bo
             worst = max(worst, "WARN", key=SEVERITY.__getitem__)
             continue
         if there is not None:
+            # Between equations that are spelled in another way, neither the short parts nor the signs can be compared.
+            short = None if words_only else _short_part_missing(quote, places)
+            if short is not None:
+                details.append(f"quote '{shown}': its part '{short}' is not at {cited}")
+                worst = max(worst, "WARN", key=SEVERITY.__getitem__)
+            elif not words_only and _signs_differ(quote, cits, sources):
+                details.append(f"quote '{shown}' has other signs (<, >, =, + or −) than {cited}")
+                worst = max(worst, "WARN", key=SEVERITY.__getitem__)
             speaker = sources.speaker(there, cits) if context is not None and _checks_speakers(lang) else None
             if speaker is not None and _wrong_speaker(*context, speaker[0]):
                 details.append(f"quote '{shown}' is {speaker[0]}'s words at {format_seconds(speaker[1])}")
@@ -900,6 +973,30 @@ def _citations_in_the_text(note: CutNote) -> list[Citation]:
     return [c for i in range(note.body, len(note.lines)) if i not in left_out for c in parse(note.lines[i])]
 
 
+def _entries_not_covered(note: CutNote) -> str:
+    """What the not-covered section lists, without the reasons: a slide or a time in a reason is not listed.
+
+    A line is read up to the first colon behind a slide or a time. Further on, only a slide or a time with
+    a colon right behind it counts: "slide 2: a joke; slide 3: small talk". A link is read as its text,
+    because ``cite link`` links the times of this section too.
+    """
+    listed: list[str] = []
+    text = MD_LINK_URL_RE.sub(_link_text, "\n".join(marker_sections("\n".join(note.raw))["not-covered"]))
+    for line in text.split("\n"):
+        in_head = True
+        *before_colons, rest = ENTRY_END_RE.split(line)
+        for piece in before_colons:
+            places = [m for regex in (NOT_COVERED_SLIDE_RE, NOT_COVERED_TIME_RE) for m in regex.finditer(piece)]
+            if in_head:
+                listed.append(piece)
+                in_head = not places
+            else:
+                listed += [m.group() for m in places if not piece[m.end() :].strip(" \t*_)）")]
+        if in_head:
+            listed.append(rest)
+    return "\n".join(listed)
+
+
 def _is_too_long(c: Citation) -> bool:
     return c.kind == "time" and c.end is not None and abs(c.end - c.start) > THRESHOLDS["cited_range_s"]
 
@@ -907,8 +1004,7 @@ def _is_too_long(c: Citation) -> bool:
 def _cited_times(note: CutNote) -> list[tuple[float, float | None]]:
     """The times that the text cites and the not-covered section lists, as (start, end or None)."""
     times = [(c.start, c.end) for c in _citations_in_the_text(note) if c.kind == "time" and not _is_too_long(c)]
-    listed = MD_LINK_URL_RE.sub(_link_text, "\n".join(marker_sections("\n".join(note.raw))["not-covered"]))
-    for m in NOT_COVERED_TIME_RE.finditer(listed):
+    for m in NOT_COVERED_TIME_RE.finditer(_entries_not_covered(note)):
         times.append((clock_seconds(m.group(1)), clock_seconds(m.group(2)) if m.group(2) else None))
     return times
 
@@ -983,8 +1079,7 @@ def _named_only_apart(note: CutNote, numbers: list[int]) -> list[str]:
 def _check_coverage(cits, pages, md, note: CutNote, target: str, transcript: Transcript | None) -> dict:
     cited = _slide_spans(cits)
     listed: list[tuple[int, int]] = []
-    not_covered = "\n".join(marker_sections(md)["not-covered"])
-    for first, last, single in NOT_COVERED_SLIDE_RE.findall(not_covered):
+    for first, last, single in NOT_COVERED_SLIDE_RE.findall(_entries_not_covered(note)):
         if single:
             listed.append(_span(single, None))
         else:
@@ -1015,11 +1110,15 @@ def _terms_text(note_text: str) -> str:
     return URL_RE.sub(" ", text)
 
 
-def _terms(text: str) -> list[str]:
-    """Runs of 2+ Capitalized words joined by one space or hyphen, and words with an
-    internal capital that lie in no such run, in document order."""
+def _terms(text: str, in_lower_case: set[str]) -> list[tuple[str, str]]:
+    """(term, what of it must be in a source): runs of 2+ Capitalized words joined by one space or
+    hyphen, and words with an internal capital that lie in no such run, in document order.
+
+    The first word of a sentence has its capital from there. When it is one of the words
+    ``in_lower_case``, it need not belong to the name after it: "When Friedman" asks for "Friedman".
+    """
     words = list(LATIN_WORD_RE.finditer(text))
-    found: list[tuple[int, str]] = []
+    found: list[tuple[int, str, str]] = []
     in_run: set[int] = set()
     i = 0
     while i < len(words):
@@ -1032,13 +1131,16 @@ def _terms(text: str) -> list[str]:
             ):
                 j += 1
         if j > i:
-            found.append((words[i].start(), text[words[i].start() : words[j].end()]))
+            start, end = words[i].start(), words[j].end()
+            opens = words[i].group().lower() in in_lower_case and SENTENCE_START_RE.search(
+                text[text.rfind("\n", 0, start) + 1 : start])
+            found.append((start, text[start:end], text[words[i + 1].start() if opens else start : end]))
             in_run.update(range(i, j + 1))
         i = j + 1
     for k, w in enumerate(words):
         if k not in in_run and any(ch.isupper() for ch in w.group()[1:]):
-            found.append((w.start(), w.group()))
-    return _dedupe([term for _, term in sorted(found)])
+            found.append((w.start(), w.group(), w.group()))
+    return list(dict.fromkeys((term, asked) for _, term, asked in sorted(found)))
 
 
 # The callout type names (NOTE, WARNING, …) are the note's own vocabulary, not lecture terms.
@@ -1052,11 +1154,13 @@ def _check_terms(note_text: str, sources: str, lang: str) -> dict:
     if _primary_subtag(lang) in NOUN_CAPITAL_LANGS or unsegmented(text):
         return _entry("terms", "WARN", [NOT_APPLIED])
     haystack = _normalise(sources)
-    details = [
+    in_lower_case = {word for word in LATIN_WORD_RE.findall(f"{text}\n{sources}") if word.islower()}
+    in_lower_case |= SENTENCE_OPENERS
+    details = _dedupe([
         f"not in the transcript or slides: {term}"
-        for term in _terms(text)
-        if term.casefold() not in _CALLOUT_NAMES and _normalise(term) not in haystack
-    ]
+        for term, asked in _terms(text, in_lower_case)
+        if term.casefold() not in _CALLOUT_NAMES and _normalise(asked) not in haystack
+    ])
     return _entry("terms", "WARN" if details else "PASS", details)
 
 
@@ -1067,9 +1171,13 @@ def _is_calendar_year(number: str, unit: str) -> bool:
 NumberKey = tuple[str, Decimal]  # the unit's key or the currency sign, and the value
 
 
-def _numbers(text: str) -> dict[NumberKey, str]:
+def _numbers(text: str, spaced_ordinals: bool = False) -> dict[NumberKey, str]:
     """Each number's key, in order of first use, with its first match as written: after
-    NFKC, each run of whitespace one space."""
+    NFKC, each run of whitespace one space.
+
+    An ordinal is no number, but with ``spaced_ordinals`` one written with a space (第 10 年) is read:
+    nothing asks for it, and it answers for the "10 years" of the other side.
+    """
     text = "".join(NO_DIGIT if unicodedata.category(ch) == "No" else ch for ch in text)
     text = unicodedata.normalize("NFKC", text)
     found: dict[NumberKey, str] = {}
@@ -1079,7 +1187,11 @@ def _numbers(text: str) -> dict[NumberKey, str]:
         if m.group("percent_of"):
             unit = "%"
         elif m.group("number"):
-            if _is_calendar_year(number, m.group("unit")) or text[: m.start()].endswith(ORDINAL_PREFIX):
+            before = text[max(m.start() - 8, 0) : m.start()]
+            is_ordinal = before.rstrip(" \t").endswith(ORDINAL_PREFIX)
+            if is_ordinal and not (spaced_ordinals and before[-1].isspace()):
+                continue
+            if _is_calendar_year(number, m.group("unit")):
                 continue
             unit = _UNIT_KEY[m.group("unit").lower()]
         else:
@@ -1110,33 +1222,44 @@ def _read_off_pictures(note: CutNote, pages: list[Page]) -> set[NumberKey]:
             at = 0
             for end in [*(group.end for group in note.groups(i, i + 1)), len(line)]:
                 if numbers := _numbers(line[at:end]):
-                    spans = _slide_spans(note.citations_of(place, i, at, at))
+                    spans = _slide_spans(note.citations_of(place, (i, at), (i, at)))
                     found = beside_picture if any(_is_in(n, spans) for n in pictured) else elsewhere
                     found.update(numbers)
                 at = end
     return beside_picture - elsewhere
 
 
-def _check_numbers(note: CutNote, transcript_text: str, pages: list[Page]) -> tuple[dict, list[str]]:
+def _is_compared(key: NumberKey, lang: str) -> bool:
+    """Whether a note in ``lang`` writes such a number in a form that ``_numbers`` reads."""
+    unit, value = key
+    return _primary_subtag(lang) in NUMBER_LANGS or unit in _UNITS_OF_EVERY_LANGUAGE and value == int(value)
+
+
+def _check_numbers(note: CutNote, transcript_text: str, pages: list[Page], lang: str) -> tuple[dict, list[str]]:
     """WARN: numbers with a unit or a currency sign on one side only, compared by key and
     shown as written.
 
     A number that stands only on slides with a picture is mostly the mark of an axis: the note
     is not asked for it. Nor is a number called missing that the note reads off such a picture:
     those are returned beside the entry, in note order. What the tutor's mark covers is not
-    looked for in the sources, but a number of the lecture may stand there.
+    looked for in the sources, but a number of the lecture may stand there. In a note in a language outside
+    ``NUMBER_LANGS`` one detail says what is not compared.
     """
     def words_of(some: list[Page]) -> str:
         return "\n".join([transcript_text] + [page_words(page) for page in some])
 
-    in_note, in_sources = _numbers(_own_words(note, note.lines)), _numbers(words_of(pages))
+    in_note = _numbers(_own_words(note, note.lines), spaced_ordinals=True)
+    in_sources = _numbers(words_of(pages), spaced_ordinals=True)
     from_the_lecture = _numbers(_own_words(note, note.without_tutor_words()))
     asked_for = _numbers(words_of([page for page in pages if not page.has_picture]))
     off_pictures = _read_off_pictures(note, pages)
     details = [f"in the sources, not in the note: {shown}" for key, shown in in_sources.items()
-               if key in asked_for and key not in in_note]
+               if key in asked_for and key not in in_note and _is_compared(key, lang)]
     unknown = {key: shown for key, shown in from_the_lecture.items() if key not in in_sources}
-    details += [f"in the note, not in the sources: {shown}" for key, shown in unknown.items() if key not in off_pictures]
+    details += [f"in the note, not in the sources: {shown}" for key, shown in unknown.items()
+                if key not in off_pictures and _is_compared(key, lang)]
+    if _primary_subtag(lang) not in NUMBER_LANGS:
+        details.append(NUMBERS_NOT_APPLIED)
     read_off = [shown for key, shown in unknown.items() if key in off_pictures]
     return _entry("numbers", "WARN" if details else "PASS", details), read_off
 
@@ -1328,7 +1451,7 @@ def run_verify(unit: Path) -> dict:
     transcript_text = transcript.text() if transcript is not None else ""
     sources = "\n".join([transcript_text] + [page_words(pg) for pg in pages])
 
-    numbers, read_off_pictures = _check_numbers(note, transcript_text, pages)
+    numbers, read_off_pictures = _check_numbers(note, transcript_text, pages, lang)
     checks = [
         _check_citations(cits, pages, duration, transcript, facts.slides_only, md, source, lang),
         _check_coverage(cits, pages, md, note, plan.output_target, transcript),

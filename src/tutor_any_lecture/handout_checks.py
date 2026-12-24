@@ -26,7 +26,7 @@ from .handout_page import figure_text
 from .markup import LINK_RE, MASK, code_points, count, mask_formulas, numbered_lines
 from .notecheck import cited_quotes
 from .plan import load_plan, read_text
-from .slides import max_label
+from .slides import max_label, min_label
 from .textstats import cjk_range_script
 from .unit import UnitPaths
 from .verify import (DURATION_UNKNOWN, MISSING_TRANSCRIPT, LectureFacts, check_quote_source, lecture_facts,
@@ -216,13 +216,13 @@ def _check_map(doc: Handout, m: dict | None, unusable: list[Problem]) -> tuple[l
 def _check_citations(doc: Handout, facts: LectureFacts) -> tuple[list[Problem], list[Problem]]:
     """Every citation against the lecture, then every quotation at the place it cites, field by field."""
     problems, warnings = [], []
-    last_slide = max_label(facts.pages) if facts.pages else None
+    last_slide, first_slide = max_label(facts.pages), min_label(facts.pages)
     time_lines = []  # of the fields that cite a time
     for texts in text_fields(doc):
         for text in texts:
             for c in citations.parse(mask_formulas(text.raw)):
                 problems += [Problem(text.line, detail)
-                             for detail in citations.resolve([c], last_slide, facts.duration)]
+                             for detail in citations.resolve([c], last_slide, facts.duration, first_slide)]
                 if c.kind == "time":
                     time_lines.append(text.line)
                     if facts.slides_only:

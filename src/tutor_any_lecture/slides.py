@@ -951,6 +951,11 @@ def max_label(pages: list[Page]) -> int:
     return max((int(p.label) if p.label is not None else p.n for p in pages), default=0)
 
 
+def min_label(pages: list[Page]) -> int:
+    """The lowest number a slide citation may have: 1, or 0 in a deck that prints 0 on a slide."""
+    return 0 if any(p.label is not None and int(p.label) == 0 for p in pages) else 1
+
+
 def _strip_outer(chunk: str) -> str:
     """Drop leading and trailing characters that are not letters or digits."""
     start, end = 0, len(chunk)

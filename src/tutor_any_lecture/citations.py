@@ -118,16 +118,28 @@ def _as_written(raw: str, seconds: float) -> str:
     return format_seconds(seconds)
 
 
-def resolve(cits: list[Citation], max_slide: int | None, duration: float | None) -> list[str]:
-    """Problems with the citations, in citation order (start before end)."""
+NO_SLIDES = "the unit has no slides: read the deck with slides --pdf F or --pptx F, or cite the time"
+
+
+def resolve(cits: list[Citation], max_slide: int | None, duration: float | None, min_slide: int = 1) -> list[str]:
+    """Problems with the citations, in citation order (start before end).
+
+    A ``max_slide`` of None is an unknown one: slides are not checked. With 0 there are no slides, which the first
+    slide citation says for all.
+    """
     problems: list[str] = []
+    if max_slide == 0 and (first := next((c for c in cits if c.kind == "slide"), None)):
+        problems.append(f"slide {first.start}: {NO_SLIDES}")
+        max_slide = None
     for c in cits:
         if c.kind == "slide":
             if max_slide is None:
                 continue
-            n = max(int(c.start), int(c.end)) if c.end is not None else int(c.start)
-            if n > max_slide:
-                problems.append(f"slide {n} > {max_slide}")
+            numbers = [int(c.start), int(c.end if c.end is not None else c.start)]
+            if min(numbers) < min_slide:
+                problems.append(f"slide {min(numbers)} < {min_slide}")
+            if max(numbers) > max_slide:
+                problems.append(f"slide {max(numbers)} > {max_slide}")
         elif duration is not None:
             for t in (c.start, c.end):
                 if t is not None and t > duration + 2:

@@ -3,6 +3,7 @@ import json
 import pytest
 
 from tutor_any_lecture.citations import (
+    NO_SLIDES,
     TIME_LINK_FORMS,
     link_time_problems,
     link_times,
@@ -53,6 +54,13 @@ def test_resolve_uses_a_range_end_and_a_slide_range_maximum():
     assert resolve(parse("(slides 5–2)"), max_slide=4, duration=None) == ["slide 5 > 4"]
     assert resolve(parse("(slides 2–4)"), max_slide=4, duration=None) == []
     assert resolve(parse("(10:00–12:00)"), max_slide=None, duration=660) == ["12:00 > duration 11:00"]
+
+
+def test_a_slide_that_cannot_be_there():
+    assert resolve(parse("(slide 7, 0:10) (slides 12–15)"), max_slide=0, duration=60) == [f"slide 7: {NO_SLIDES}"]
+    assert resolve(parse("(0:10)"), max_slide=0, duration=60) == []
+    assert resolve(parse("(slide 0) (slides 0–2)"), max_slide=3, duration=None) == ["slide 0 < 1", "slide 0 < 1"]
+    assert resolve(parse("(slide 0)"), max_slide=3, duration=None, min_slide=0) == []
 
 
 def test_full_width_comma_separates_citations():
