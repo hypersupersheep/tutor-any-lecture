@@ -449,6 +449,12 @@ def test_math_forms_github_does_not_render_warn():
     # A row break right before the closing signs hides none of them; one backslash does.
     assert math_form("## A\n\nThe rows follow.\n\n$$a \\\\$$\n") == ("PASS", [])
     assert math_form("## A\n\nIt costs \\$5.\n") == ("PASS", [])
+    # A line break or a currency sign never forms a mark with what stands behind it.
+    paren = ["line 3: \\( … \\) does not render on GitHub: write $…$"]
+    for fine in (r"a \\$(c)$ b", r"a \\\$(c) b", r"a $\$5$ b", r"a $x \\$ b", r"a $x$\$5 b"):
+        assert math_form(f"## A\n\n{fine}\n") == ("PASS", []), fine
+    for wrong in (r"\$5 and \(x\)", r"a \\\(x\)", r"a \\$x$\(y\)"):
+        assert math_form(f"## A\n\n{wrong}\n") == ("WARN", paren), wrong
     names = [r.name for r in check_note(MATH_NOTE, "en", "deep", 90, "markdown")]
     assert names[names.index("bullets") + 1] == "math_form"
 

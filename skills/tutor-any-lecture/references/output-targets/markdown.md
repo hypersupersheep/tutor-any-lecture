@@ -46,6 +46,7 @@ Progress is per course, outside the unit folders:
 - **Table of contents.** `[text](#slug)`, where the slug is the H2 text in lowercase, with punctuation dropped (letters, digits, underscores and hyphens stay) and each space turned into `-`: `## Bias and variance: a trade-off` becomes `#bias-and-variance-a-trade-off`. A repeated heading gets `-1`, `-2`, … in document order, counting every heading level.
 - **No `==highlights==`**: Markdown does not render them, and the gate warns on any.
 - **Callouts** are GitHub alerts, `> [!NOTE]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`; answers are `<details><summary>Answer</summary>…</details>`.
+- **Pictures** are `![what it shows](figures/NAME.png)`, the whole picture on one line: the gate fails a description that runs over several lines.
 - **Equations** are `$…$` and `$$…$$`, which GitHub and most editors render.
 
 ## Delivering

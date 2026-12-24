@@ -1268,6 +1268,9 @@ def test_a_section_that_shows_no_picture_warns(tmp_path):
     assert coverage("same_number", lambda u: (
         change_page(u, 1, has_picture=None), change_page(u, 3, label="2"))) == warns(
         "section 'Interest on interest' rests on slide 2, which holds a picture, and shows none")
+    # The section has the name that stands in the note, code marks included.
+    assert coverage("code", lambda u: replace_in_note(u, "## Interest on interest", "## The `lm` function"))[
+        "details"] == ["section 'The `lm` function' rests on slides 1–2, which hold a picture, and shows none"]
     # A slide that is neither cited nor listed still fails, and its line comes first.
     assert coverage("fails", lambda u: replace_in_note(u, "- slide 3\n", "")) == {
         "name": "coverage", "status": "FAIL",

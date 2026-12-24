@@ -813,7 +813,7 @@ def _sections_without_a_picture(md: str, pages: list[Page], target: str, listed:
         if named:
             slides = (f"slide {named[0]}, which holds" if len(named) == 1
                       else f"slides {page_ranges(named).replace('-', '–')}, which hold")
-            heading = _short(lines[start][3:])
+            heading = _short(md.split("\n")[start][3:])  # as the author wrote it, code included
             warnings.append(f"section '{heading}' rests on {slides} a picture, and shows none")
     return warnings
 

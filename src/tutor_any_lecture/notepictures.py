@@ -178,8 +178,9 @@ def find_pictures(md: str, target: str) -> list[Picture]:
     """The pictures of the note ``md`` for the output target ``target``, outside code and HTML comments, in order.
 
     ``![[path|text]]`` is read for obsidian only, and there a last part ``|600`` or ``|600x400``
-    in the brackets is a width. The reference form ``![text][ref]`` and an ``<img …>`` over
-    several lines are not read.
+    in the brackets is a width. The reference form ``![text][ref]``, an ``<img …>`` over several
+    lines and a picture whose description runs over several lines are not read; the last one
+    renders all the same, so ``check_pictures`` names it.
     """
     return [picture for line in _by_line(md, _masked_lines(md), target == "obsidian") for picture in line]
 
@@ -359,25 +360,43 @@ def _describes(picture: Picture) -> bool:
     return picture.text.casefold() not in names
 
 
+def _wrapped_descriptions(masked: list[str]) -> list[int]:
+    """The lines (from 1) with a ``![`` that is closed by ``](`` only further down in its paragraph."""
+    found = []
+    for i, line in enumerate(masked):
+        for m in re.finditer(r"!\[", line):
+            if _is_escaped(line, m.start()) or _closing(line, m.start() + 1, "[", "]") is not None:
+                continue
+            # An empty line ends the paragraph, one with the marks of a quote alone too.
+            end = next((k for k in range(i + 1, len(masked)) if not masked[k].strip(" \t\r>")), len(masked))
+            rest = "\n".join([line[m.start() + 1 :], *masked[i + 1 : end]])
+            close = _closing(rest, 0, "[", "]")
+            if close is not None and rest[close + 1 : close + 2] == "(":
+                found.append(i + 1)
+                break
+    return found
+
+
 def check_pictures(md: str, target: str, unit: Path) -> list[CheckResult]:
     """``picture_file`` (FAIL) and ``picture_text`` (WARN) of the note ``md`` in the folder ``unit``, in line order."""
     masked = _masked_lines(md)
     pictures = _by_line(md, masked, target == "obsidian")
     captioned = {block.picture + 1 for block in _blocks(masked, pictures) if block.caption is not None}
-    files: list[str] = []
+    files = [(n, "a picture's description runs over several lines; write the whole picture on one line")
+             for n in _wrapped_descriptions(masked)]
     texts: list[str] = []
     for picture in (p for line in pictures for p in line):
-        where = f"line {picture.line}: "
         problem = _file_problem(picture, Path(unit))
         if problem is not None:
-            files.append(where + problem)
+            files.append((picture.line, problem))
         if not picture.written:
             continue
-        shown = f"{where}the picture {_short(picture.written)}"
+        shown = f"line {picture.line}: the picture {_short(picture.written)}"
         if not _describes(picture):
             texts.append(f"{shown} has no description; say in the brackets what it shows")
         if picture.line not in captioned:
             texts.append(f"{shown} has no caption; put it on a line of its own and below it a line in italics "
                          "with a citation")
-    return [CheckResult("picture_file", "FAIL" if files else "PASS", files),
+    problems = [f"line {n}: {problem}" for n, problem in sorted(files, key=lambda file: file[0])]
+    return [CheckResult("picture_file", "FAIL" if problems else "PASS", problems),
             CheckResult("picture_text", "WARN" if texts else "PASS", texts)]

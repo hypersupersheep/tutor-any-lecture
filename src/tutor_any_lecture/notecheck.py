@@ -25,7 +25,6 @@ from .textstats import (
     _outside_code,
     _short,
     fenced_lines,
-    hide_escaped_dollars,
     is_cjk_language,
     strip_code,
     strip_markup,
@@ -584,19 +583,24 @@ def _details_shape_problems(text: str) -> list[str]:
 # \( and \[ that open math; after another backslash they are a line break, as in \\[4pt].
 _PAREN_MATH_OPEN_RE = re.compile(r"(?<!\\)\\\(")
 _BRACKET_MATH_OPEN_RE = re.compile(r"(?<!\\)\\\[")
+# A line break or an escaped dollar sign, read in pairs from left to right, and what stands for its two
+# characters: no space, so that $a \\$ and $\$5$ stay formulas.
+_BREAK_OR_DOLLAR_RE = re.compile(r"\\[\\$]")
+_PAIR_HOLD = "\ue008" * 2
 
 
 def _math_form_problems(text: str) -> list[str]:
     """Math that GitHub does not render, and stray dollar signs, at most one of each per line.
 
-    ``text`` is the note outside code. A stray $ is one left after removing \\$, display
-    math (across lines) and inline math; each removed span keeps its newlines. \\( and \\[
-    are looked for in the same rest, so the row spacing of an aligned block gives nothing.
+    ``text`` is the note outside code. A stray $ is one left after \\$ and the line breaks are
+    hidden and display math (across lines) and inline math removed; each removed span keeps its
+    newlines. \\( and \\[ are looked for in the same rest, so the row spacing of an aligned block
+    gives nothing.
     """
     def keep_newlines(m: re.Match) -> str:
         return "\n" * m.group().count("\n")
 
-    rest = DISPLAY_MATH_RE.sub(keep_newlines, hide_escaped_dollars(text, ""))
+    rest = DISPLAY_MATH_RE.sub(keep_newlines, _BREAK_OR_DOLLAR_RE.sub(_PAIR_HOLD, text))
     rest = INLINE_MATH_RE.sub(keep_newlines, rest)
     problems: list[str] = []
     for n, left in enumerate(rest.split("\n"), 1):

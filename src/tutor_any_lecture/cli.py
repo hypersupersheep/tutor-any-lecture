@@ -1227,6 +1227,8 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_INTERRUPTED
     except Exception as e:
         for cls in type(e).__mro__:
+            if cls is FileExistsError and not _is_force_guard(e):
+                continue  # the system's own: an OSError like any other
             code = EXIT_BY_ERROR.get(cls.__name__)
             if code is not None:
                 print(_one_line(e), file=sys.stderr)

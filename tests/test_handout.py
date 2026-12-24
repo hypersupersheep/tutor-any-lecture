@@ -207,6 +207,8 @@ def test_the_ids_of_a_block(line, title, ids):
     ("definition A {#a, #b}", "A", ["a", "b"]),
     ("definition A {#a} {#b}", "A", ["a", "b"]),
     ("definition A {#a", "A", ["a"]),
+    ("definition A { #a }", "A", ["a"]),
+    ("definition A {  #a #b}", "A", ["a", "b"]),
     ("theorem Lemma 4 {#a} | A", "A", ["a"]),
     ("theorem Lemma 4 {#a | A", "A", ["a"]),
 ])

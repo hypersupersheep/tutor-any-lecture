@@ -146,6 +146,34 @@ def test_a_file_of_the_unit_passes(tmp_path, picture):
     assert results(picture, unit)[0] == []
 
 
+def test_a_description_over_several_lines_is_named(tmp_path):
+    unit = note_unit(tmp_path, "figures/a.png")
+    wrapped = "![a long\ndescription](https://example.org/a.png)"
+
+    def line(n):
+        return f"line {n}: a picture's description runs over several lines; write the whole picture on one line"
+
+    assert results(wrapped, unit) == ([line(1)], [])
+    assert results(wrapped, unit, "obsidian") == ([line(1)], [])
+    assert results(f"> Text ![a [long]\n> and\n> wide{wrapped[8:]}", unit) == ([line(1)], [])
+    # In the order of the lines, beside the other problems.
+    files, _ = results(f"![b](https://example.org/b.png)\n\n{wrapped}\n\n![](x.png)", unit)
+    assert [detail.partition(":")[0] for detail in files] == ["line 1", "line 3", "line 6"]
+    assert files[1] == line(3)
+    for fine in (
+        "![a long\n\ndescription](https://example.org/a.png)",
+        "> ![a long\n>\n> description](https://example.org/a.png)",
+        "`![a long`\ndescription](https://example.org/a.png)",
+        f"{FENCE}\n{wrapped}\n{FENCE}",
+        f"<!-- {wrapped} -->",
+        "\\" + wrapped,
+        "The mark ![ opens a picture\nand [a link](https://example.org) does not close it.",
+        "![a long\ndescription] (https://example.org/a.png)",
+        "![closed]\n(https://example.org/a.png) and x](y)",
+    ):
+        assert results(fine, unit) == ([], []), fine
+
+
 def test_the_other_forms_are_judged_too(tmp_path):
     unit = note_unit(tmp_path, "figures/a.png", "figures/my chart.png")
     md = '<img src="https://example.org/a.png" alt="A curve">\n\n<img alt="A curve">\n\n![[none.png]] ![[figures/my chart.png]]'

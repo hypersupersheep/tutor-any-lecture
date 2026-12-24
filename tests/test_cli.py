@@ -175,6 +175,20 @@ def test_main_maps_errors_by_class_name(monkeypatch, capsys):
     assert "--force" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("error, code", [
+    (FileExistsError(17, "File exists", "x"), 1),
+    (FileExistsError("x already exists; rerun with --force to replace it"), 3),
+], ids=["the system's", "the tool's"])
+def test_main_tells_the_two_file_exists_errors_apart(monkeypatch, capsys, error, code):
+    def boom(args):
+        raise error
+
+    monkeypatch.setattr(cli, "_cmd_profile_show", boom)
+    assert main(["profile", "show"]) == code
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == f"{error}\n"
+
+
 def test_main_lets_unlisted_errors_propagate(monkeypatch):
     def boom(args):
         raise ZeroDivisionError("unlisted")
